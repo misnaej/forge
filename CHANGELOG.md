@@ -20,6 +20,112 @@ fragment type (**Features / Changes / Fixes / Removed / Docs**).
 Follows [Keep a Changelog](https://keepachangelog.com/) in spirit;
 versions follow forge's rolling-next convention.
 
+## v17.0.1 — 2026-11-30
+
+### Fixes
+- `group` on a `[[component]]` or `[[person]]` is documented as parsed-but-ignored; banding applies to containers and externals
+- The layering gate states its scope: direction and forbidding stay an import-permission tool's job, and the clause misfits a heterogeneous layer
+- Forge's own C4 model covers 57 previously unmapped modules, drops a dead prefix, and renders top-to-bottom
+
+## v17.0.0 — 2026-11-27
+
+### ⚠️ Upgrade notes
+- Inline `[tool.forge.c4]` keys now overlay the model file, no longer inert
+- **Action:** review that table before upgrading — inert keys start taking effect
+- `forge-config --list` reports C4 keys from the resolved model table
+- `[tool.forge.c4].blocking = false` downgrades every `c4` finding to a warning
+- `[[relationship]]` accepts `required = true`; `--check` fails when imports never reach
+- All 27 `[tool.forge.c4.render]` keys reach the generated reference and `forge-config`
+- A model file resolving outside the repository is refused, symlinks included
+
+## v16.6.1 — 2026-11-27
+
+### Changes
+- Forge's own CLAUDE.md now states the mechanical-first planning-time default (CLI over agent for tree-determined work).
+
+## v16.6.0 — 2026-11-27
+
+### Fixes
+- CI blocks a secret found in a branch's own commits
+- Shipped CI recipe carries the same digest-pinned scan step
+- FOUNDATION §2 states the gate, and names what it does not cover
+- A credential reaching history is rotated, never allowlisted
+- PR description refuses far past its ceiling; squash only warns
+- Destructive-git forms are hook-covered; the pr skill said otherwise
+
+## v16.5.2 — 2026-11-26
+
+### Fixes
+- `changelog_version` declared `reads_index`, so staging a fragment stales its log instead of reading fresh.
+- `forge-upgrade --check` now warns on unassembled release notes and enumerates the affected tags.
+
+## v16.5.1 — 2026-11-26
+
+### Fixes
+- Run-time agent contracts now ship as `forge-docs/agent-contracts.md`
+- Agent authoring template ships as `forge-docs/agent-authoring.md`
+- Consumers reach both: no converter installs the template as an agent
+- Citations across agents, the pr skill and FOUNDATION repointed
+- Pointer form resolves from both harnesses' generated copies
+- Duplicate idle-child rule dropped; FOUNDATION §3 owns it
+
+## v16.5.0 — 2026-11-26
+
+### Features
+- New `[tool.forge.typecheck].include_tests = true` scans `test_dirs` alongside `source_dirs`.
+
+## v16.4.0 — 2026-11-26
+
+### Fixes
+- `forge-precommit-fixer` never restructures control flow to fix a finding.
+- A top-level rename now updates every repo-wide reference.
+- Docstring fixes touch only the flagged lines.
+- Self-inflicted breakage means revert or STUCK, never PASS.
+- `forge-precommit-fixer` runs on `opus` instead of `haiku`.
+- Shipped `precommit-fixer` agent doc fits the 1500-word hard cap again; wording only, no rule changed.
+
+## v16.3.1 — 2026-11-26
+
+### Fixes
+- `forge-slow-tests-report --coverage-json` and `forge-smart-test --coverage-json` now stream the `coverage json --show-contexts` export one file entry at a time through a shared loader, instead of parsing the whole document into memory. Peak RSS no longer scales with the export size (measured on a 0.85 GiB export: ~3.5 GiB whole-document vs ~60 MiB streamed), so large suites no longer get the reporter killed by the OS with no output.
+- An export too large for the memory actually available (file size × 2 against cgroup/`MemAvailable`/physical memory) is now declined with a warning naming the export size and the available memory — a diagnosable decline instead of a silent signal death.
+- The decline prints the reporter's usual "no usable coverage export" skip line and still exits 0, so the documented non-gating contract now holds under memory pressure too.
+
+## v16.3.0 — 2026-11-26
+
+### Changes
+- A changelog bullet past 24 words now refuses the commit.
+- The 12-word ceiling still advises, and names the longest bullet.
+- The staged copy of a fragment is judged, not the disk copy.
+- Fragments mode now honours `[tool.forge.changelog].blocking`.
+- Squash-merge bullets are written terse, not prose.
+- Only the fragment a branch adds is judged for length.
+
+## v16.2.3 — 2026-11-26
+
+### Fixes
+- `forge-commit` no longer refuses a commit its own staging staled.
+- A re-run that regenerates a staged doc is named and still refused.
+- An index-move refusal names the `--only` refresh, not a full run.
+- A refusal now shows every row that explains it.
+
+## v16.2.2 — 2026-11-26
+
+### Fixes
+- A conftest edit to non-`autouse` fixtures selects only the tests requesting them.
+- Edits that cannot be proven narrow still select the whole subtree.
+- A changed file that no longer parses stays in the selection graph.
+
+## v16.2.1 — 2026-11-25
+
+### Fixes
+- Instructions no longer name machinery deleted with the plugin.
+- `/forge-next` no longer runs a flag that was removed.
+- Agent docs no longer list retired logs, steps and CLIs.
+- `--help` output drops plugin checks forge does not run.
+- Configuration, CI, release and step docs drop the retired steps.
+- Two helpers left callerless by the plugin's removal are gone.
+
 ## v16.2.0 — 2026-11-25
 
 ### Features
