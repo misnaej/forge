@@ -337,10 +337,16 @@ A full model can render as leaner views without maintaining copies. Each element
 carries `active` / `hidden` (drop it and its dangling edges from **every** output
 while it stays in `c4.toml`), `tags` (with `[tool.forge.c4.render].include_tags` /
 `exclude_tags` slimming the rendered views only — the DSL stays canonical), and
-`group` (elements sharing a group cluster into one labelled band in the Container
-view — containers inside the system boundary, externals beside it — via nested
-Mermaid subgraphs). All three are additive: with nothing flagged the output is
-byte-identical.
+`group` (containers and externals sharing a group cluster into one labelled band
+in the Container view — containers inside the system boundary, externals beside
+it — via nested Mermaid subgraphs). All three are additive: with nothing flagged
+the output is byte-identical.
+
+`group` belongs to those two element kinds only. A `[[component]]` or a
+`[[person]]` carrying one is **refused at model load**: components are never
+banded inside their container, and every person is placed in one fixed `Actors`
+band, so the key would be stored and never read. Thin a dense Component view
+with `direction`, `tags` or `render.route_views` instead.
 
 ### Owned infrastructure vs. third-party externals
 

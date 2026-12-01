@@ -283,10 +283,6 @@ class Person:
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
         tags: Free-form labels for bulk include/exclude-by-tag view slimming.
-        group: Accepted and parsed, but **not rendered**: every person is
-            placed in one fixed ``Actors`` band whatever this says (see
-            :func:`_actors_subgraph`). Banding by ``group`` applies to
-            containers and externals only.
     """
 
     name: str
@@ -296,7 +292,6 @@ class Person:
     active: bool = True
     hidden: bool = False
     tags: tuple[str, ...] = ()
-    group: str = ""
 
 
 @dataclass(frozen=True)
@@ -382,10 +377,6 @@ class Component:
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
         tags: Free-form labels for bulk include/exclude-by-tag view slimming.
-        group: Accepted and parsed, but **not rendered**: banding is applied to
-            containers and externals in the Container view, never to the
-            components inside a container. A dense Component view is thinned
-            with ``direction``, ``tags`` or ``render.route_views`` instead.
     """
 
     name: str
@@ -396,7 +387,6 @@ class Component:
     active: bool = True
     hidden: bool = False
     tags: tuple[str, ...] = ()
-    group: str = ""
 
 
 @dataclass(frozen=True)
@@ -732,6 +722,34 @@ def _visibility_fields(entry: dict) -> dict:
     }
 
 
+def _unbandable_fields(entry: dict, kind: str) -> dict:
+    """Extract the shared flags for an element that is never banded.
+
+    Args:
+        entry: One element's TOML table.
+        kind: The table name, for the error message.
+
+    Returns:
+        Keyword args (``active``, ``hidden``, ``tags``) for the dataclass.
+
+    Raises:
+        ValueError: When the table carries a ``group``. Banding applies to
+            containers and externals only, so accepting the key here would
+            store a value no renderer reads — the silent drop #1184 closes.
+    """
+    if entry.get("group"):
+        msg = (
+            f"{kind} {entry.get('name', '?')!r} sets group="
+            f"{entry.get('group')!r}, which is never rendered: banding applies "
+            "to [[container]] and [[external]] only. Drop the key, or band the "
+            "container the element sits in."
+        )
+        raise ValueError(msg)
+    fields = _visibility_fields(entry)
+    del fields["group"]
+    return fields
+
+
 # Reserved tag + default band name applied to `owned = true` externals, so
 # team-operated infrastructure gets a distinct palette colour (see
 # _DEFAULT_TAG_PALETTE) and visual separation from real third-party systems
@@ -790,7 +808,7 @@ def _parse_components(section: dict) -> tuple[Component, ...]:
             c.get("description", ""),
             c.get("technology", ""),
             c.get("container", ""),
-            **_visibility_fields(c),
+            **_unbandable_fields(c, "[[component]]"),
         )
         for c in _coerce_list(section.get("component"))
     ]
@@ -900,7 +918,7 @@ def load_c4_config(root: Path) -> C4Config | None:
             p.get("description", ""),
             p.get("uses", "uses"),
             p.get("container", ""),
-            **_visibility_fields(p),
+            **_unbandable_fields(p, "[[person]]"),
         )
         for p in _coerce_list(section.get("person"))
     )

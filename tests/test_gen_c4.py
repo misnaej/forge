@@ -778,6 +778,54 @@ def test_non_required_relationship_to_non_component_still_loads(
     assert config.relationships == (Relationship("User", "IO", "uses"),)
 
 
+@pytest.mark.parametrize(
+    ("table", "kind"),
+    [("component", "[[component]]"), ("person", "[[person]]")],
+)
+def test_group_on_unbandable_element_is_rejected_at_load(
+    tmp_path: Path,
+    table: str,
+    kind: str,
+) -> None:
+    """A ``group`` on a component or person is refused, naming the table kind.
+
+    BEHAVIOR: banding applies to containers and externals only, so the key
+    would be silently dropped; each parser must refuse it independently.
+
+    Args:
+        table: TOML array-of-tables name carrying the ``group``.
+        kind: The table notation the error message must name.
+    """
+    _strict_repo(
+        tmp_path,
+        _STRICT_HEADER
+        + _STRICT_CONTAINER
+        + f'\n[[{table}]]\nname = "Alpha"\ngroup = "Gates"\n',
+    )
+    with pytest.raises(ValueError, match=re.escape(kind) + ".*group"):
+        load_c4_config(tmp_path)
+
+
+def test_group_on_container_and_external_still_bands(tmp_path: Path) -> None:
+    """A ``group`` on a container or external still renders a band subgraph.
+
+    BEHAVIOR: the rejection of inert groups must not touch the elements that
+    banding really applies to; asserted on the Container view, the renderer
+    that bands.
+    """
+    _strict_repo(
+        tmp_path,
+        _STRICT_HEADER
+        + '\n[[container]]\nname = "app"\ngroup = "Zone"\n'
+        + '\n[[external]]\nname = "GH"\ngroup = "Outside"\n',
+    )
+    config = load_c4_config(tmp_path)
+    assert config is not None
+    result = _render_mermaid_containers(config, set())
+    assert 'subgraph zone["Zone"]' in result
+    assert 'subgraph outside["Outside"]' in result
+
+
 def _built_with_required(
     graph: dict[str, set[str]],
     assigned: dict[str, str],
