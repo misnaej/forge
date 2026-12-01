@@ -297,10 +297,11 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_build_cycle_findings(sccs: list[list[str]], modules: dict[str, ModuleNode]) -> list[Finding]` _(internal)_ — Render multi-node SCCs as CRITICAL ADP-violation findings.
 - `_build_distance_findings(modules: dict[str, ModuleNode], ca: dict[str, int], ce: dict[str, int], *, threshold: float) -> list[Finding]` _(internal)_ — Render main-sequence-distance violations as LOW findings.
 - `_run_tach() -> list[Finding]` _(internal)_ — Run optional ``tach check`` and translate violations to findings.
-- `_scan_module(path: Path, package_roots: list[Path], *, include_type_checking: bool = False) -> tuple[str, ModuleNode, set[str]] | None` _(internal)_ — Parse a single file into (name, node, raw-imports).
+- `_scan_module(path: Path, package_roots: list[Path]) -> tuple[str, ModuleNode, set[str], set[str]] | None` _(internal)_ — Parse a single file into (name, node, design-imports, runtime-imports).
 - `_build_internal_graph(modules: dict[str, ModuleNode], raw_imports: dict[str, set[str]]) -> dict[str, set[str]]` _(internal)_ — Project raw imports onto the known-module graph.
 - `render_dependency_tree(graph: dict[str, set[str]], sccs: list[list[str]]) -> str` — Render the internal dependency graph as a readable plain-text tree.
 - `_write_tree_log(tree: str, *, output: Path | None) -> Path` _(internal)_ — Write the rendered dependency tree to ``code_health/audit_deps_tree.log``.
+- `build_module_graphs(scope: Scope, roots: list[Path]) -> tuple[dict[str, ModuleNode], dict[str, set[str]], dict[str, set[str]]]` — Scan source roots once and project both import views.
 - `build_module_graph(scope: Scope, roots: list[Path], *, include_type_checking: bool = False) -> tuple[dict[str, ModuleNode], dict[str, set[str]]]` — Scan source roots into a module map + internal import graph.
 - `run(scope: Scope, roots: list[Path], config: DepsConfig) -> int` — Execute the full dependency-analysis pipeline.
 - `main() -> int` — CLI entry point for ``forge-audit-deps``.
@@ -1298,7 +1299,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `occurrence_header(group: list[Entry]) -> str` — Return the header a filed issue carries for *group*.
 - `_scan(entry: Entry, redact: tuple[str, ...]) -> list[str]` _(internal)_ — Return redaction problems in *entry*, as ``<line>: <what>``.
 - `_shape_problems(entry: Entry) -> list[str]` _(internal)_ — Return missing-field and missing-evidence problems in *entry*.
-- `_has_evidence(entry: Entry) -> bool` _(internal)_ — Return whether *entry*'s ``## Evidence`` section cites a file:line.
+- `_has_evidence(entry: Entry) -> bool` _(internal)_ — Return whether *entry*'s ``## Evidence`` section cites a place in the code.
 - `check(intake_dir: Path, redact: tuple[str, ...]) -> list[str]` — Validate every entry under *intake_dir*.
 - `_taken(path: Path) -> bool` _(internal)_ — Return whether *path* names anything, a dangling symlink included.
 - `_create(path: Path, text: str) -> None` _(internal)_ — Write *text* to a new file at *path*.

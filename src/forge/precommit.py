@@ -939,7 +939,7 @@ def step_intake_check(repo_root: Path) -> StepResult:
 
     Every entry is refused a secret-shaped string, since all are
     committed. Findings, which are filed upstream, also need their filing
-    fields and a ``file:line`` in ``## Evidence``, and may carry no
+    fields and a ``path:line`` or ``path:symbol`` in ``## Evidence``, and may carry no
     machine path or ``[tool.forge.intake].redact`` token; lessons are
     not checked for those.
 

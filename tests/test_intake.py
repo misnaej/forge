@@ -155,7 +155,26 @@ def test_check_evidence_outside_section_is_not_accepted(intake_dir: Path) -> Non
     problems = intake.check(intake_dir, ())
 
     assert len(problems) == 1
-    assert "'## Evidence' must cite a file:line" in problems[0]
+    assert "'## Evidence' must cite" in problems[0]
+
+
+def test_check_evidence_accepts_symbol_citation(intake_dir: Path) -> None:
+    """``path.ext:symbol`` inside ``## Evidence`` satisfies the evidence rule."""
+    body = "## What it costs\n\nnothing\n\n## Evidence\n\nsrc/forge/x.py:build_it\n"
+    write_entry(intake_dir, "finding", "bug", "Bug", body=body, **FINDING_FIELDS)
+
+    assert intake.check(intake_dir, ()) == []
+
+
+def test_check_evidence_bare_path_is_not_accepted(intake_dir: Path) -> None:
+    """A path with no ``:line`` or ``:symbol`` does not satisfy the rule."""
+    body = "## What it costs\n\nnothing\n\n## Evidence\n\nsrc/forge/x.py\n"
+    write_entry(intake_dir, "finding", "bug", "Bug", body=body, **FINDING_FIELDS)
+
+    problems = intake.check(intake_dir, ())
+
+    assert len(problems) == 1
+    assert "'## Evidence' must cite" in problems[0]
 
 
 def test_check_evidence_inside_section_is_accepted(intake_dir: Path) -> None:

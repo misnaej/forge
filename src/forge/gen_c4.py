@@ -63,7 +63,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar
 
 from forge.audit.common import Scope, under_module_prefix
-from forge.audit.deps import build_module_graph
+from forge.audit.deps import build_module_graphs
 from forge.config import resolve_model_section, resolve_tool_roots
 from forge.gen_common import check_doc_drift, replace_region
 from forge.git_utils import configure_cli_logging, repo_root
@@ -708,6 +708,30 @@ def _coerce_list(raw: object) -> list[dict]:
 _TAG_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
+# A tag becomes the last token of a ``class <id> <tag>`` statement, so a tag
+# equal to a statement keyword makes Mermaid fail to parse the whole view: it
+# draws its error graphic instead of the diagram. The SVG export notices and
+# logs one warning while writing one fewer file; the committed Mermaid block
+# gets the broken statement written in, where `--check` compares text and so
+# stays green and a reader meets the error in place of the picture. Each word
+# here was verified to lose a view by rendering; the collision is
+# case-sensitive, so ``End`` and ``CLASS`` are fine and this set matches
+# exactly.
+_MERMAID_STATEMENT_KEYWORDS = frozenset(
+    {
+        "graph",
+        "flowchart",
+        "subgraph",
+        "end",
+        "class",
+        "classDef",
+        "style",
+        "linkStyle",
+        "click",
+    }
+)
+
+
 def _validated_tags(entry: dict) -> tuple[str, ...]:
     """Return *entry*'s tags, refusing any that cannot be a CSS class.
 
@@ -722,15 +746,25 @@ def _validated_tags(entry: dict) -> tuple[str, ...]:
         The declared tags, in order; empty when none are declared.
 
     Raises:
-        ValueError: When a tag is not a single ``[A-Za-z0-9_-]`` token. Such a
-            tag reaches the generated diagram as a broken ``class`` statement,
-            and the drift check cannot catch it because the committed copy
-            carries the same break.
+        ValueError: When a tag equals a Mermaid statement keyword, or is not
+            a single ``[A-Za-z0-9_-]`` token. Such a tag reaches the generated
+            diagram as a broken ``class`` statement, and the drift check
+            cannot catch it because the committed copy carries the same break.
     """
     raw = entry.get("tags", [])
     if not isinstance(raw, list):
         return ()
     tags = tuple(t for t in raw if isinstance(t, str))
+    reserved = [t for t in tags if t in _MERMAID_STATEMENT_KEYWORDS]
+    if reserved:
+        msg = (
+            f"element {entry.get('name', '?')!r} declares tag(s) "
+            f"{', '.join(repr(t) for t in reserved)}, which Mermaid reads as a "
+            "statement keyword: Mermaid cannot parse the view and draws an "
+            "error in place of the diagram. Rename the tag — capitalising it "
+            "is enough, since the collision is case-sensitive."
+        )
+        raise ValueError(msg)
     bad = [t for t in tags if not _TAG_RE.fullmatch(t)]
     if bad:
         msg = (
@@ -1592,10 +1626,9 @@ class BuiltModel:
         graph: Module-level import adjacency as the diagram is drawn, counting
             imports that exist only for type checkers.
         runtime_graph: The same adjacency with those type-only imports left
-            out, or ``None`` when no relationship is marked ``required``.
-            A contract asserting that code is built on other code must not be
-            satisfiable by an import erased at runtime, so the check answers
-            over this graph while the drawing uses the one above.
+            out. A contract asserting that code is built on other code must
+            not be satisfiable by an import erased at runtime, so the check
+            answers over this graph while the drawing uses the one above.
     """
 
     config: C4Config
@@ -1604,7 +1637,7 @@ class BuiltModel:
     modules: list[str]
     assigned: dict[str, str]
     graph: dict[str, set[str]]
-    runtime_graph: dict[str, set[str]] | None
+    runtime_graph: dict[str, set[str]]
 
 
 def build_model(root: Path, roots: list[Path]) -> BuiltModel | None:
@@ -1630,17 +1663,10 @@ def build_model(root: Path, roots: list[Path]) -> BuiltModel | None:
     config = load_c4_config(root)
     if config is None:
         return None
-    modules, graph = build_module_graph(Scope.FULL, roots, include_type_checking=True)
+    modules, graph, runtime_graph = build_module_graphs(Scope.FULL, roots)
     sorted_modules = sorted(modules)
     assigned, unmatched = assign_components(sorted_modules, config.components)
     edges = derive_component_edges(graph, assigned)
-    # A second scan costs a full AST walk, so only a model that actually
-    # declares a contract pays for one.
-    runtime_graph = (
-        build_module_graph(Scope.FULL, roots)[1]
-        if any(rel.required for rel in config.relationships)
-        else None
-    )
     return BuiltModel(
         config=config,
         edges=edges,
@@ -1674,7 +1700,9 @@ def _m(text: str) -> str:
 
     The Mermaid block lives inside an HTML ``<pre>``, so the browser decodes
     HTML entities before Mermaid parses the text. Escaping ``&``/``<``/``>``
-    (but not quotes, which delimit the label) keeps both layers happy.
+    keeps both layers happy. A ``"`` needs Mermaid's own ``#quot;`` instead:
+    the label is delimited by quotes, so an HTML-escaped one would still close
+    it, and ``#quot;`` renders as a literal quote.
 
     Args:
         text: Raw label text (a name, description, or relationship phrase).
@@ -1682,7 +1710,10 @@ def _m(text: str) -> str:
     Returns:
         HTML-entity-escaped text safe inside a quoted Mermaid label.
     """
-    return html.escape(text, quote=False)
+    # ``quote=False`` leaves ``"`` alone, and a label is delimited by ``"`` —
+    # so one in the text closes the label early and corrupts the diagram.
+    # ``#quot;`` is Mermaid's own entity and renders as a literal quote.
+    return html.escape(text, quote=False).replace('"', "#quot;")
 
 
 def _external_node_line(
@@ -3242,23 +3273,11 @@ def _check_required_relationships(built: BuiltModel) -> int:
             assignment and import graph.
 
     Returns:
-        ``1`` when any required relationship is unsatisfied, or when
-        contracts are declared and no runtime graph was built to check them
-        against; ``0`` when every contract holds or none is declared.
+        ``1`` when any required relationship is unsatisfied, else ``0``.
     """
     required = [rel for rel in built.config.relationships if rel.required]
     if not required:
         return 0
-    if built.runtime_graph is None:
-        # FOUNDATION §13: what cannot be read counts as unknown, never as
-        # passed. Contracts exist, so letting them through unchecked would
-        # report a green gate nobody evaluated.
-        logger.error(
-            "%d required relationship(s) declared, but no runtime import "
-            "graph was built, so none could be checked.",
-            len(required),
-        )
-        return 1
     runtime = built.runtime_graph
     modules_of: dict[str, set[str]] = {}
     for module, name in built.assigned.items():
