@@ -32,13 +32,16 @@ from forge.plan_staleness import (
 )
 from forge.plan_staleness_gh import GhSource
 from forge.plan_tracks import (
+    TrackOrderCfg,
     check_current,
     check_merge_order,
     check_track_members,
+    check_track_order,
     check_tracks,
     check_tracks_from_pr,
     fetch_pr_heads,
     git_merge_probe,
+    track_order_cfg_from_table,
 )
 from forge.pr_delta import path_classifier
 
@@ -193,6 +196,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "prs", type=int, nargs="*", help="PRs to order (default: all open)."
     )
     _add_base(order)
+    track_order = sub.add_parser(
+        "track-order",
+        help="Rank open track: groups by tier, category, size, newest member.",
+    )
+    track_order.add_argument(
+        "names",
+        nargs="*",
+        help="Restrict to these track names, without the track: prefix.",
+    )
     return parser
 
 
@@ -235,6 +247,22 @@ def _local_note(report: Report, base_ref: str) -> Report:
             0, f"note: history read from local {base_ref}; it was not fetched"
         )
     return report
+
+
+def _track_order_cfg(root: Path) -> TrackOrderCfg:
+    """Return the track-order weights: shipped default plus configured overrides.
+
+    Args:
+        root: Repository root holding ``pyproject.toml``.
+
+    Returns:
+        The weights; a malformed ``[tool.forge.plan_check].track_order``
+        is warned about and replaced by the shipped default.
+    """
+    raw = read_tool_forge_section(root, "plan_check").get("track_order", {})
+    return track_order_cfg_from_table(
+        raw, lambda msg: logger.warning("warning: %s", msg)
+    )
 
 
 def _run_drift(args: argparse.Namespace, source: GitHubSource) -> Report:
@@ -346,6 +374,9 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
         "track-members": lambda: check_track_members(gh, args.name),
         "current": lambda: _run_current(args, gh),
         "merge-order": lambda: _run_merge_order(args, gh),
+        "track-order": lambda: check_track_order(
+            gh, cfg=_track_order_cfg(repo_root()), only=args.names
+        ),
     }
     report = runners[args.command]()
     emit(report.render())

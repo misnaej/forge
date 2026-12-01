@@ -385,6 +385,27 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "a warning: it would hide every real drift.",
     ),
     ConfigKey(
+        ("tool", "forge", "plan_check", "track_order"),
+        default={
+            "category_precedence": [
+                "security",
+                "bug",
+                "docs",
+                "feature",
+                "housekeeping",
+            ],
+            "count": "desc",
+            "newest": "desc",
+        },
+        description="Ordering weights for 'forge-plan-check track-order' — "
+        "the shipped default, overridable per repo: 'category_precedence' "
+        "lists category names (derived from the security/type labels) in "
+        "priority order within a track's top tier, 'count' is "
+        "'desc' | 'asc' | 'ignore', 'newest' is 'desc' | 'asc' (final "
+        "tie-break on member createdAt). Tier order itself is fixed by the "
+        "canonical label schema.",
+    ),
+    ConfigKey(
         ("tool", "forge", "changelog", "precommit_enforce"),
         default=True,
         description="Gate changelog_updated at every local commit (default; "

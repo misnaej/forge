@@ -1403,6 +1403,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Return the ``forge-plan-check`` argument parser.
 - `_base_ref(base: str | None, root: Path) -> tuple[str, str] | Report` _(internal)_ — Resolve and refresh the base ref, or return the refusal.
 - `_local_note(report: Report, base_ref: str) -> Report` _(internal)_ — Open *report* with a note when history came from an unfetched local ref.
+- `_track_order_cfg(root: Path) -> TrackOrderCfg` _(internal)_ — Return the track-order weights: shipped default plus configured overrides.
 - `_run_drift(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Resolve and refresh the base ref, then run the drift check.
 - `_run_current(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Resolve and refresh the base ref, then run the set currency check.
 - `_run_merge_order(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — List open PRs on the base, fetch their heads, then probe and order them.
@@ -1521,6 +1522,22 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `check_merge_order(prs: Sequence[OpenPR], base_ref: str, probe: Callable[[str, str], bool | None], *, cap: int = MERGE_ORDER_CAP) -> Report` — Probe *prs* against the base and each other, then suggest a merge order.
 - `git_merge_probe(root: Path) -> Callable[[str, str], bool | None]` — Return a merge probe over *root*'s object store.
 - `fetch_pr_heads(root: Path, prs: Sequence[OpenPR], report: Report) -> list[OpenPR]` — Fetch each PR's head commit so it can be probed; drop the failures.
+- `class TrackOrderCfg` — Ordering weights for ``track-order``; fields mirror the config table.
+  - `category_rank(self, category: str) -> int` — Return *category*'s position in the precedence, unlisted last.
+- `_category_precedence(raw_value: object, fallback: tuple[str, ...], warn: Callable[[str], None]) -> tuple[str, ...]` _(internal)_ — Return the configured category precedence, falling back per problem.
+- `_direction(raw_value: object, allowed: frozenset[str], fallback: str, name: str, warn: Callable[[str], None]) -> str` _(internal)_ — Return the configured direction *name*, or *fallback* with a warning.
+- `track_order_cfg_from_table(raw: object, warn: Callable[[str], None]) -> TrackOrderCfg` — Build weights from a raw ``[tool.forge.plan_check].track_order`` value.
+- `class TrackEntry` — One open track reduced to what ordering needs.
+- `_tier_rank(labels: tuple[str, ...]) -> int` _(internal)_ — Return the best tier rank among *labels*; untriaged sorts last.
+- `_issue_category(labels: tuple[str, ...], cfg: TrackOrderCfg) -> str` _(internal)_ — Return the issue's category: its best classifying label, else housekeeping.
+- `_track_entry(name: str, members: Sequence[Issue], cfg: TrackOrderCfg) -> TrackEntry` _(internal)_ — Reduce one track's members to an orderable entry.
+- `sort_track_entries(entries: Sequence[TrackEntry], cfg: TrackOrderCfg) -> list[TrackEntry]` — Return *entries* in priority order: tier, category, count, newest, name.
+- `_group_tracks(issues: Sequence[Issue], report: Report) -> tuple[dict[str, list[Issue]], int]` _(internal)_ — Group open issues by well-formed ``track:`` label.
+- `_in_flight_reason(members: Sequence[Issue], prs: Sequence[OpenPR]) -> str | None` _(internal)_ — Return why the track is in-flight, or None when it is plannable.
+- `_restrict_groups(groups: dict[str, list[Issue]], only: Sequence[str], report: Report) -> dict[str, list[Issue]]` _(internal)_ — Restrict *groups* to the *only* track names, refusing malformed ones.
+- `_tier_name(tier_rank: int) -> str` _(internal)_ — Return the tier label for *tier_rank*, or ``untriaged`` past the end.
+- `_order_line(position: int, entry: TrackEntry) -> str` _(internal)_ — Return the ``order:`` report line for *entry* at *position*.
+- `check_track_order(source: GitHubSource, cfg: TrackOrderCfg | None = None, only: Sequence[str] = ()) -> Report` — Rank the open ``track:`` groups by tier, category, count and newest member.
 
 ## `forge.plugin_roster`
 
