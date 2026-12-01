@@ -92,6 +92,14 @@ ask — a wrong guess produces a confidently misleading diagram.
   pre-commit step fails on it).
 - Component groupings and runtime edges are judgement calls — propose, then
   confirm with the user.
+- **Containers decide readability, so count before you commit to one.** Every
+  output is levelled: System Context, Containers, then one Component view per
+  container. A container owning a dozen components renders one unreadable view
+  — the fix is more containers, not a different layout. C4's test for a
+  container is "a separately runnable piece of software", so a repo shipping
+  many commands is usually several containers, not one. If a Component view
+  comes out dense, say so and propose a split rather than reaching for
+  `direction` or the render knobs.
 - Keep the model honest: a real relationship invisible to the import graph
   belongs in `[[relationship]]`; do not omit it.
 - A dependency that *must* exist can carry `required = true` — `--check` then

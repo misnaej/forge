@@ -820,6 +820,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_m(text: str) -> str` _(internal)_ — Escape label *text* for safe embedding in a Mermaid node label.
 - `_external_node_line(node_id: str, ext: External, *, indent: str = '    ', markdown: bool = False) -> str` _(internal)_ — Render the flat ``[[...]]`` node line for one external system.
 - `render_mermaid(config: C4Config, edges: set[tuple[str, str]]) -> str` — Render the model as a Mermaid flowchart (offline-renderable).
+- `_palette_lines(config: C4Config, *, person_ids: dict[str, str] | None = None, external_ids: dict[str, str] | None = None, container_ids: dict[str, str] | None = None, component_ids: dict[str, str] | None = None) -> list[str]` _(internal)_ — Emit the tag palette for whichever elements a view actually rendered.
 - `_tag_classdef_lines(config: C4Config) -> list[str]` _(internal)_ — Emit a ``classDef`` for each reserved tag the model actually uses.
 - `_tag_class_lines(config: C4Config, ids: dict[str, dict[str, str]]) -> list[str]` _(internal)_ — Emit Mermaid ``class`` assignments carrying each element's tags.
 - `_mermaid_box(name: str, technology: str, description: str, *, markdown: bool = False) -> str` _(internal)_ — Build a multi-line Mermaid box label: bold name, technology, description.
@@ -850,13 +851,13 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_dead_prefixes(components: tuple[Component, ...], modules: list[str]) -> list[tuple[str, str]]` _(internal)_ — Find declared component prefixes that match zero discovered modules.
 - `_check_strict_coverage(config: C4Config, modules: list[str], unmatched: list[str]) -> int` _(internal)_ — Fail ``--check`` on incomplete or dead component coverage.
 - `_check_required_relationships(built: BuiltModel) -> int` _(internal)_ — Fail ``--check`` on a ``required`` relationship the imports do not back.
-- `_readme_block_body(mermaid_text: str) -> str` _(internal)_ — Render what sits between the README C4 markers.
-- `render_readme_block(mermaid_text: str) -> str` — Render the managed README block embedding the Mermaid diagram.
+- `_readme_block_body(views: list[tuple[str, str]]) -> str` _(internal)_ — Render what sits between the README C4 markers.
+- `render_readme_block(views: list[tuple[str, str]]) -> str` — Render the managed README block embedding one diagram per C4 level.
 - `_readme_path(root: Path, config: C4Config) -> Path` _(internal)_ — Return the configured README path under *root*.
-- `sync_readme(root: Path, config: C4Config, mermaid_text: str, *, check: bool) -> int` — Write or verify the managed C4 block inside the configured README.
+- `sync_readme(root: Path, config: C4Config, views: list[tuple[str, str]], *, check: bool) -> int` — Write or verify the managed C4 block inside the configured README.
 - `_emit_mermaid(root: Path, config: C4Config, edges: set[tuple[str, str]], output: str | None) -> int` _(internal)_ — Print or write the canonical Mermaid source.
 - `_route_view(config: C4Config, edges: set[tuple[str, str]], focus: str) -> str | None` _(internal)_ — Render a component graph scoped to one element and its direct neighbours.
-- `_build_views(config: C4Config, edges: set[tuple[str, str]]) -> list[tuple[str, str]]` _(internal)_ — Build the ``(tab label, Mermaid source)`` pairs for the per-view artifacts.
+- `_build_views(config: C4Config, edges: set[tuple[str, str]], *, canonical: bool = False) -> list[tuple[str, str]]` _(internal)_ — Build the ``(view label, Mermaid source)`` pairs for the levelled outputs.
 - `_render_view_pdf_html(config: C4Config, label: str, mermaid_src: str) -> str` _(internal)_ — Build a minimal single-view HTML that self-sizes its ``@page`` to the diagram.
 - `_find_pdf_merger() -> str | None` _(internal)_ — Locate a PDF concatenation tool for stitching the per-view PDFs.
 - `_merge_pdfs(merger: str, parts: list[Path], out_path: Path) -> None` _(internal)_ — Concatenate *parts* into *out_path* with the detected *merger*.
