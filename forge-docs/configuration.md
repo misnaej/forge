@@ -804,10 +804,9 @@ onto the architecture model without losing its must-reach half, and both answer
 over the same **runtime** graph: an import that exists only under
 `if TYPE_CHECKING:` satisfies neither, since it is erased at runtime. The drawn
 diagram still counts such imports — the contract does not. Because the answer
-comes from
-imports, both endpoints must be **components** (naming a person, container or
-external system fails at model load, as does naming one component twice), and
-the flag is meaningless on the runtime and subprocess edges a declared
+comes from imports, both endpoints must be **components** (naming a person,
+container or external system fails at model load, as does naming one component
+twice), and the flag is meaningless on the runtime and subprocess edges a declared
 relationship otherwise exists to capture. `required` needs no config key to
 enable — it is per-edge opt-in already; `[tool.forge.c4].blocking = false`
 downgrades its findings along with the rest of the step. When an external is the destination of a declared

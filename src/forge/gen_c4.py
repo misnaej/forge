@@ -3154,11 +3154,23 @@ def _check_required_relationships(built: BuiltModel) -> int:
             assignment and import graph.
 
     Returns:
-        ``1`` when any required relationship is unsatisfied, else ``0``.
+        ``1`` when any required relationship is unsatisfied, or when
+        contracts are declared and no runtime graph was built to check them
+        against; ``0`` when every contract holds or none is declared.
     """
     required = [rel for rel in built.config.relationships if rel.required]
-    if not required or built.runtime_graph is None:
+    if not required:
         return 0
+    if built.runtime_graph is None:
+        # FOUNDATION §13: what cannot be read counts as unknown, never as
+        # passed. Contracts exist, so letting them through unchecked would
+        # report a green gate nobody evaluated.
+        logger.error(
+            "%d required relationship(s) declared, but no runtime import "
+            "graph was built, so none could be checked.",
+            len(required),
+        )
+        return 1
     runtime = built.runtime_graph
     modules_of: dict[str, set[str]] = {}
     for module, name in built.assigned.items():

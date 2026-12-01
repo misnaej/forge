@@ -942,6 +942,24 @@ def test_check_required_relationships_component_without_modules_is_distinct(
     assert "unsatisfied" not in caplog.text
 
 
+def test_check_required_relationships_fails_closed_without_runtime_graph(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Contracts declared but no runtime graph built: fail, never pass silently.
+
+    BEHAVIOR: what cannot be read counts as unknown, not as passed, so an
+    unevaluable contract returns 1 and says it was not checked.
+    """
+    graph = {"alpha.a": {"beta.b"}, "beta.b": set()}
+    built = dataclasses.replace(
+        _built_with_required(graph, {"alpha.a": "Alpha", "beta.b": "Beta"}),
+        runtime_graph=None,
+    )
+    with caplog.at_level(logging.ERROR):
+        assert _check_required_relationships(built) == 1
+    assert "checked" in caplog.text
+
+
 def test_check_required_relationships_names_empty_source_component(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
