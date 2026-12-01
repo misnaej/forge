@@ -7,12 +7,11 @@
 
 ## Evidence
 
-`build_module_graph(scope, roots, *, include_type_checking=False)`
-(`src/forge/audit/deps.py:546`) decides at scan time whether type-only imports
+`build_module_graph` (`src/forge/audit/deps.py:546`) decides at scan time whether type-only imports
 are edges, so one call yields one view. A C4 model that declares a `required`
 relationship needs both: the drawn diagram counts type-only imports, the
-contract must not. `build_model` therefore calls it twice
-(`src/forge/gen_c4.py:1587` and `:1594`).
+contract must not. `build_model` (`src/forge/gen_c4.py:1587`) therefore calls it twice, once
+for the drawn graph and once for `runtime_graph`.
 
 Measured by the design review: a full scan is **0.41s** for forge's 110
 modules, the same with either flag, because read-and-parse dominates. So a
