@@ -1,4 +1,4 @@
 bump: minor
 
-- New `forge-plan-check track-order` subcommand ranks open `track:` groups (highest member tier, top-tier category, member count, newest member) with `in-flight` gating for blocked or PR-covered tracks
-- Shipped default weights overridable per repo via `[tool.forge.plan_check].track_order` (`category_precedence`, `count`, `newest`)
+- New `forge-plan-check track-order` ranks open `track:` groups by tier, category, size, newest member
+- Default weights overridable via `[tool.forge.plan_check].track_order` in the repo's pyproject.toml

@@ -253,6 +253,7 @@ def test_step_ruff_hard_fails_when_fix_forge_ruff_missing(
     """step_ruff exits 2 when ``fix-forge-ruff`` is not on PATH."""
     (tmp_path / "src").mkdir()
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         precommit.step_ruff(tmp_path)
     assert exc_info.value.code == 2
@@ -297,6 +298,7 @@ def test_step_docstrings_hard_fails_when_cli_missing(
 ) -> None:
     """step_docstrings exits 2 when verify-forge-docstrings is missing."""
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         precommit.step_docstrings(tmp_path)
     assert exc_info.value.code == 2
@@ -308,6 +310,7 @@ def test_step_test_naming_hard_fails_when_cli_missing(
 ) -> None:
     """step_test_naming exits 2 when verify-forge-test-naming is missing."""
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         precommit.step_test_naming(tmp_path)
     assert exc_info.value.code == 2
@@ -319,6 +322,7 @@ def test_step_docstring_coverage_hard_fails_when_cli_missing(
 ) -> None:
     """step_docstring_coverage exits 2 when its CLI is missing from PATH."""
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         precommit.step_docstring_coverage(tmp_path)
     assert exc_info.value.code == 2
@@ -340,6 +344,7 @@ def test_step_repo_structure_hard_fails_when_cli_missing(
     """step_repo_structure exits 2 when verify-forge-repo-structure is missing."""
     (tmp_path / "REPO_STRUCTURE.md").write_text("# Repo Structure\n")
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         precommit.step_repo_structure(tmp_path)
     assert exc_info.value.code == 2
@@ -440,6 +445,7 @@ def test_step_commit_types_parity_hard_fails_when_cli_missing(
     hooks_dir.mkdir()
     (hooks_dir / "check_commit_format.sh").write_text("#!/usr/bin/env bash\n")
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         precommit.step_commit_types_parity(tmp_path)
     assert exc_info.value.code == 2
@@ -2623,6 +2629,7 @@ def test_step_doctest_missing_pytest_exits(
     """Doctest fails loudly (SystemExit) when pytest is not on PATH."""
     (tmp_path / "src").mkdir()
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit):
         precommit.step_doctest(tmp_path)
 
@@ -2658,6 +2665,7 @@ def test_step_typecheck_missing_pyrefly_exits(
     """An opted-in-but-absent pyrefly binary fails loudly (SystemExit)."""
     (tmp_path / "src").mkdir()
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit):
         precommit.step_typecheck(tmp_path)
 
@@ -2930,6 +2938,7 @@ def test_step_layering_configured_missing_cli_exits(
         '[[tool.forge.layering.layer]]\nname = "domain"\npackage = "myproj.domain"\n',
     )
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit):
         precommit.step_layering(tmp_path)
 
@@ -3761,6 +3770,7 @@ def test_step_doc_consistency_missing_cli_exits(
 ) -> None:
     """doc_consistency fails loudly when its CLI is not on PATH."""
     monkeypatch.setattr(shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit):
         precommit.step_doc_consistency(tmp_path)
 
@@ -9997,3 +10007,26 @@ def test_per_step_line_says_not_counted_for_the_changelog_check() -> None:
     assert result.output.endswith(
         "NOTE: 1 untracked file(s) not counted by this step: `changelog.d/a.added.md`\n"
     )
+
+
+def test_resolve_argv_launches_forge_scripts_via_running_interpreter() -> None:
+    """Behavior: a forge console-script name launches as ``sys.executable -m``."""
+    argv = precommit._resolve_argv(["fix-forge-ruff", "--scope", "all"])
+    assert argv[0] == sys.executable
+    assert argv[1:3] == ["-m", "forge.fix_ruff"]
+    assert argv[3:] == ["--scope", "all"]
+
+
+def test_resolve_argv_prefers_env_adjacent_external_binary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Behavior: external tools resolve env-adjacent first.
+
+    An argv already carrying a path is returned unchanged.
+    """
+    monkeypatch.setattr(precommit, "resolve_cli", lambda name: f"/env/bin/{name}")
+    assert precommit._resolve_argv(["ruff", "check"]) == ["/env/bin/ruff", "check"]
+    assert precommit._resolve_argv(["/usr/bin/git", "status"]) == [
+        "/usr/bin/git",
+        "status",
+    ]
