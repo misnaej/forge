@@ -1909,6 +1909,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_word_total(title: str, bullets: list[str]) -> int` _(internal)_ — Count whitespace-split words across the title and every bullet.
 - `_preview(text: str) -> str` _(internal)_ — Shorten one message part to a printable first line for the breakdown.
 - `_word_breakdown(title: str, bullets: list[str]) -> list[str]` _(internal)_ — Render one indented line per message part: label, word count, preview.
+- `long_bullet_warning(bullets: list[str]) -> str | None` — Return the warning naming bullets past the per-bullet ceiling.
 - `word_cap_warning(title: str, bullets: list[str]) -> str | None` — Return the warning for a message over its ceiling, or ``None``.
 - `parse_coverage(bullet: str) -> tuple[frozenset[int], str]` — Split a bullet into the fragment items it claims and its own text.
 - `_parse_spec(spec: str) -> set[int]` _(internal)_ — Return the indices a claim's ``1,4-6`` body names.
