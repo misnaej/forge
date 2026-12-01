@@ -464,6 +464,32 @@ def forge_cli_argv(name: str, *, caller: str | None = None) -> list[str]:
     return [sys.executable, "-m", str(module)]
 
 
+def resolve_cli(name: str) -> str | None:
+    """Return the path of tool *name*, preferring the running env's own binary.
+
+    The environment the running forge-scripts is installed in carries its
+    core tools (ruff, pyrefly, ...) in the same bin directory as the
+    interpreter. A bare PATH lookup can instead resolve a foreign copy
+    from another Python install earlier on PATH — a foreign ruff's unsafe
+    autofixes have rewritten code wrongly while reporting success — so the
+    interpreter-adjacent binary wins whenever it exists. Tools the
+    environment does not carry (git, gh) fall back to the PATH lookup.
+
+    Args:
+        name: Executable name (e.g. ``"ruff"``, ``"gh"``).
+
+    Returns:
+        The interpreter-adjacent binary when present and executable, else
+        the PATH lookup result, else None.
+    """
+    candidates = [name, f"{name}.exe"] if sys.platform == "win32" else [name]
+    for candidate in candidates:
+        env_bin = Path(sys.executable).parent / candidate
+        if env_bin.is_file() and os.access(env_bin, os.X_OK):
+            return str(env_bin)
+    return shutil.which(name)
+
+
 def require_cli(
     name: str,
     *,
@@ -471,12 +497,14 @@ def require_cli(
     extra: str | None = None,
     hint: str | None = None,
 ) -> None:
-    """Abort with a clear install hint if *name* isn't on PATH.
+    """Abort with a clear install hint if *name* isn't resolvable.
 
     Foundation rule (FOUNDATION §2): forge-shipped CLIs (and external
     tools forge wraps) are required, not optional. Forge code fails
     loudly rather than silently substituting raw tools or producing
-    degraded output.
+    degraded output. Resolution prefers the running environment's own
+    binary (:func:`resolve_cli`), so a foreign copy earlier on PATH is
+    never mistaken for the tool.
 
     Args:
         name: Console-script name to check (e.g. ``"verify-forge-docstrings"``,
@@ -494,14 +522,16 @@ def require_cli(
             forge-scripts relationship (e.g. ``gh``).
 
     Raises:
-        SystemExit: If *name* is not on PATH. Exit code is 2 (config error).
+        SystemExit: If *name* cannot be resolved. Exit code is 2 (config error).
     """
-    if shutil.which(name) is not None:
+    if resolve_cli(name) is not None:
         return
     line = hint or (
         f"Run `{forge_install_command(extra)}` (or your repo's equivalent) and retry."
     )
-    _abort_missing_cli(name, caller=caller, line=line, where="not on PATH")
+    _abort_missing_cli(
+        name, caller=caller, line=line, where="not resolvable (env or PATH)"
+    )
 
 
 # A `code_health/` log is read back as evidence and quoted verbatim into

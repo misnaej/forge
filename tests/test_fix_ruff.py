@@ -21,6 +21,25 @@ from tests.conftest import commit_all, git_stdout, init_git_repo
 # tmp git repo. An autouse fixture pins ``fix_ruff.is_ci`` to False for every
 # test (so ``CI=true`` on a runner changes nothing); the CI-mode test
 # re-patches it to True.
+
+
+def _is_ruff(cmd: list[str], *rest: str) -> bool:
+    """Return whether *cmd* is a ruff call (any resolved binary path) for *rest*.
+
+    Args:
+        cmd: The argv.
+        *rest: Expected ruff subcommand args (e.g. ``"check"``, ``"--version"``).
+
+    Returns:
+        True when the basename of cmd[0] is ruff and the next args match.
+    """
+    return (
+        bool(cmd)
+        and Path(cmd[0]).name == "ruff"
+        and list(cmd[1 : 1 + len(rest)]) == list(rest)
+    )
+
+
 _REAL_RUN = subprocess.run
 
 
@@ -54,7 +73,7 @@ def _stub_subprocess(
         if cmd[:2] == ["git", "diff"]:
             # `-z` output: NUL-separated bytes; empty = no changed files.
             return type("P", (), {"returncode": 0, "stdout": b""})()
-        if cmd[:2] == ["ruff", "check"]:
+        if _is_ruff(cmd, "check"):
             return type(
                 "P",
                 (),
@@ -75,8 +94,8 @@ def test_main_runs_format_and_check_fix(
     calls = _stub_subprocess(monkeypatch)
     monkeypatch.setattr("sys.argv", ["fix-forge-ruff"])
     assert fix_ruff.main() == 0
-    format_calls = [c for c in calls if c[:2] == ["ruff", "format"]]
-    check_calls = [c for c in calls if c[:2] == ["ruff", "check"]]
+    format_calls = [c for c in calls if _is_ruff(c, "format")]
+    check_calls = [c for c in calls if _is_ruff(c, "check")]
     assert format_calls
     assert "--check" not in format_calls[0]
     assert check_calls
@@ -95,7 +114,7 @@ def test_scope_diff_runs_ruff_on_modified_files(
     monkeypatch.setattr(config, "get_modified_files", lambda **_kw: ["src/changed.py"])
     monkeypatch.setattr("sys.argv", ["fix-forge-ruff", "--scope", "diff"])
     assert fix_ruff.main() == 0
-    format_calls = [c for c in calls if c[:2] == ["ruff", "format"]]
+    format_calls = [c for c in calls if _is_ruff(c, "format")]
     assert "src/changed.py" in format_calls[0]
 
 
@@ -108,7 +127,7 @@ def test_scope_diff_skips_when_no_modified_files(
     monkeypatch.setattr(config, "get_modified_files", lambda **_kw: [])
     monkeypatch.setattr("sys.argv", ["fix-forge-ruff", "--scope", "diff"])
     assert fix_ruff.main() == 0
-    assert not [c for c in calls if c[:1] == ["ruff"]]
+    assert not [c for c in calls if _is_ruff(c)]
     assert (
         "(no modified files — skipped)"
         in (code_health_dir(tmp_path) / "ruff.log").read_text()
@@ -125,8 +144,8 @@ def test_main_writes_ruff_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     log_path = code_health_dir(tmp_path) / "ruff.log"
     assert log_path.is_file()
     content = log_path.read_text()
-    assert "$ ruff format" in content
-    assert "$ ruff check --fix --unsafe-fixes" in content
+    assert "ruff format" in content
+    assert "ruff check --fix --unsafe-fixes" in content
 
 
 def test_main_propagates_nonzero_exit(
@@ -194,7 +213,7 @@ def _run_main_with_fake_ruff(
     """
 
     def _run(cmd: list[str], **kwargs: object) -> object:
-        if cmd[0] == "ruff":
+        if _is_ruff(cmd):
             for rel, text in fixes.items():
                 (repo / rel).write_text(text, encoding="utf-8")
             return type("P", (), {"returncode": 0, "stdout": "", "stderr": ""})()
@@ -383,13 +402,13 @@ def _stub_subprocess_with_version(
         captured.append(cmd)
         if cmd[:2] == ["git", "diff"]:
             return type("P", (), {"returncode": 0, "stdout": b""})()
-        if cmd[:2] == ["ruff", "check"]:
+        if _is_ruff(cmd, "check"):
             return type(
                 "P",
                 (),
                 {"returncode": 0, "stdout": "", "stderr": ""},
             )()
-        if cmd == ["ruff", "--version"]:
+        if _is_ruff(cmd, "--version"):
             stdout = f"ruff {ruff_version}\n" if ruff_version is not None else ""
             return type(
                 "P",
@@ -477,9 +496,7 @@ def test_version_guard_rejects_foreign_ruff(
     log = log_path.read_text()
     assert "0.11.2" in log
     assert "ruff>=0.16,<0.17" in log
-    assert not any(
-        c[:2] == ["ruff", "format"] or c[:2] == ["ruff", "check"] for c in calls
-    )
+    assert not any(_is_ruff(c, "format") or _is_ruff(c, "check") for c in calls)
 
 
 def test_version_guard_accepts_pinned_ruff(
@@ -497,8 +514,8 @@ def test_version_guard_accepts_pinned_ruff(
     calls = _stub_subprocess_with_version(monkeypatch, ruff_version="0.16.1")
     monkeypatch.setattr("sys.argv", ["fix-forge-ruff"])
     assert fix_ruff.main() == 0
-    assert any(c[:2] == ["ruff", "format"] for c in calls)
-    assert any(c[:2] == ["ruff", "check"] for c in calls)
+    assert any(_is_ruff(c, "format") for c in calls)
+    assert any(_is_ruff(c, "check") for c in calls)
 
 
 def test_version_guard_skipped_without_pin(
@@ -516,7 +533,7 @@ def test_version_guard_skipped_without_pin(
     calls = _stub_subprocess_with_version(monkeypatch, ruff_version="0.11.2")
     monkeypatch.setattr("sys.argv", ["fix-forge-ruff"])
     assert fix_ruff.main() == 0
-    assert not any(c == ["ruff", "--version"] for c in calls)
+    assert not any(_is_ruff(c, "--version") for c in calls)
 
 
 def test_version_guard_unparseable_version_fails_closed(
@@ -536,7 +553,7 @@ def test_version_guard_unparseable_version_fails_closed(
     with pytest.raises(SystemExit) as exc_info:
         fix_ruff.main()
     assert exc_info.value.code == 2
-    assert any(c == ["ruff", "--version"] for c in calls)
+    assert any(_is_ruff(c, "--version") for c in calls)
 
 
 @pytest.mark.parametrize(
@@ -602,3 +619,43 @@ def test_repo_ruff_pin_variants(tmp_path: Path) -> None:
     # No pyproject.toml at all
     (tmp_path / "pyproject.toml").unlink()
     assert fix_ruff._repo_ruff_pin(tmp_path) is None
+
+
+def test_main_invokes_the_env_resolved_ruff_binary(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Behavior: ruff argvs use the env-resolved binary, not a foreign PATH copy."""
+    (tmp_path / "src").mkdir()
+    monkeypatch.chdir(tmp_path)
+    calls = _stub_subprocess(monkeypatch)
+    monkeypatch.setattr(fix_ruff, "resolve_cli", lambda name: f"/env/bin/{name}")
+    monkeypatch.setattr("sys.argv", ["fix-forge-ruff"])
+    assert fix_ruff.main() == 0
+    ruff_calls = [c for c in calls if _is_ruff(c)]
+    assert ruff_calls
+    assert all(c[0] == "/env/bin/ruff" for c in ruff_calls)
+
+
+def test_version_guard_checks_the_resolved_binary_before_any_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: with a pin present the resolved binary's --version is checked.
+
+    A foreign version exits 2 before any format/check argv runs.
+    """
+    (tmp_path / "src").mkdir()
+    (tmp_path / "pyproject.toml").write_text(
+        "[project]\nname = 'x'\nversion = '0.1'\ndependencies = ['ruff>=0.16,<0.17']\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    calls = _stub_subprocess_with_version(monkeypatch, ruff_version="0.11.2")
+    monkeypatch.setattr(fix_ruff, "resolve_cli", lambda name: f"/foreign/bin/{name}")
+    monkeypatch.setattr("sys.argv", ["fix-forge-ruff"])
+    with pytest.raises(SystemExit) as exc_info:
+        fix_ruff.main()
+    assert exc_info.value.code == 2
+    assert [c for c in calls if _is_ruff(c, "--version")] == [
+        ["/foreign/bin/ruff", "--version"]
+    ]
+    assert not any(_is_ruff(c, "format") or _is_ruff(c, "check") for c in calls)

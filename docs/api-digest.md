@@ -726,8 +726,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_version_tuple(version: str) -> tuple[int, ...]` _(internal)_ — Parse a dotted version string into a comparable tuple of ints.
 - `_pin_bounds_allow(pin: str, version: str) -> bool` _(internal)_ — Check *version* against *pin* without the ``packaging`` dependency.
 - `_specifier_allows(pin: str, version: str) -> bool` _(internal)_ — Evaluate requirement *pin* against *version*.
-- `_ruff_version_mismatch(repo_root: Path) -> str | None` _(internal)_ — Return a loud error string when the ruff on PATH fails the repo pin.
-- `_require_pinned_ruff(repo_root: Path) -> None` _(internal)_ — Abort unless the ruff on PATH satisfies the repo's pyproject pin.
+- `_ruff_version_mismatch(repo_root: Path, ruff_bin: str) -> str | None` _(internal)_ — Return a loud error string when the resolved ruff fails the repo pin.
+- `_require_pinned_ruff(repo_root: Path) -> None` _(internal)_ — Abort unless the resolved ruff satisfies the repo's pyproject pin.
 - `main() -> int` — Apply ruff fixes and write ``code_health/ruff.log``.
 
 ## `forge.forge_config`
@@ -1000,7 +1000,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_abort_missing_cli(name: str, *, caller: str | None, line: str, where: str) -> None` _(internal)_ — Write the shared missing-CLI diagnostic and exit 2 (config error).
 - `console_script_modules(distribution: str = FORGE_DIST_NAME) -> dict[str, str] | None` — Map an installed distribution's console-script names to their modules.
 - `forge_cli_argv(name: str, *, caller: str | None = None) -> list[str]` — Return argv that runs forge CLI *name* from the running installation.
-- `require_cli(name: str, *, caller: str | None = None, extra: str | None = None, hint: str | None = None) -> None` — Abort with a clear install hint if *name* isn't on PATH.
+- `resolve_cli(name: str) -> str | None` — Return the path of tool *name*, preferring the running env's own binary.
+- `require_cli(name: str, *, caller: str | None = None, extra: str | None = None, hint: str | None = None) -> None` — Abort with a clear install hint if *name* isn't resolvable.
 - `code_health_dir(repo_root: Path) -> Path` — Return the directory forge writes and reads its step logs in.
 - `forge_cache_dir() -> Path` — Return the per-user directory forge keeps machine-wide caches in.
 - `forge_data_dir() -> Path` — Return the per-user directory forge keeps machine-wide lasting data in.
@@ -2052,7 +2053,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `class StepDef` — A registry entry: a step's name, function, default state, and content class.
 - `_forge_step_config(repo_root: Path, step: str) -> dict[str, object]` _(internal)_ — Return the ``[tool.forge.<step>]`` table, or ``{}`` when absent.
 - `_resolve_scope(repo_root: Path, step: str) -> str` _(internal)_ — Resolve a step's file-selection scope: per-step override → global → ``"all"``.
-- `_run(cmd: list[str], cwd: Path) -> tuple[bool, str]` _(internal)_ — Run *cmd* and capture combined output.
+- `_resolve_argv(cmd: list[str]) -> list[str]` _(internal)_ — Resolve *cmd*'s executable from the running install/env first.
+- `_run(cmd: list[str], cwd: Path) -> tuple[bool, str]` _(internal)_ — Run *cmd* (resolved via :func:`_resolve_argv`) and capture output.
 - `_declared_scripts(repo_root: Path) -> tuple[str, set[str]] | None` _(internal)_ — Return ``(package_name, declared [project.scripts] names)`` or ``None``.
 - `missing_console_scripts(repo_root: Path) -> list[str]` — Declared ``[project.scripts]`` names not registered as console scripts.
 - `_forge_scripts_pin_drift(repo_root: Path) -> tuple[str, str] | None` _(internal)_ — Return ``(pinned, installed)`` when forge-scripts is pinned ahead of install.
