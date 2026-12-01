@@ -39,6 +39,8 @@ Rules (FOUNDATION §6 "Squash-merge messages"):
   claimed by some entry
 - total whitespace-split word count (title + bullets): 45-word ceiling;
   over it warns and still posts, however far over
+- per-bullet ceiling (``BULLET_WORD_CEILING``, 15 words): a longer
+  bullet is named in a warning and still posts
 - no Claude / AI attribution patterns
 
 A failing run names every broken rule at once. Length is never one; a
@@ -142,9 +144,11 @@ MIN_BULLETS: Final[int] = 3
 MAX_BULLETS: Final[int] = 5
 # The register, emitted where the author composes rather than only
 # stated in FOUNDATION §6: a rule met at the moment of writing is
-# applied, and one met in a document has to be remembered. Nothing can
-# check it — no parser separates a clause from prose — so the example
-# carries it.
+# applied, and one met in a document has to be remembered — so this
+# prints on every run, not only a dry one. No parser separates a clause
+# from prose, but length is a usable proxy for the same thing, which is
+# why a bullet past :data:`BULLET_WORD_CEILING` draws a warning beside
+# the example rather than nothing at all.
 REGISTER_RULE: Final = (
     "bullets are terse, not prose: drop articles, filler, hedging and "
     "connective sentences; names, numbers and commands exact. Write "
@@ -161,6 +165,15 @@ REGISTER_RULE: Final = (
 # exists, forge's own word counts), 9% of all bullet words. The content
 # rules in FOUNDATION §6 cut that; a counter never could.
 MAX_WORDS: Final[int] = 45
+#: Per-bullet ceiling: a line, not a sentence. Independent of
+#: :data:`MAX_WORDS` on purpose — deriving it would make a change to the
+#: bullet-count bounds move this silently, and the two checks are not a
+#: partition anyway: a title's words count toward the total and toward no
+#: bullet. Both are limits; neither is a length to write toward. Past
+#: this a bullet reads as prose, which is the part of the register rule a
+#: count can see. It warns and never refuses: refusing costs a rewrite to
+#: save a few words, and the rule is met when writing, not when posting.
+BULLET_WORD_CEILING: Final[int] = 15
 # A breakdown line only has to identify the part to shorten, not show it.
 PREVIEW_CHARS: Final[int] = 40
 
@@ -273,6 +286,43 @@ def _word_breakdown(title: str, bullets: list[str]) -> list[str]:
     return [
         f"  {label:<9}{len(text.split()):>3}  {_preview(text)}" for label, text in parts
     ]
+
+
+def long_bullet_warning(bullets: list[str]) -> str | None:
+    """Return the warning naming bullets past the per-bullet ceiling.
+
+    The total ceiling cannot catch this: one thirty-word bullet beside two
+    short ones fits under forty-five while reading as a sentence. Length
+    is the only mechanical proxy for the register rule, so it is the one
+    checked — and it warns, never refuses, because a refusal costs a
+    rewrite cycle to save a few words.
+
+    Args:
+        bullets: Bullet strings with any claim prefix already stripped,
+            as :func:`parse_coverage` leaves them — a claim is coverage
+            bookkeeping, not part of the sentence a reader scans.
+
+    Returns:
+        The warning naming each long bullet with its count, or ``None``
+        when every bullet is within the ceiling.
+    """
+    # `length_verdict` is the one place "over the ceiling" is decided, so
+    # this band means what it means for a fragment, a PR body and a
+    # commit message. No `refuse_over`: this check never refuses.
+    long = [
+        (index, words)
+        for index, bullet in enumerate(bullets, start=1)
+        if (words := len(bullet.split()))
+        and length_verdict(words, BULLET_WORD_CEILING) != "ok"
+    ]
+    if not long:
+        return None
+    named = ", ".join(f"bullet {index} at {count}" for index, count in long)
+    return (
+        f"{len(long)} bullet(s) past {BULLET_WORD_CEILING} words ({named}) "
+        "— that length reads as a sentence, not a line. Posting anyway; cut "
+        "articles, filler and connective clauses rather than facts."
+    )
 
 
 def word_cap_warning(title: str, bullets: list[str]) -> str | None:
@@ -846,10 +896,10 @@ def main() -> int:
             f"  {i}. {item}" for i, item in enumerate(fragment_items, start=1)
         )
         sys.stderr.write(f"changelog bullets to cover:\n{numbered}\n")
-    # The register prints on every dry run, numbering or not: it is what
-    # the author is about to apply, and FOUNDATION §6 points here for it.
-    if args.dry_run:
-        sys.stderr.write(f"forge-pr-squash-comment: {REGISTER_RULE}\n")
+    # The register prints on every run, numbering or not: it is what the
+    # author is about to apply, and a rule printed only behind a flag is a
+    # rule nobody reads at the moment they need it.
+    sys.stderr.write(f"forge-pr-squash-comment: {REGISTER_RULE}\n")
 
     problems = validate(
         args.title, bullets, claims=claims, fragment_items=fragment_items
@@ -862,6 +912,8 @@ def main() -> int:
         return 1
 
     body = build_body(args.title, bullets)
+    if warning := long_bullet_warning(bullets):
+        sys.stderr.write(f"forge-pr-squash-comment: warning: {warning}\n")
     if warning := word_cap_warning(args.title, bullets):
         sys.stderr.write(f"forge-pr-squash-comment: warning: {warning}\n")
 

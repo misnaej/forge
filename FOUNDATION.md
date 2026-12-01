@@ -435,7 +435,7 @@ Pin change (floor, cap, new pin — advisory or not) never rides a feature/fix P
 
 ### PR descriptions
 
-- **300-word ceiling, and past it the publish refuses** — over the ceiling warns, far over is refused by `forge-pr-create`, unlike the squash message below, which warns and never refuses. Sections: Summary / Changes / Testing / Breaking Changes (omit if none). Update if scope shifts.
+- **300-word ceiling, and past it the publish refuses** — over the ceiling warns, far over is refused by `forge-pr-create`. The squash message below warns instead, and is no less a limit. Sections: Summary / Changes / Testing / Breaking Changes (omit if none). Update if scope shifts.
 - **Summary and Changes carry the change, never the release bookkeeping.** No word counts for the repo's own documents, no note that a changelog entry exists, no check status outside `Testing`.
 - **The `## Summary` lead is plain English** for product user, not codebase reader: no class/function names or internals; consequence before mechanism; say plainly when results stop being comparable. Technical detail → `Changes`.
 - **A close keyword closes the whole issue.** GitHub acts on `Closes`/`Fixes`/`Resolves #N` anywhere in description (mid-sentence too), closing on merge to default branch however little PR delivers. Partial delivery → `Part of #N`; only completing PR closes. Forge style: one bare `Closes #N` per line; publishing warns (best effort) when description seems to close an issue not listed that way.
@@ -471,12 +471,12 @@ Rules (mechanics: the `/forge-pr` skill Step 4; enforcement: `forge-pr-squash-co
   (`--bullet "[1,2] text"`); anything unclaimed **refuses** the post.
   Grouping is free — one bullet may claim several; `--dry-run` numbers
   them. No word count detects half a merge described.
-- **45-word ceiling, and length never refuses.** Over it warns once and
-  still posts. A ceiling is never a length to write toward: the shortest
-  text carrying the information is the right one, and how much changed
-  decides what that is. Once written, not rewritten — re-cutting a
-  written message costs more than the words. Bands and thresholds:
-  [`forge.text_budget`](src/forge/text_budget.py).
+- **15 words a bullet, 45 the message — limits, not targets.** Write
+  inside them first time. The gate names a long bullet every run and
+  warns rather than refusing, so nothing stops a loose message reaching
+  `main`: refusing would cost a rewrite to save a few words. Shortest
+  text carrying the information is right; how much changed decides what
+  that is. Bands: [`forge.text_budget`](src/forge/text_budget.py).
 - **A bullet states a behaviour change or its consequence.** Never that
   tests passed or pre-commit was green (CI proves it), never that a
   changelog fragment exists (enforced), never forge's own document word
@@ -486,8 +486,7 @@ Rules (mechanics: the `/forge-pr` skill Step 4; enforcement: `forge-pr-squash-co
 - **Bullets are terse, not prose** — the one people-facing text §8
   exempts. Drop articles, filler, hedging, connective sentences; names,
   numbers, commands exact: the message is scanned in a list of merges,
-  never read as paragraphs. Nothing checks it; `--dry-run` prints the
-  rule with an example.
+  never read as paragraphs. A bullet reading as a sentence is too long.
 - 3–5 bullets; conventional-commit title; title + bullets only; no Claude/AI attribution.
 - Own comment, never embedded in wrap-up. Becomes permanent `main` commit.
 - **Two fences, one per field of the squash dialog**; posting **forces the PR title to match the title it posts**.

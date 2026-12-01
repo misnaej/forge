@@ -526,6 +526,85 @@ def test_length_warns_above_the_ceiling_and_never_refuses(
         assert warning is None
 
 
+def _bullet_of(words: int) -> str:
+    """Build one bullet of exactly ``words`` words.
+
+    Args:
+        words: Word count wanted.
+
+    Returns:
+        The bullet text.
+    """
+    return " ".join(["w"] * words)
+
+
+def test_long_bullet_warning_is_silent_when_every_bullet_is_within_the_ceiling() -> (
+    None
+):
+    """Behavior: bullets at or under the ceiling draw no warning."""
+    bullets = [_bullet_of(mod.BULLET_WORD_CEILING), _bullet_of(1), _bullet_of(0)]
+    assert mod.long_bullet_warning(bullets) is None
+
+
+def test_long_bullet_warning_names_one_offender_with_index_and_count() -> None:
+    """Behavior: one bullet past the ceiling is named by 1-based index and words."""
+    over = mod.BULLET_WORD_CEILING + 1
+    bullets = [_bullet_of(2), _bullet_of(over), _bullet_of(2)]
+    warning = mod.long_bullet_warning(bullets)
+    assert warning is not None
+    assert f"bullet 2 at {over}" in warning
+    assert "bullet 1" not in warning
+    assert "bullet 3" not in warning
+
+
+def test_long_bullet_warning_names_every_offender_when_several_are_over() -> None:
+    """Behavior: the real failure had every bullet long; all are named."""
+    counts = [mod.BULLET_WORD_CEILING + 5, mod.BULLET_WORD_CEILING + 4, 2]
+    counts += [mod.BULLET_WORD_CEILING + 5]
+    warning = mod.long_bullet_warning([_bullet_of(n) for n in counts])
+    assert warning is not None
+    assert f"bullet 1 at {counts[0]}" in warning
+    assert f"bullet 2 at {counts[1]}" in warning
+    assert "bullet 3" not in warning
+    assert f"bullet 4 at {counts[3]}" in warning
+
+
+def test_min_bullets_at_the_per_bullet_ceiling_still_fit_the_total() -> None:
+    """Behavior: a minimal message of ceiling-length bullets warns about nothing.
+
+    ``BULLET_WORD_CEILING``, ``MIN_BULLETS`` and ``MAX_WORDS`` are
+    independent literals, so this is their coherence check: it fails if
+    any one moves out of step with the others (e.g. the per-bullet
+    ceiling raised while the total stays), which would make the
+    per-bullet rule unsatisfiable alongside the total.
+
+    The title is left out (empty) on purpose: its words count toward
+    the total but toward no bullet, so including one would test the
+    title's length, not whether the ceilings agree.
+    """
+    bullets = [_bullet_of(mod.BULLET_WORD_CEILING)] * mod.MIN_BULLETS
+    assert sum(len(b.split()) for b in bullets) <= mod.MAX_WORDS
+    assert mod.long_bullet_warning(bullets) is None
+    # The title's words also count toward the total, so measure the
+    # bullets' share alone: it must by itself fit the ceiling.
+    assert mod.word_cap_warning("", bullets) is None
+    assert mod.validate("feat: x", bullets) == []
+
+
+def test_long_bullet_warning_counts_a_raw_claim_prefix_as_a_word() -> None:
+    """Pins the function's own count: ``[1,2]`` is one whitespace token.
+
+    ``main`` strips claims first, so this only matters for a caller that
+    passes raw bullets.
+    """
+    at_ceiling = f"[1,2] {_bullet_of(mod.BULLET_WORD_CEILING - 1)}"
+    assert mod.long_bullet_warning([at_ceiling]) is None
+    over = f"[1,2] {_bullet_of(mod.BULLET_WORD_CEILING)}"
+    warning = mod.long_bullet_warning([over])
+    assert warning is not None
+    assert f"bullet 1 at {mod.BULLET_WORD_CEILING + 1}" in warning
+
+
 # ---------------------------------------------------------------------------
 # CLI integration
 # ---------------------------------------------------------------------------
@@ -1052,6 +1131,93 @@ def test_main_dry_run_warns_on_stderr_only_over_the_ceiling(
     assert ("forge-pr-squash-comment: warning: " in captured.err) is warns
     if warns:
         assert f"is {total_words} words" in captured.err
+
+
+@pytest.mark.usefixtures("_cli_argv")
+def test_main_dry_run_warns_about_long_bullets_and_still_exits_zero(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: long bullets warn on stderr; the body still renders, exit 0."""
+    bullets = [_bullet_of(mod.BULLET_WORD_CEILING + 1)] * mod.MIN_BULLETS
+    sys.argv.extend(
+        [
+            "--dry-run",
+            "--title",
+            VALID_TITLE,
+            *(item for b in bullets for item in ("--bullet", b)),
+        ]
+    )
+    assert mod.main() == 0
+    captured = capsys.readouterr()
+    assert captured.out == mod.build_body(VALID_TITLE, bullets)
+    assert f"{mod.MIN_BULLETS} bullet(s) past {mod.BULLET_WORD_CEILING}" in captured.err
+
+
+@pytest.mark.usefixtures("_cli_argv")
+def test_main_does_not_count_the_claim_prefix_toward_a_bullet(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: a bullet exactly at the ceiling plus a claim does not warn.
+
+    The claim is authoring input that ``main`` strips before judging
+    length, so only the posted text counts.
+    """
+    bullets = [f"[1] {_bullet_of(mod.BULLET_WORD_CEILING)}"] * mod.MIN_BULLETS
+    sys.argv.extend(
+        [
+            "--dry-run",
+            "--title",
+            VALID_TITLE,
+            *(item for b in bullets for item in ("--bullet", b)),
+        ]
+    )
+    assert mod.main() == 0
+    assert "bullet(s) past" not in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("_cli_argv")
+@pytest.mark.parametrize("long_bullets", [False, True])
+def test_main_post_path_prints_the_register_rule_and_never_refuses_long_bullets(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    long_bullets: bool,
+) -> None:
+    """SCENARIO: a real (non-dry-run) post, with and without long bullets.
+
+    MOCK SETUP: ``gh_api`` serves the PR title and an old squash comment;
+    ``subprocess.run`` captures the post and delete.
+    EXPECTED BEHAVIOR: the register rule reaches stderr on the post path
+    too; long bullets add a warning but the comment is still posted, exit 0.
+
+    Args:
+        long_bullets: Whether every bullet is past the ceiling.
+    """
+    calls: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kw: object) -> FakeProc:
+        calls.append(cmd)
+        return FakeProc()
+
+    monkeypatch.setattr(mod, "gh_api", _fake_api_with_title(VALID_TITLE))
+    monkeypatch.setattr("forge.gh_comments.gh_api", _fake_api_with_title(VALID_TITLE))
+    monkeypatch.setattr("forge.pr_squash_comment.subprocess.run", _fake_run)
+    size = mod.BULLET_WORD_CEILING + 1 if long_bullets else 2
+    bullets = [_bullet_of(size)] * mod.MIN_BULLETS
+    sys.argv.extend(
+        [
+            "--pr",
+            "61",
+            "--title",
+            VALID_TITLE,
+            *(item for b in bullets for item in ("--bullet", b)),
+        ]
+    )
+    assert mod.main() == 0
+    err = capsys.readouterr().err
+    assert mod.REGISTER_RULE in err
+    assert ("bullet(s) past" in err) is long_bullets
+    assert calls[0][:4] == ["gh", "pr", "comment", "61"]
 
 
 # ---------------------------------------------------------------------------

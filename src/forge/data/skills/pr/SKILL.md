@@ -481,16 +481,19 @@ Verification is done, fixes are committed, and the wrap-up is authored
 ### Squash-merge message hard rules
 
 `forge-pr-squash-comment` enforces (check the bullets before posting):
-- **Target 45 words, advisory.** Over it warns and still posts; nothing
-  is refused on length. Post as written — a rewrite costs more than the
-  words it saves.
+- **15 words a bullet, 45 the message. A limit, not a target.** Write
+  inside it first time: the gate only warns, so a loose message reaches
+  `main` unchallenged and is read by everyone scanning the merge list.
 - **Every bullet states a behaviour change or its consequence.** Never
   that tests passed or pre-commit was green, that a changelog fragment
   exists, forge's own document word counts, or a count of tests,
   suppressions, rows or files. This is what keeps a message short; the
   word count never was (FOUNDATION §6).
-- **Terse, not prose** (FOUNDATION §6) — `--dry-run` prints the rule
-  with a worked example beside the numbered bullets.
+- **Terse, not prose** (FOUNDATION §6). Drop articles, filler, hedging
+  and connective sentences; names, numbers and commands exact. A bullet
+  that reads as a sentence is too long: `Index-move refusal names the
+  targeted --only refresh, not a full run`, never `An index-move refusal
+  now names the targeted --only refresh instead of advising a full run.`
 - **3–5 bullet points**, each opening with the changelog bullets it
   covers (`[1,2]`); an unclaimed changelog bullet refuses.
 - **Conventional commit format** for the title line: `<type>: <brief description>`
