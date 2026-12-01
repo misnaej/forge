@@ -514,7 +514,7 @@ process misbehaving, anonymised for filing upstream. `forge-intake init`
 recurrences with the occurrence header a filed issue carries; `retire`
 deletes filed entries into `_LEDGER.md`. The `intake_check` pre-commit
 step refuses secret-shaped strings in every entry, and in findings also
-missing filing fields, evidence without a `file:line`, machine paths and
+missing filing fields, evidence citing no `path:line` or `path:symbol`, machine paths and
 `redact` names. A `dir` outside the repo falls back to the default with a
 warning; skipped when the directory does not exist.
 

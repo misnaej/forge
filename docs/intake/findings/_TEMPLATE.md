@@ -7,7 +7,7 @@
 
 ## Evidence
 
-<file:line in the installed package, and the exact output quoted>
+<path:line or path:symbol in the installed package, and the exact output quoted>
 
 ## What it costs
 

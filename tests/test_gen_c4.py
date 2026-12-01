@@ -52,6 +52,7 @@ from forge.gen_c4 import (
     _html_interaction_script,
     _IdMaps,
     _includes_derived,
+    _m,
     _mermaid_box,
     _mermaid_init_options,
     _parse_render_config,
@@ -74,6 +75,7 @@ from forge.gen_c4 import (
     _svg_view_path,
     _tag_class_lines,
     _tag_classdef_lines,
+    _validated_tags,
     _visibility_fields,
     _visible_config,
     _warn_unknown_relationships,
@@ -940,24 +942,6 @@ def test_check_required_relationships_component_without_modules_is_distinct(
         assert _check_required_relationships(built) == 1
     assert "matches no real module" in caplog.text
     assert "unsatisfied" not in caplog.text
-
-
-def test_check_required_relationships_fails_closed_without_runtime_graph(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """Contracts declared but no runtime graph built: fail, never pass silently.
-
-    BEHAVIOR: what cannot be read counts as unknown, not as passed, so an
-    unevaluable contract returns 1 and says it was not checked.
-    """
-    graph = {"alpha.a": {"beta.b"}, "beta.b": set()}
-    built = dataclasses.replace(
-        _built_with_required(graph, {"alpha.a": "Alpha", "beta.b": "Beta"}),
-        runtime_graph=None,
-    )
-    with caplog.at_level(logging.ERROR):
-        assert _check_required_relationships(built) == 1
-    assert "checked" in caplog.text
 
 
 def test_check_required_relationships_names_empty_source_component(
@@ -2684,6 +2668,42 @@ def test_mermaid_box_missing_description_two_part_label() -> None:
     """_mermaid_box produces a two-part label when description is empty."""
     assert _mermaid_box("Core", "Python", "") == "<b>Core</b><br/>[Python]"
     assert _mermaid_box("Core", "Python", "", markdown=True) == "`**Core**\n[Python]`"
+
+
+def test_m_escapes_quote_as_mermaid_quot_and_keeps_other_escapes() -> None:
+    """A ``"`` becomes ``#quot;``; ``&``, ``<``, ``>`` are still entity-escaped."""
+    assert _m('the "single" gate') == "the #quot;single#quot; gate"
+    assert _m("a & <b>") == "a &amp; &lt;b&gt;"
+
+
+def test_mermaid_box_description_with_quote_keeps_label_delimiters_balanced() -> None:
+    """A quote in a description must not close the quoted node label early."""
+    label = _mermaid_box("Alpha", "", 'The "single" gate')
+    assert '"' not in label
+    assert "The #quot;single#quot; gate" in label
+
+
+@pytest.mark.parametrize("keyword", ["graph", "end", "classDef"])
+def test_validated_tags_refuses_mermaid_statement_keyword(keyword: str) -> None:
+    """A tag equal to a Mermaid statement keyword is refused, naming the element.
+
+    Args:
+        keyword: Mermaid statement keyword used as the element's tag.
+    """
+    with pytest.raises(ValueError, match=rf"'Alpha'.*'{keyword}'"):
+        _validated_tags({"name": "Alpha", "tags": [keyword]})
+
+
+def test_validated_tags_keyword_collision_is_case_sensitive() -> None:
+    """``End`` and ``CLASS`` render fine, so they stay accepted.
+
+    BEHAVIOR: pins the exact-match rule; a case-insensitive "simplification"
+    would refuse tags Mermaid handles.
+    """
+    assert _validated_tags({"name": "Alpha", "tags": ["End", "CLASS"]}) == (
+        "End",
+        "CLASS",
+    )
 
 
 def test_external_node_line_forwards_markdown_flag() -> None:

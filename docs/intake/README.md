@@ -16,7 +16,7 @@ Entry: `# <title>`, then `- key: value` fields, then sections.
 
 - Lesson: `seen` required; `branch` set by `new`.
 - Finding: `surface`, `release`, `seen` required, plus `## Evidence`
-  citing a `file:line`; `branch` set by `new`.
+  citing a `path:line` or `path:symbol`; `branch` set by `new`.
 - Optional: `sibling: <slug>[, <slug>]` links entries word overlap
   misses; `occurrences: N` with `branch: migrated` marks a lesson moved
   from the old `docs/lessons.md`, standing for N earlier sightings.

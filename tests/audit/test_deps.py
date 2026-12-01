@@ -21,6 +21,7 @@ from forge.audit.deps import (
     _instability,
     _tarjan_scc,
     build_module_graph,
+    build_module_graphs,
     render_dependency_tree,
     run,
 )
@@ -153,6 +154,24 @@ def test_build_module_graph_excludes_type_checking_only_import(
     _modules, graph = build_module_graph(Scope.FULL, [fake_repo / "src"])
     assert "pkg.b" in graph["pkg.a"]
     assert "pkg.a" not in graph["pkg.b"]
+
+
+def test_build_module_graphs_projects_both_views_from_one_scan(
+    fake_repo: Path,
+) -> None:
+    """A TYPE_CHECKING-only import is in the design graph, not the runtime one."""
+    _write(fake_repo / "src" / "pkg" / "__init__.py", "")
+    _write(fake_repo / "src" / "pkg" / "a.py", "class A: pass\n")
+    _write(
+        fake_repo / "src" / "pkg" / "b.py",
+        "from typing import TYPE_CHECKING\n"
+        "if TYPE_CHECKING:\n"
+        "    from pkg import a\n"
+        "class B: pass\n",
+    )
+    _modules, design, runtime = build_module_graphs(Scope.FULL, [fake_repo / "src"])
+    assert "pkg.a" in design["pkg.b"]
+    assert "pkg.a" not in runtime["pkg.b"]
 
 
 def test_run_reports_cycle_as_critical(fake_repo: Path) -> None:

@@ -543,6 +543,58 @@ def _write_tree_log(tree: str, *, output: Path | None) -> Path:
     return log_path
 
 
+def build_module_graphs(
+    scope: Scope, roots: list[Path]
+) -> tuple[dict[str, ModuleNode], dict[str, set[str]], dict[str, set[str]]]:
+    """Scan source roots once and project both import views.
+
+    For a consumer needing both views — ``forge-gen-c4`` draws a diagram that
+    counts ``if TYPE_CHECKING:`` imports while its ``required`` contracts must
+    not — this reads and parses each file once and walks the tree twice, rather
+    than scanning the tree twice. Reading and parsing dominates the cost, so
+    the second view is nearly free.
+
+    Args:
+        scope: ``FULL`` or ``CHANGED`` file selection.
+        roots: Package-root directories to scan.
+
+    Returns:
+        Tuple of (modules keyed by dotted name, design-time adjacency counting
+        type-only imports, runtime adjacency excluding them).
+    """
+    package_roots = list(roots)
+    modules: dict[str, ModuleNode] = {}
+    design_imports: dict[str, set[str]] = {}
+    runtime_imports: dict[str, set[str]] = {}
+    for path in iter_files(scope, roots):
+        name = resolve_module_name(path, package_roots)
+        if not name:
+            continue
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        except (SyntaxError, UnicodeDecodeError) as exc:
+            logger.debug("skipping %s: %s", path, exc)
+            continue
+        abstract_count, total_count = _abstractness(tree)
+        modules[name] = ModuleNode(
+            name=name,
+            path=str(path),
+            abstract_classes=abstract_count,
+            total_classes=total_count,
+        )
+        design_imports[name] = extract_import_targets(
+            tree, name, include_type_checking=True
+        )
+        runtime_imports[name] = extract_import_targets(
+            tree, name, include_type_checking=False
+        )
+    return (
+        modules,
+        _build_internal_graph(modules, design_imports),
+        _build_internal_graph(modules, runtime_imports),
+    )
+
+
 def build_module_graph(
     scope: Scope,
     roots: list[Path],

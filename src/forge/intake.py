@@ -18,7 +18,8 @@ Two kinds, by directory under ``[tool.forge.intake].dir`` (default
 An entry is ``# <title>``, then ``- key: value`` fields (``surface``,
 ``release``, ``seen``, ``branch``; optional ``sibling`` and, for migrated
 lessons, ``occurrences``), then free sections. A finding also needs a
-``## Evidence`` section citing a ``file:line``. Files named ``README.md``
+``## Evidence`` section citing a ``path:line`` or ``path:symbol``.
+Files named ``README.md``
 or starting with ``_`` are not entries. The format reference is the
 ``README.md`` that ``init`` writes.
 
@@ -82,7 +83,10 @@ GROUP_THRESHOLD = 0.5
 
 _SLUG_RE = re.compile(rf"^{SLUG_PATTERN}$")
 _FIELD_RE = re.compile(r"^- (?P<key>[a-z][a-z -]*?):(?P<value>.*)$")
-_FILE_LINE_RE = re.compile(r"[\w./-]+\.\w+:\d+")
+# A citation points at one place in the code: a line number, or the name
+# of the symbol there. The name is preferred (FOUNDATION §8 — numbers
+# rot), so refusing it would have made the rule unsatisfiable.
+_CITATION_RE = re.compile(r"[\w./-]+\.\w+:(?:\d+|[A-Za-z_]\w*)")
 _ISSUE_URL_RE = re.compile(r"https://[^\s|]+")
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # A count longer than this is not a real count (and int() of a huge digit
@@ -131,7 +135,7 @@ Entry: `# <title>`, then `- key: value` fields, then sections.
 
 - Lesson: `seen` required; `branch` set by `new`.
 - Finding: `surface`, `release`, `seen` required, plus `## Evidence`
-  citing a `file:line`; `branch` set by `new`.
+  citing a `path:line` or `path:symbol`; `branch` set by `new`.
 - Optional: `sibling: <slug>[, <slug>]` links entries word overlap
   misses; `occurrences: N` with `branch: migrated` marks a lesson moved
   from the old `docs/lessons.md`, standing for N earlier sightings.
@@ -150,7 +154,7 @@ _FINDING_TEMPLATE = """\
 
 ## Evidence
 
-<file:line in the installed package, and the exact output quoted>
+<path:line or path:symbol in the installed package, and the exact output quoted>
 
 ## What it costs
 
@@ -587,24 +591,28 @@ def _shape_problems(entry: Entry) -> list[str]:
         f"missing '- {key}:' field" for key in required if not entry.fields.get(key)
     )
     if entry.kind == "finding" and not _has_evidence(entry):
-        problems.append("'## Evidence' must cite a file:line")
+        problems.append(
+            "'## Evidence' must cite a place in the code: path:line or "
+            "path:symbol, e.g. src/pkg/mod.py:42 or src/pkg/mod.py:do_thing"
+        )
     return problems
 
 
 def _has_evidence(entry: Entry) -> bool:
-    """Return whether *entry*'s ``## Evidence`` section cites a file:line.
+    """Return whether *entry*'s ``## Evidence`` section cites a place in the code.
 
     Args:
         entry: Entry to inspect.
 
     Returns:
-        True when a line in the Evidence section matches a file:line citation.
+        True when a line in the Evidence section names a path with either
+        a line number or a symbol after the colon.
     """
     in_section = False
     for line in entry.lines:
         if line.startswith("## "):
             in_section = line.strip().lower() == "## evidence"
-        elif in_section and _FILE_LINE_RE.search(line):
+        elif in_section and _CITATION_RE.search(line):
             return True
     return False
 
