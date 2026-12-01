@@ -34,6 +34,16 @@ which order open PRs should merge so one does not invalidate another.
     entangled last, each naming the earlier PRs it must refresh after.
     At most :data:`MERGE_ORDER_CAP` PRs are probed, the probes growing with
     the square of the count; past it is a finding.
+``track-order [name ...]``
+    Ranks the open ``track:<name>`` groups so a backlog review or a
+    sentinel pickup starts at the top: highest member tier first (the
+    canonical tier order), then the category of the top-tier members
+    (security, bug, docs, feature, housekeeping), then member count,
+    then the newest member's creation time. A track with a ``blocked``
+    member or an open PR closing one is in-flight, listed separately and
+    never ranked. The weights are a shipped default a repo overrides via
+    ``[tool.forge.plan_check].track_order``; this module only receives
+    them as a :class:`TrackOrderCfg`.
 
 Output and exit codes follow :mod:`forge.plan_staleness`: plain lines,
 GitHub-derived text limited to numbers and validated paths, 0 clean,
@@ -996,3 +1006,421 @@ def fetch_pr_heads(root: Path, prs: Sequence[OpenPR], report: Report) -> list[Op
         else:
             report.unknown(f"unknown: could not fetch PR #{pr.number}'s head")
     return fetched
+
+
+# --------------------------------------------------------------------------
+# track-order
+# --------------------------------------------------------------------------
+
+#: Tier labels in priority order. The canonical label schema (FOUNDATION
+#: §14) fixes this order, so unlike the other weights it is not configurable.
+TIER_LABELS: Final[tuple[str, ...]] = (
+    "tier-1-critical",
+    "tier-2-high",
+    "tier-3-standard",
+    "tier-4-low",
+)
+#: The labels that classify an issue's category.
+CATEGORY_LABELS: Final[tuple[str, ...]] = ("security", "bug", "docs", "feature")
+#: The fallback category: tech-debt, refactor, or no classifying label.
+HOUSEKEEPING: Final[str] = "housekeeping"
+#: The shipped default category precedence; ``track_order`` config overrides it.
+DEFAULT_CATEGORY_PRECEDENCE: Final[tuple[str, ...]] = (
+    "security",
+    "bug",
+    "docs",
+    "feature",
+    HOUSEKEEPING,
+)
+#: Marks a member whose prerequisites have not landed — the track is in-flight.
+BLOCKED_LABEL: Final[str] = "blocked"
+#: Valid values of the ``count`` weight.
+COUNT_DIRECTIONS: Final[frozenset[str]] = frozenset({"desc", "asc", "ignore"})
+#: Valid values of the ``newest`` weight.
+NEWEST_DIRECTIONS: Final[frozenset[str]] = frozenset({"desc", "asc"})
+
+
+@dataclass(frozen=True)
+class TrackOrderCfg:
+    """Ordering weights for ``track-order``; fields mirror the config table.
+
+    Attributes:
+        category_precedence: Category names, best first; unlisted categories
+            rank after all listed ones.
+        count: Member-count direction: ``"desc"``, ``"asc"`` or ``"ignore"``.
+        newest: Newest-member tie-break direction: ``"desc"`` or ``"asc"``.
+    """
+
+    category_precedence: tuple[str, ...] = DEFAULT_CATEGORY_PRECEDENCE
+    count: str = "desc"
+    newest: str = "desc"
+
+    def category_rank(self, category: str) -> int:
+        """Return *category*'s position in the precedence, unlisted last.
+
+        Args:
+            category: A category name.
+
+        Returns:
+            The zero-based rank, or ``len(category_precedence)`` when unlisted.
+        """
+        try:
+            return self.category_precedence.index(category)
+        except ValueError:
+            return len(self.category_precedence)
+
+
+def _category_precedence(
+    raw_value: object, fallback: tuple[str, ...], warn: Callable[[str], None]
+) -> tuple[str, ...]:
+    """Return the configured category precedence, falling back per problem.
+
+    Args:
+        raw_value: The configured ``category_precedence`` value.
+        fallback: The shipped default precedence.
+        warn: Called once per ignored setting, with the message.
+
+    Returns:
+        The precedence tuple.
+    """
+    if not (isinstance(raw_value, list) and all(isinstance(c, str) for c in raw_value)):
+        warn(
+            "track_order.category_precedence is not a list of strings; "
+            "using the shipped default"
+        )
+        return fallback
+    unknown = [c for c in raw_value if c not in DEFAULT_CATEGORY_PRECEDENCE]
+    if unknown:
+        warn(
+            f"track_order.category_precedence names unknown categories "
+            f"{unknown}; they are ignored"
+        )
+    known = [c for c in raw_value if c in DEFAULT_CATEGORY_PRECEDENCE]
+    if not known:
+        warn(
+            "track_order.category_precedence lists no known category; "
+            "using the shipped default"
+        )
+        return fallback
+    return tuple(known)
+
+
+def _direction(
+    raw_value: object,
+    allowed: frozenset[str],
+    fallback: str,
+    name: str,
+    warn: Callable[[str], None],
+) -> str:
+    """Return the configured direction *name*, or *fallback* with a warning.
+
+    Args:
+        raw_value: The configured value.
+        allowed: The valid direction strings.
+        fallback: The default when *raw_value* is missing or invalid.
+        name: The setting name, for the warning.
+        warn: Called with the warning message.
+
+    Returns:
+        The direction string.
+    """
+    if not isinstance(raw_value, str) or raw_value not in allowed:
+        warn(f"track_order.{name} must be one of {sorted(allowed)}; using {fallback!r}")
+        return fallback
+    return raw_value
+
+
+def track_order_cfg_from_table(
+    raw: object, warn: Callable[[str], None]
+) -> TrackOrderCfg:
+    """Build weights from a raw ``[tool.forge.plan_check].track_order`` value.
+
+    Args:
+        raw: The configured value; anything but a table falls back to the
+            shipped default.
+        warn: Called once per ignored setting, with the message.
+
+    Returns:
+        The weights.
+    """
+    cfg = TrackOrderCfg()
+    table: dict[str, object] | None = raw if isinstance(raw, dict) else None
+    if table is None:
+        warn(
+            "[tool.forge.plan_check].track_order is not a table; "
+            "using the shipped default"
+        )
+        return cfg
+    precedence = _category_precedence(
+        table.get("category_precedence", list(cfg.category_precedence)),
+        cfg.category_precedence,
+        warn,
+    )
+    count = _direction(
+        table.get("count", cfg.count), COUNT_DIRECTIONS, cfg.count, "count", warn
+    )
+    newest = _direction(
+        table.get("newest", cfg.newest), NEWEST_DIRECTIONS, cfg.newest, "newest", warn
+    )
+    return TrackOrderCfg(precedence, count, newest)
+
+
+@dataclass(frozen=True)
+class TrackEntry:
+    """One open track reduced to what ordering needs."""
+
+    name: str
+    members: tuple[int, ...]
+    tier_rank: int
+    category: str
+    newest: str
+    plan_ready: tuple[int, ...]
+
+
+def _tier_rank(labels: tuple[str, ...]) -> int:
+    """Return the best tier rank among *labels*; untriaged sorts last.
+
+    Args:
+        labels: An issue's label names.
+
+    Returns:
+        The zero-based index into :data:`TIER_LABELS`, or its length.
+    """
+    for rank, label in enumerate(TIER_LABELS):
+        if label in labels:
+            return rank
+    return len(TIER_LABELS)
+
+
+def _issue_category(labels: tuple[str, ...], cfg: TrackOrderCfg) -> str:
+    """Return the issue's category: its best classifying label, else housekeeping.
+
+    Args:
+        labels: An issue's label names.
+        cfg: The weights, for the precedence.
+
+    Returns:
+        The category name.
+    """
+    present = [c for c in CATEGORY_LABELS if c in labels]
+    if not present:
+        return HOUSEKEEPING
+    return min(present, key=cfg.category_rank)
+
+
+def _track_entry(name: str, members: Sequence[Issue], cfg: TrackOrderCfg) -> TrackEntry:
+    """Reduce one track's members to an orderable entry.
+
+    The category is judged among the top-tier members only: lower tiers
+    are already ordered behind by the tier rank.
+
+    Args:
+        name: Track name, without the ``track:`` prefix.
+        members: The track's open issues.
+        cfg: The weights.
+
+    Returns:
+        The entry.
+    """
+    tier_rank = min(_tier_rank(m.labels) for m in members)
+    top = [m for m in members if _tier_rank(m.labels) == tier_rank]
+    category = min((_issue_category(m.labels, cfg) for m in top), key=cfg.category_rank)
+    return TrackEntry(
+        name,
+        tuple(sorted(m.number for m in members)),
+        tier_rank,
+        category,
+        max(m.created_at for m in members),
+        tuple(sorted(m.number for m in members if PLAN_READY in m.labels)),
+    )
+
+
+def sort_track_entries(
+    entries: Sequence[TrackEntry], cfg: TrackOrderCfg
+) -> list[TrackEntry]:
+    """Return *entries* in priority order: tier, category, count, newest, name.
+
+    Successive stable sorts apply the lowest-priority key first, so each
+    field's own direction holds; the name is the final deterministic
+    tie-break.
+
+    Args:
+        entries: The ranked entries (in-flight tracks excluded).
+        cfg: The weights.
+
+    Returns:
+        The entries, best track first.
+    """
+    ordered = sorted(entries, key=lambda e: e.name)
+    ordered.sort(key=lambda e: e.newest, reverse=cfg.newest == "desc")
+    if cfg.count != "ignore":
+        ordered.sort(key=lambda e: len(e.members), reverse=cfg.count == "desc")
+    ordered.sort(key=lambda e: cfg.category_rank(e.category))
+    ordered.sort(key=lambda e: e.tier_rank)
+    return ordered
+
+
+def _group_tracks(
+    issues: Sequence[Issue], report: Report
+) -> tuple[dict[str, list[Issue]], int]:
+    """Group open issues by well-formed ``track:`` label.
+
+    Args:
+        issues: Every open issue.
+        report: Report that receives the malformed-label notes.
+
+    Returns:
+        The groups keyed by track name, and the count of untracked issues.
+    """
+    groups: dict[str, list[Issue]] = {}
+    untracked = 0
+    for issue in issues:
+        labels = _track_labels(issue, report)
+        if not labels:
+            untracked += 1
+            continue
+        for label in labels:
+            groups.setdefault(label[len(TRACK_PREFIX) :], []).append(issue)
+    return groups, untracked
+
+
+def _in_flight_reason(members: Sequence[Issue], prs: Sequence[OpenPR]) -> str | None:
+    """Return why the track is in-flight, or None when it is plannable.
+
+    A ``blocked`` member or an open PR closing a member means execution
+    is gated or underway; ranking it would mislead.
+
+    Args:
+        members: The track's open issues.
+        prs: Open PRs.
+
+    Returns:
+        The reason, or None.
+    """
+    blocked = sorted(m.number for m in members if BLOCKED_LABEL in m.labels)
+    if blocked:
+        return f"blocked member(s): {' '.join(f'#{n}' for n in blocked)}"
+    numbers = {m.number for m in members}
+    closing = sorted(pr.number for pr in prs if numbers & set(pr.closes))
+    if closing:
+        closed = sorted(numbers & {n for pr in prs for n in pr.closes})
+        return (
+            f"open PR(s) {' '.join(f'#{n}' for n in closing)} close member(s) "
+            f"{' '.join(f'#{n}' for n in closed)}"
+        )
+    return None
+
+
+def _restrict_groups(
+    groups: dict[str, list[Issue]], only: Sequence[str], report: Report
+) -> dict[str, list[Issue]]:
+    """Restrict *groups* to the *only* track names, refusing malformed ones.
+
+    Args:
+        groups: Every open track group, keyed by track name.
+        only: The requested track names, without the ``track:`` prefix.
+        report: Report that receives a refusal per malformed name and a
+            note per well-formed name no open issue carries.
+
+    Returns:
+        The groups whose name is in *only*.
+    """
+    wanted = set()
+    for name in only:
+        if _TRACK_NAME_RE.fullmatch(name) is None:
+            report.unknown(f"refused: a track name must match {TRACK_NAME_PATTERN}")
+        elif name not in groups:
+            report.note(f"note: no open issue carries {TRACK_PREFIX}{name}")
+        else:
+            wanted.add(name)
+    return {name: members for name, members in groups.items() if name in wanted}
+
+
+def _tier_name(tier_rank: int) -> str:
+    """Return the tier label for *tier_rank*, or ``untriaged`` past the end.
+
+    Args:
+        tier_rank: The rank into :data:`TIER_LABELS`.
+
+    Returns:
+        The label or ``untriaged``.
+    """
+    if tier_rank < len(TIER_LABELS):
+        return TIER_LABELS[tier_rank]
+    return "untriaged"
+
+
+def _order_line(position: int, entry: TrackEntry) -> str:
+    """Return the ``order:`` report line for *entry* at *position*.
+
+    Args:
+        position: The one-based rank.
+        entry: The ranked track.
+
+    Returns:
+        The report line, with plan-ready members appended when present.
+    """
+    tier = _tier_name(entry.tier_rank)
+    members = " ".join(f"#{n}" for n in entry.members)
+    line = (
+        f"order: {position} {TRACK_PREFIX}{entry.name} — tier {tier}, "
+        f"class {entry.category}, {len(entry.members)} member(s) ({members})"
+    )
+    if entry.plan_ready:
+        line += f"; plan-ready: {' '.join(f'#{n}' for n in entry.plan_ready)}"
+    return line
+
+
+def check_track_order(
+    source: GitHubSource,
+    cfg: TrackOrderCfg | None = None,
+    only: Sequence[str] = (),
+) -> Report:
+    """Rank the open ``track:`` groups by tier, category, count and newest member.
+
+    *only* restricts the ranking to the named tracks (without the
+    ``track:`` prefix); a malformed name is refused. Tracks that are
+    in-flight (a ``blocked`` member, or an open PR closing a member) are
+    listed separately and never ranked. Ordering is informational: the
+    report is clean unless a read failed.
+
+    Args:
+        source: GitHub reads.
+        cfg: The weights; None uses the shipped default.
+        only: Track names to rank; empty for every open track.
+
+    Returns:
+        The report: one ``order:`` note per ranked track, one
+        ``in-flight:`` note per gated track, unknown when a listing fails.
+    """
+    report = Report()
+    weights = cfg or TrackOrderCfg()
+    issues = source.open_issues()
+    prs = source.open_pull_requests()
+    if issues is None or prs is None:
+        report.unknown("unknown: could not list open issues and PRs from GitHub")
+        return report
+    groups, untracked = _group_tracks(issues, report)
+    if only:
+        groups = _restrict_groups(groups, only, report)
+    ranked: list[TrackEntry] = []
+    in_flight: list[tuple[TrackEntry, str]] = []
+    for name, members in sorted(groups.items()):
+        entry = _track_entry(name, members, weights)
+        reason = _in_flight_reason(members, prs)
+        if reason is None:
+            ranked.append(entry)
+        else:
+            in_flight.append((entry, reason))
+    report.note(
+        f"track-order: {len(ranked)} ranked, {len(in_flight)} in-flight; "
+        f"{len(issues)} open issues, {untracked} untracked"
+    )
+    for position, entry in enumerate(sort_track_entries(ranked, weights), 1):
+        report.note(_order_line(position, entry))
+    for entry, reason in in_flight:
+        line = f"in-flight: {TRACK_PREFIX}{entry.name} — {reason}"
+        if entry.plan_ready:
+            line += f"; plan-ready: {' '.join(f'#{n}' for n in entry.plan_ready)}"
+        report.note(line)
+    return report

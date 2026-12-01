@@ -717,13 +717,13 @@ options:
 
 ```text
 usage: forge-plan-check [-h]
-                        {prerequisites,drift,overlap,tracks,track-members,current,merge-order} ...
+                        {prerequisites,drift,overlap,tracks,track-members,current,merge-order,track-order} ...
 
 Mechanical premise and prerequisite checks for a plan, or a set of issues or
 PRs (exit 0 clean, 1 finding, 2 unknown or refused).
 
 positional arguments:
-  {prerequisites,drift,overlap,tracks,track-members,current,merge-order}
+  {prerequisites,drift,overlap,tracks,track-members,current,merge-order,track-order}
     prerequisites       Have all Requires: entries landed?
     drift               Merges touching the plan's files since.
     overlap             Open issues naming a merged PR's files.
@@ -734,6 +734,8 @@ positional arguments:
     current             Merges touching each issue's files since it was filed.
     merge-order         Probe open PRs for conflicts and suggest a merge
                         order.
+    track-order         Rank open track: groups by tier, category, size,
+                        newest member.
 
 options:
   -h, --help            show this help message and exit

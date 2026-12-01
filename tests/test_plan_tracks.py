@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -629,3 +630,221 @@ def test_merge_order_malformed_head_is_unknown_and_not_probed() -> None:
 
     assert report.exit_code == ps.EXIT_UNKNOWN
     assert probe.calls == []
+
+
+# --------------------------------------------------------------------------
+# track-order
+# --------------------------------------------------------------------------
+
+
+def _track_issue(
+    number: int,
+    track: str,
+    labels: tuple[str, ...] = (),
+    created: str = "2026-11-01T00:00:00Z",
+) -> Issue:
+    """Build an open issue carrying a track label plus *labels*, filed at *created*.
+
+    Args:
+        number: Issue number.
+        track: Track name, without the ``track:`` prefix.
+        labels: Extra label names (tier, type, blocked, plan-ready).
+        created: ISO-8601 creation time.
+
+    Returns:
+        The issue.
+    """
+    return replace(
+        make_open_issue(number, "src/x/a.py", labels=(f"track:{track}", *labels)),
+        created_at=created,
+    )
+
+
+def test_track_order_ranks_by_tier_category_count_and_newest() -> None:
+    """Behavior: default weights rank by tier, then top-tier category, count, newest.
+
+    track:alpha's category is judged among its top-tier members only: its
+    tier-2 member is docs, so the class is docs even though a tier-3 member
+    is a bug.
+    """
+    gh = FakeGitHub(
+        open_listing=[
+            _track_issue(1, "alpha", ("tier-2-high", "docs"), "2026-11-01T00:00:00Z"),
+            _track_issue(
+                2, "alpha", ("tier-3-standard", "bug"), "2026-11-20T00:00:00Z"
+            ),
+            _track_issue(
+                3, "beta", ("tier-1-critical", "docs"), "2026-11-05T00:00:00Z"
+            ),
+            _track_issue(
+                4,
+                "gamma",
+                ("tier-2-high", "tech-debt", "security"),
+                "2026-11-10T00:00:00Z",
+            ),
+            _track_issue(5, "delta", ("tier-2-high", "bug"), "2026-11-25T00:00:00Z"),
+            _track_issue(6, "delta", ("tier-2-high", "bug"), "2026-11-02T00:00:00Z"),
+            _track_issue(7, "zeta", ("tier-2-high", "bug"), "2026-11-03T00:00:00Z"),
+            _track_issue(8, "zeta", ("tier-2-high", "bug"), "2026-11-04T00:00:00Z"),
+            _track_issue(9, "eta", ("tier-2-high", "bug"), "2026-11-28T00:00:00Z"),
+            _track_issue(10, "theta", ("tier-2-high", "bug"), "2026-11-01T00:00:00Z"),
+        ],
+        open_prs=[],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    report = pt.check_track_order(gh)
+
+    assert report.exit_code == ps.EXIT_CLEAN
+    assert report_lines(report, "order:") == [
+        "order: 1 track:beta — tier tier-1-critical, class docs, 1 member(s) (#3)",
+        "order: 2 track:gamma — tier tier-2-high, class security, 1 member(s) (#4)",
+        "order: 3 track:delta — tier tier-2-high, class bug, 2 member(s) (#5 #6)",
+        "order: 4 track:zeta — tier tier-2-high, class bug, 2 member(s) (#7 #8)",
+        "order: 5 track:eta — tier tier-2-high, class bug, 1 member(s) (#9)",
+        "order: 6 track:theta — tier tier-2-high, class bug, 1 member(s) (#10)",
+        "order: 7 track:alpha — tier tier-2-high, class docs, 2 member(s) (#1 #2)",
+    ]
+
+
+def test_track_order_blocked_member_or_closing_pr_is_in_flight_never_ranked() -> None:
+    """Behavior: blocked member or closing PR gates the track to in-flight.
+
+    Plan-ready members are still surfaced on the in-flight line; the track
+    is not ranked.
+    """
+    gh = FakeGitHub(
+        open_listing=[
+            _track_issue(20, "locked", ("tier-1-critical", "bug", "blocked")),
+            _track_issue(21, "busy", ("tier-2-high", "bug")),
+            _track_issue(22, "ready", ("tier-3-standard", ps.PLAN_READY, "blocked")),
+            _track_issue(23, "open", ("tier-3-standard", "bug")),
+        ],
+        open_prs=[make_open_pr(100, "a.py", closes=(21,))],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    report = pt.check_track_order(gh)
+
+    assert report.exit_code == ps.EXIT_CLEAN
+    assert report_lines(report, "order:") == [
+        "order: 1 track:open — tier tier-3-standard, class bug, 1 member(s) (#23)"
+    ]
+    in_flight = report_lines(report, "in-flight:")
+    assert in_flight[0].startswith(
+        "in-flight: track:busy — open PR(s) #100 close member(s) #21"
+    )
+    assert in_flight[1].startswith("in-flight: track:locked — blocked member(s): #20")
+    assert in_flight[2].startswith("in-flight: track:ready — blocked member(s): #22")
+    assert "plan-ready: #22" in in_flight[2]
+
+
+def test_track_order_plan_ready_is_noted_on_the_order_line() -> None:
+    """Behavior: a plan-ready member is surfaced on the ranked track's line."""
+    gh = FakeGitHub(
+        open_listing=[
+            _track_issue(30, "solo", ("tier-2-high", "bug", ps.PLAN_READY)),
+        ],
+        open_prs=[],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    report = pt.check_track_order(gh)
+
+    assert report_lines(report, "order:")[0].endswith("; plan-ready: #30")
+
+
+def test_track_order_configured_precedence_reorders_within_a_tier() -> None:
+    """Behavior: a custom category_precedence (docs first) reorders same-tier tracks.
+
+    The shipped default ranks bug before docs.
+    """
+    issues = [
+        _track_issue(40, "docs-track", ("tier-2-high", "docs"), "2026-11-01T00:00:00Z"),
+        _track_issue(41, "bug-track", ("tier-2-high", "bug"), "2026-11-02T00:00:00Z"),
+        _track_issue(42, "bug-track", ("tier-2-high", "bug"), "2026-11-03T00:00:00Z"),
+    ]
+    gh = FakeGitHub(open_listing=issues, open_prs=[], permissions=PLAN_PERMISSIONS)
+    cfg = pt.TrackOrderCfg(
+        category_precedence=("docs", "bug"), count="asc", newest="asc"
+    )
+
+    report = pt.check_track_order(gh, cfg)
+
+    assert [line.split(" ")[2] for line in report_lines(report, "order:")] == [
+        "track:docs-track",
+        "track:bug-track",
+    ]
+    default = pt.check_track_order(gh)
+    assert [line.split(" ")[2] for line in report_lines(default, "order:")] == [
+        "track:bug-track",
+        "track:docs-track",
+    ]
+
+
+def test_track_order_cfg_from_table_validates_and_warns() -> None:
+    """Behavior: the config table parser falls back per setting with a warning.
+
+    A non-table value falls back wholesale.
+    """
+    warnings: list[str] = []
+
+    assert pt.track_order_cfg_from_table({}, warnings.append) == pt.TrackOrderCfg()
+    assert not warnings
+
+    cfg = pt.track_order_cfg_from_table(
+        {"category_precedence": ["docs", "bug"], "count": "asc", "newest": "asc"},
+        warnings.append,
+    )
+    assert cfg == pt.TrackOrderCfg(("docs", "bug"), "asc", "asc")
+    assert not warnings
+
+    cfg = pt.track_order_cfg_from_table(
+        {"category_precedence": ["nope"], "count": "sideways", "newest": 5},
+        warnings.append,
+    )
+    assert cfg == pt.TrackOrderCfg()
+    # The all-unknown precedence warns twice: names ignored, then empty fallback.
+    assert len(warnings) == 4
+
+    warnings.clear()
+    assert pt.track_order_cfg_from_table("nope", warnings.append) == pt.TrackOrderCfg()
+    assert len(warnings) == 1
+
+
+def test_track_order_unknown_listing_is_unknown() -> None:
+    """Behavior: an unreadable open-issue or PR listing exits unknown, never clean."""
+    gh = FakeGitHub(open_listing=None, open_prs=[])
+
+    report = pt.check_track_order(gh)
+
+    assert report.exit_code == ps.EXIT_UNKNOWN
+    assert report_lines(report, "unknown:")
+
+
+def test_track_order_only_filters_and_refuses_bad_names() -> None:
+    """Behavior: `only` restricts the ranking to named tracks.
+
+    A malformed name is refused (unknown); an absent well-formed name is noted.
+    """
+    gh = FakeGitHub(
+        open_listing=[
+            _track_issue(50, "alpha", ("tier-2-high", "bug")),
+            _track_issue(51, "beta", ("tier-3-standard", "bug")),
+        ],
+        open_prs=[],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    report = pt.check_track_order(gh, only=["alpha"])
+    assert [line.split(" ")[2] for line in report_lines(report, "order:")] == [
+        "track:alpha"
+    ]
+    assert report.exit_code == ps.EXIT_CLEAN
+
+    report = pt.check_track_order(gh, only=["beta", "ghost"])
+    assert any("track:ghost" in line for line in report_lines(report, "note:"))
+
+    report = pt.check_track_order(gh, only=["Bad_Name"])
+    assert report.exit_code == ps.EXIT_UNKNOWN
+    assert report_lines(report, "refused:")
