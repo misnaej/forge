@@ -38,9 +38,27 @@ relationship = "reads/writes via gh"
 
 [[container]]
 tags = ["container"]
-name = "forge-scripts"
-technology = "Python pip package"
-description = "Every forge CLI + the pre-commit dispatcher"
+name = "Commit gate"
+technology = "Python, run by git hooks"
+description = "What runs at commit time: the dispatcher and every check it shells out to"
+
+[[container]]
+tags = ["container"]
+name = "PR & release"
+technology = "Python + git/gh"
+description = "What an agent or human runs to publish work and cut a release"
+
+[[container]]
+tags = ["container"]
+name = "Backlog & planning"
+technology = "Python + gh"
+description = "What runs on demand to triage, plan and measure"
+
+[[container]]
+tags = ["container"]
+name = "Setup & foundation"
+technology = "Python"
+description = "What runs at install and upgrade, plus the library every container imports"
 
 # Components — rich form: each carries a description + technology (C4 wants
 # meaningful boxes) plus the module prefixes that constitute it. The simple
@@ -48,6 +66,7 @@ description = "Every forge CLI + the pre-commit dispatcher"
 [[component]]
 tags = ["component"]
 name = "Pre-commit dispatcher"
+container = "Commit gate"
 technology = "Python"
 description = "The single quality gate — runs each step by shelling out, reading back exit code + code_health/<step>.log"
 modules = ["forge.precommit"]
@@ -55,6 +74,7 @@ modules = ["forge.precommit"]
 [[component]]
 tags = ["component"]
 name = "Audit suite"
+container = "Commit gate"
 technology = "Python (AST)"
 description = "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks"
 modules = ["forge.audit"]
@@ -62,6 +82,7 @@ modules = ["forge.audit"]
 [[component]]
 tags = ["component"]
 name = "Verifiers"
+container = "Commit gate"
 technology = "Python (AST)"
 description = "Single-responsibility pre-commit checks: docstrings, naming, repo structure, wiring, CVE usage"
 modules = ["forge.verify_docstrings", "forge.verify_docstring_coverage", "forge.verify_repo_structure", "forge.verify_test_naming", "forge.verify_cli_wiring", "forge.verify_doc_consistency", "forge.verify_cve_usage", "forge.verify_agent_doc"]
@@ -69,6 +90,7 @@ modules = ["forge.verify_docstrings", "forge.verify_docstring_coverage", "forge.
 [[component]]
 tags = ["component"]
 name = "Installers"
+container = "Setup & foundation"
 technology = "Python + gh"
 description = "Install/refresh git hooks, CLAUDE.md, labels, README badges, and Claude settings; bootstrap umbrella"
 modules = ["forge.install_bootstrap", "forge.install_githooks", "forge.install_claudemd", "forge.install_labels", "forge.install_readme_badges", "forge.claude_settings_schema"]
@@ -76,6 +98,7 @@ modules = ["forge.install_bootstrap", "forge.install_githooks", "forge.install_c
 [[component]]
 tags = ["component"]
 name = "Doc generators"
+container = "Commit gate"
 technology = "Python"
 description = "Generate drift-checked docs: API digest, CLI reference, config tables, this C4 model; verify the agent-architecture doc"
 modules = ["forge.gen_api_digest", "forge.gen_cli_reference", "forge.gen_c4", "forge.gen_commit_types", "forge.gen_common", "forge.gen_config_doc", "forge.regen_docs"]
@@ -83,6 +106,7 @@ modules = ["forge.gen_api_digest", "forge.gen_cli_reference", "forge.gen_c4", "f
 [[component]]
 tags = ["component"]
 name = "Git-hook entrypoints"
+container = "Commit gate"
 technology = "Python"
 description = "Managed post-merge / post-checkout hooks: foundation drift check + backgrounded self-refresh"
 modules = ["forge.post_merge", "forge.post_checkout", "forge._hook_helpers"]
@@ -90,6 +114,7 @@ modules = ["forge.post_merge", "forge.post_checkout", "forge._hook_helpers"]
 [[component]]
 tags = ["component"]
 name = "Release tooling"
+container = "PR & release"
 technology = "Python + git/gh"
 description = "Rolling-next versioning, changelog fragments, tag-per-merge releases, install-surface and CI tree-gate checks"
 modules = ["forge.next_prep", "forge.upgrade", "forge.changelog", "forge.changelog_fragments", "forge.release", "forge.version_surfaces", "forge.ci_tree_gate"]
@@ -97,6 +122,7 @@ modules = ["forge.next_prep", "forge.upgrade", "forge.changelog", "forge.changel
 [[component]]
 tags = ["component"]
 name = "Smart-test"
+container = "Commit gate"
 technology = "Python (ast) + git/pytest"
 description = "Change-driven test selection by import depth, with per-run resource profiling: git diff + reverse import graph (+ opt-in mock-patch edges / coverage union) run in depth-tiered pytest batches"
 modules = ["forge.smart_test", "forge.telemetry"]
@@ -104,6 +130,7 @@ modules = ["forge.smart_test", "forge.telemetry"]
 [[component]]
 tags = ["component"]
 name = "Config + shared"
+container = "Setup & foundation"
 technology = "Python"
 description = "Shared foundation: pyproject/[tool.forge] config, git + logging utils, CI run-context, ruff/doctor, single-scan pip-audit helper"
 modules = ["forge.config", "forge.forge_config", "forge.git_utils", "forge.run_context", "forge.fix_ruff", "forge.doctor", "forge.slow_tests_report", "forge.pip_audit_json", "forge.import_graph", "forge.ledger", "forge.text_budget", "forge.text_clip", "forge.scratch_repo"]
@@ -111,6 +138,7 @@ modules = ["forge.config", "forge.forge_config", "forge.git_utils", "forge.run_c
 [[component]]
 tags = ["component"]
 name = "PR workflow"
+container = "PR & release"
 technology = "Python + gh"
 description = "Publishes and tends a PR: create, wrap-up compose and post, squash message, review comments, watch, evidence and plan freshness"
 modules = ["forge.pr_create", "forge.pr_plan", "forge.pr_evidence", "forge.pr_wrapup", "forge.pr_wrapup_compose", "forge.pr_squash_comment", "forge.pr_delta", "forge.pr_review_comments", "forge.pr_watch", "forge.pr_watch_log", "forge.gh_comments"]
@@ -118,6 +146,7 @@ modules = ["forge.pr_create", "forge.pr_plan", "forge.pr_evidence", "forge.pr_wr
 [[component]]
 tags = ["component"]
 name = "Guarded VCS surface"
+container = "PR & release"
 technology = "Python"
 description = "The version-control surface agents are routed through: commit, base-branch sync, checkpoint recovery"
 modules = ["forge.commit", "forge.update_branch", "forge.resync"]
@@ -125,6 +154,7 @@ modules = ["forge.commit", "forge.update_branch", "forge.resync"]
 [[component]]
 tags = ["component"]
 name = "Backlog + planning"
+container = "Backlog & planning"
 technology = "Python + gh"
 description = "GitHub-native backlog: index curation, intake of sightings, plan readiness, drift and overlap checks, tracks"
 modules = ["forge.backlog_index", "forge.intake", "forge.memory_audit", "forge.plan_check_cli", "forge.plan_staleness", "forge.plan_staleness_gh", "forge.plan_tracks"]
@@ -132,6 +162,7 @@ modules = ["forge.backlog_index", "forge.intake", "forge.memory_audit", "forge.p
 [[component]]
 tags = ["component"]
 name = "Harness integration"
+container = "Setup & foundation"
 technology = "Python"
 description = "Turns the shipped agents, skills and guard wiring into each harness's generated form"
 modules = ["forge.install_claude", "forge.install_vibe", "forge.gen_vibe_agents", "forge.gen_vibe_hooks", "forge.agent_harness", "forge.hook_dispatch", "forge.hook_registry", "forge.plugin_roster", "forge.instruction_files", "forge.vibe_metadata", "forge.vibe_sessions"]
@@ -139,6 +170,7 @@ modules = ["forge.install_claude", "forge.install_vibe", "forge.gen_vibe_agents"
 [[component]]
 tags = ["component"]
 name = "Cost metrics"
+container = "Backlog & planning"
 technology = "Python"
 description = "What a session and a PR cost: agent session profiling, token accounting, and the PR metrics and charts built on them"
 modules = ["forge.agent_profile", "forge.agent_profile_tokens", "forge.pr_metrics", "forge.pr_metrics_bench", "forge.pr_metrics_bench_results", "forge.pr_metrics_charts", "forge.pr_metrics_publish", "forge.pr_metrics_report"]
@@ -146,6 +178,7 @@ modules = ["forge.agent_profile", "forge.agent_profile_tokens", "forge.pr_metric
 [[component]]
 tags = ["component"]
 name = "Emergency bypass"
+container = "PR & release"
 technology = "Python"
 description = "Human-armed ceremony bypass: what was skipped, who armed it, and what verification is still owed afterwards"
 modules = ["forge.emergency", "forge.emergency_state"]
@@ -153,6 +186,7 @@ modules = ["forge.emergency", "forge.emergency_state"]
 [[component]]
 tags = ["component"]
 name = "Continuation"
+container = "Backlog & planning"
 technology = "Python"
 description = "State between sessions: the generated status panel, the written hand-off below it, and the agent-memory audit count"
 modules = ["forge.continuation", "forge.continuation_state"]

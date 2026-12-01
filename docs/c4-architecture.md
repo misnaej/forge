@@ -162,8 +162,8 @@ Scope boundaries for v1:
   Mermaid block in the README (`<!-- forge:c4:start/end -->`) in sync.
 - **`html`** — a self-contained **offline** view: each C4 view (System
   Context, Containers, one Component view per container) on its own
-  scrollable tab, mirroring the DSL views, so a reader zooms in
-  deliberately instead of facing one flattened diagram. References two
+  scrollable tab, mirroring the DSL views and the managed README block, so a
+  reader zooms in deliberately instead of facing one flattened diagram. References two
   vendored classic-script bundles copied next to the HTML —
   `mermaid.min.js` and `mermaid-layout-elk.iife.min.js` (both MIT, shipped
   as forge package data). Needs only `pip install` — no Docker, Java,
@@ -262,9 +262,10 @@ strings** (``` `**Name**`/`[Type]`/description ```) rather than the HTML
 `markdownAutoWrap`. Mermaid then wraps the description and sizes the box to fit —
 fixing the single-line overflow the HTML form suffered, and dodging the Firefox
 v11 empty-HTML-label bug (mermaid-js/mermaid#5785). The markdown form is
-HTML-only: the flat `render_mermaid` (README block, `--format mermaid`, DSL
-`--check`) keeps the canonical HTML-tag labels, so that output stays
-byte-identical.
+HTML-only: the flat `render_mermaid` (`--format mermaid`, DSL `--check`) keeps
+the canonical HTML-tag labels, so that output stays byte-identical. The README
+block is no longer that flat render — it carries one diagram per level, each
+from the same per-view renderers the HTML tabs use.
 
 **Consumer-configurable rendering.** The whole `mermaid.initialize(...)` setup is
 driven by `[tool.forge.c4.render]` (see
@@ -372,9 +373,8 @@ owned = true
 tag (a distinct teal palette colour, not third-party purple) and — unless you
 set an explicit `group` — an **"Our infrastructure"** band, keeping it apart
 from genuine third parties while its relationships stay intact. The two markers
-land in different views (colour in the flat/README view + `route_views` tabs;
-band in the Containers tab) — same per-view coverage as any tag/group, see the
-*v1 scope* note below. Default (`owned` unset) is byte-identical.
+land in different views (colour in every levelled view; band in the Containers
+view) — same per-view coverage as any tag/group. Default (`owned` unset) is byte-identical.
 
 ### Element tag vocabulary (naming standard)
 
@@ -452,10 +452,11 @@ edges (which connect *any* element to any other) use a small verb set as their
    the same palette `docs/agent-architecture.md` uses, so the two diagrams read
    alike. A tagless model emits neither `classDef` nor `class` (byte-identical),
    and `[tool.forge.c4.render].custom_css` overrides any class.
-   **v1 scope:** classes + palette are emitted on the flat/README diagram
-   (`--format mermaid`/`dsl`) and `route_views` tabs. The **System Context**,
-   **Containers**, and per-container **Component** tabs of `--format html` /
-   `--format pdf` do not carry them yet — wiring the three per-view renderers is
+   **Coverage:** classes + palette are emitted on every surface — the flat
+   `--format mermaid`/`dsl` render, the `route_views` tabs, and the
+   **System Context**, **Containers** and per-container **Component** views
+   that the README block and `--format html` / `--format pdf` share. Wiring
+   the three per-view renderers was
    tracked follow-up.
 5. **Single source of truth.** This table is canonical here; other docs point
    back rather than restating it.
@@ -533,9 +534,9 @@ Deferred enhancements (the feature shipped without these by design):
    C4 visual vocabulary. **Shipped:** the [element tag
    vocabulary](#element-tag-vocabulary-naming-standard) emits each element's
    tags as CSS classes **and** a reference `classDef` palette, so a tagged model
-   is coloured by role out of the box (`custom_css` still overrides). Still open:
-   **per-view coverage** — the palette reaches the flat/README diagram and
-   `route_views` tabs, but *not* the System Context / Containers / Component tabs
-   of `--format html` / `--format pdf` (those three renderers don't emit tag
-   classes yet) — and distinct per-kind **shapes**, or switching the HTML view to
+   is coloured by role out of the box (`custom_css` still overrides). Per-view
+   coverage is complete: the palette reaches the flat render, the `route_views`
+   tabs, and the System Context / Containers / Component views shared by the
+   README block and `--format html` / `--format pdf`. Still open: distinct
+   per-kind **shapes**, or switching the HTML view to
    Mermaid's C4 diagram type (once its experimental status settles).

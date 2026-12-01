@@ -758,12 +758,29 @@ import graph) **by presence** of this table; it self-skips otherwise.
 |---|---|---|
 | `config` | Path to a standalone model file; a root `c4.toml` is auto-detected when present. | You keep the verbose model in its own file (like `ruff.toml`) rather than inline. |
 | `output` | Where the generated Structurizr DSL is written. | You want the DSL artifact elsewhere. |
-| `readme` | README path for the managed Mermaid block; unset → no README block is written. | You want the diagram embedded in a README. |
+| `readme` | README path for the managed C4 block — one Mermaid diagram per level (System Context, Containers, then one per container's components), so the page is read as progressive zoom. Unset → no block is written. | You want the architecture embedded in a README. |
 | `direction` | Graph direction for every generated diagram (`"LR"` or `"TB"`); threads into the Mermaid `graph` header and the DSL `autolayout`. | Layered container models read better top-to-bottom. |
 | `edges` | Whether import-**derived** ("depends-on") edges are drawn: `"imports"` / `"both"` draw them, `"declared"` draws only hand-authored `[[relationship]]` edges. Declared edges always render. | You want a curated conceptual flow instead of the noisy import graph. |
 | `container_edges` / `component_edges` | Per-view override of `edges` for the Container view / the per-container Component views. | You want the Container view to show a clean curated flow while Component views keep real import coupling. |
 | `strict_coverage` | Makes `forge-gen-c4 --check` **fail** on any module mapped to no `[[component]]`, or any declared component prefix matching zero real modules (typo / dead prefix). | You use the component table as a drift-checked "every module accounted for" map and want stale entries to fail CI, not just warn. |
 | `blocking` | Whether the `c4` pre-commit step **refuses** the commit when `forge-gen-c4 --check` exits non-zero. `false` reports the same finding as a non-blocking `WARN` instead — drift, an invalid model and an unsatisfied `required` relationship alike. | You are restructuring packages and want the drift reported without every move refusing the commit. |
+
+**Every output is levelled.** The DSL, the managed README block and
+`--format html` all carry the same C4 view set: System Context, then Containers,
+then one Component view per container that owns components — read as
+progressive zoom rather than one diagram holding everything. The committed
+block stays the unfiltered picture; `render.include_tags` / `exclude_tags` and
+`render.route_views` slim only the browsable HTML and PDF, so two repos sharing
+a model commit the same diagrams.
+
+That makes **container boundaries the thing that decides readability**: a
+container owning a dozen components produces one dense Component view, and the
+answer is more containers rather than a different layout. C4's test is whether
+something is separately runnable, so a repo shipping many commands is usually
+several containers. `component_edges = "declared"` is the other lever — it
+drops import-derived edges from that level and keeps your curated
+`[[relationship]]` ones, at the cost of the derived picture appearing only in
+the DSL.
 
 The model itself — the `system` / `person` / `external` / `container` /
 `component` / `relationship` tables — lives in the external `c4.toml` (pointed

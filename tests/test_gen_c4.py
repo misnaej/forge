@@ -1276,37 +1276,127 @@ def test_main_html_writes_multi_tab_file(
     assert (tmp_path / "docs" / "mermaid.min.js").is_file()
 
 
+_TWO_LEVEL_VIEWS = [
+    ("System Context", "graph LR\n"),
+    ("Containers", "graph TB\n"),
+]
+
+
 def test_render_readme_block_wraps_mermaid_in_markers() -> None:
     """The README block is marker-delimited and fences the Mermaid."""
-    block = render_readme_block("graph LR\n")
+    block = render_readme_block(_TWO_LEVEL_VIEWS)
     assert block.startswith(README_C4_START)
     assert block.endswith(README_C4_END)
     assert "```mermaid" in block
 
 
-def test_sync_readme_writes_then_checks(tmp_path: Path) -> None:
-    """sync_readme splices the block in, and a re-check reports in sync."""
-    _write_pyproject(tmp_path, '[tool.forge.c4]\nconfig = "c4.toml"\n')
-    (tmp_path / "c4.toml").write_text(RICH_MODEL)
-    (tmp_path / "README.md").write_text(
-        f"# Demo\n\n{README_C4_START}\n{README_C4_END}\n\nrest\n",
-    )
-    config = load_c4_config(tmp_path)
+def test_render_readme_block_has_one_headed_fence_per_view_in_order() -> None:
+    """Each view gets its own ``### <label>`` heading and fence, in given order."""
+    labels = ["Alpha", "Beta", "Gamma"]
+    views = [(label, f"graph LR\n  {label}\n") for label in labels]
+    block = render_readme_block(views)
+    assert block.count("```mermaid") == len(views)
+    assert re.findall(r"^### (.+)$", block, re.MULTILINE) == labels
+    positions = [block.index(f"### {label}") for label in labels]
+    assert positions == sorted(positions)
+    for label in labels:
+        heading_at = block.index(f"### {label}")
+        assert block.index("```mermaid", heading_at) < block.index(
+            f"  {label}\n", heading_at
+        )
+
+
+def _readme_repo(root: Path, readme_body: str) -> C4Config:
+    """Build a repo with the rich model and the given README body.
+
+    Args:
+        root: Directory to write ``pyproject.toml``, ``c4.toml`` and ``README.md`` into.
+        readme_body: Full text written to ``README.md``.
+
+    Returns:
+        The loaded C4 config for the repo.
+    """
+    _write_pyproject(root, '[tool.forge.c4]\nconfig = "c4.toml"\n')
+    (root / "c4.toml").write_text(RICH_MODEL)
+    (root / "README.md").write_text(readme_body)
+    config = load_c4_config(root)
     assert config is not None
-    mermaid = render_mermaid(config, set())
-    assert sync_readme(tmp_path, config, mermaid, check=False) == 0
-    assert "```mermaid" in (tmp_path / "README.md").read_text()
-    assert sync_readme(tmp_path, config, mermaid, check=True) == 0
+    return config
+
+
+def test_sync_readme_writes_then_checks(tmp_path: Path) -> None:
+    """sync_readme splices the levelled block in, and a re-check reports in sync."""
+    config = _readme_repo(
+        tmp_path, f"# Demo\n\n{README_C4_START}\n{README_C4_END}\n\nrest\n"
+    )
+    views = _build_views(config, set(), canonical=True)
+    assert len(views) > 1
+    assert sync_readme(tmp_path, config, views, check=False) == 0
+    text = (tmp_path / "README.md").read_text()
+    assert text.count("```mermaid") == len(views)
+    assert sync_readme(tmp_path, config, views, check=True) == 0
+    changed = [*views[:-1], (views[-1][0], views[-1][1] + "  extra\n")]
+    assert sync_readme(tmp_path, config, changed, check=True) == 1
 
 
 def test_sync_readme_check_fails_on_missing_markers(tmp_path: Path) -> None:
     """A README without the markers is a configuration error (exit 1)."""
-    _write_pyproject(tmp_path, '[tool.forge.c4]\nconfig = "c4.toml"\n')
-    (tmp_path / "c4.toml").write_text(RICH_MODEL)
-    (tmp_path / "README.md").write_text("# Demo\nno markers here\n")
-    config = load_c4_config(tmp_path)
-    assert config is not None
-    assert sync_readme(tmp_path, config, "graph LR\n", check=True) == 1
+    config = _readme_repo(tmp_path, "# Demo\nno markers here\n")
+    assert sync_readme(tmp_path, config, _TWO_LEVEL_VIEWS, check=True) == 1
+
+
+def _tagged_config(**render: tuple[str, ...]) -> C4Config:
+    """Two-container config whose second component carries the `noisy` tag.
+
+    Args:
+        **render: Keyword arguments forwarded to ``RenderConfig``.
+
+    Returns:
+        The two-container config with its ``render`` section replaced.
+    """
+    config = _two_container_config(
+        (
+            Component("Gadget", ("demo.a",), container="Applications"),
+            Component(
+                "Widget",
+                ("demo.b",),
+                container="Domain libraries",
+                tags=("noisy",),
+            ),
+        )
+    )
+    return dataclasses.replace(config, render=RenderConfig(**render))
+
+
+def test_build_views_canonical_ignores_exclude_tags() -> None:
+    """Canonical mode keeps tag-excluded elements; the default call drops them."""
+    config = _tagged_config(exclude_tags=("noisy",))
+    edges = {("Gadget", "Widget")}
+    filtered = "\n".join(src for _, src in _build_views(config, edges))
+    canonical = "\n".join(src for _, src in _build_views(config, edges, canonical=True))
+    assert "Widget" not in filtered
+    assert "Widget" in canonical
+    assert "Gadget" in canonical
+
+
+def test_build_views_canonical_ignores_include_tags() -> None:
+    """Canonical mode is not narrowed by ``include_tags`` either."""
+    config = _tagged_config(include_tags=("noisy",))
+    edges = {("Gadget", "Widget")}
+    canonical = "\n".join(src for _, src in _build_views(config, edges, canonical=True))
+    assert "Gadget" in canonical
+    assert "Gadget" not in "\n".join(src for _, src in _build_views(config, edges))
+
+
+def test_build_views_canonical_appends_no_route_views() -> None:
+    """``route_views`` adds a trailing Route view by default, never in canonical."""
+    config = _tagged_config(route_views=("Gadget",))
+    edges = {("Gadget", "Widget")}
+    default = _build_views(config, edges)
+    canonical = _build_views(config, edges, canonical=True)
+    assert default[-1][0] == "Gadget — Route"
+    assert not any(label.endswith("— Route") for label, _ in canonical)
+    assert canonical == default[:-1]
 
 
 def test_main_check_detects_drift(
