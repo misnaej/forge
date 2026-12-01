@@ -1543,8 +1543,13 @@ class BuiltModel:
         modules: Sorted full discovered-module list, backing the
             strict-coverage dead-prefix check.
         assigned: Module name → owning component display name.
-        graph: Module-level import adjacency, the only input that answers
-            transitive reach for a ``required`` relationship.
+        graph: Module-level import adjacency as the diagram is drawn, counting
+            imports that exist only for type checkers.
+        runtime_graph: The same adjacency with those type-only imports left
+            out, or ``None`` when no relationship is marked ``required``.
+            A contract asserting that code is built on other code must not be
+            satisfiable by an import erased at runtime, so the check answers
+            over this graph while the drawing uses the one above.
     """
 
     config: C4Config
@@ -1553,6 +1558,7 @@ class BuiltModel:
     modules: list[str]
     assigned: dict[str, str]
     graph: dict[str, set[str]]
+    runtime_graph: dict[str, set[str]] | None
 
 
 def build_model(root: Path, roots: list[Path]) -> BuiltModel | None:
@@ -1582,6 +1588,13 @@ def build_model(root: Path, roots: list[Path]) -> BuiltModel | None:
     sorted_modules = sorted(modules)
     assigned, unmatched = assign_components(sorted_modules, config.components)
     edges = derive_component_edges(graph, assigned)
+    # A second scan costs a full AST walk, so only a model that actually
+    # declares a contract pays for one.
+    runtime_graph = (
+        build_module_graph(Scope.FULL, roots)[1]
+        if any(rel.required for rel in config.relationships)
+        else None
+    )
     return BuiltModel(
         config=config,
         edges=edges,
@@ -1589,6 +1602,7 @@ def build_model(root: Path, roots: list[Path]) -> BuiltModel | None:
         modules=sorted_modules,
         assigned=assigned,
         graph=graph,
+        runtime_graph=runtime_graph,
     )
 
 
@@ -3129,9 +3143,11 @@ def _check_required_relationships(built: BuiltModel) -> int:
     The model's must-reach half: a declared edge marked ``required`` asserts
     that the source component's code really is built on the destination's,
     and this is what turns the assertion into a finding when it is not.
-    Reach is transitive and answered over the module import graph the C4
-    model is already built from — which counts ``if TYPE_CHECKING:`` imports,
-    unlike the layering audit's ``composes_all_of``.
+    Reach is transitive and answered over the **runtime** import graph, with
+    imports that exist only for type checkers left out: a contract claiming
+    code is built on other code must not be satisfied by an import erased at
+    runtime. That is the same graph the layering audit answers
+    ``composes_all_of`` over, so the two agree.
 
     Args:
         built: The assembled model, for its relationships, module→component
@@ -3141,8 +3157,9 @@ def _check_required_relationships(built: BuiltModel) -> int:
         ``1`` when any required relationship is unsatisfied, else ``0``.
     """
     required = [rel for rel in built.config.relationships if rel.required]
-    if not required:
+    if not required or built.runtime_graph is None:
         return 0
+    runtime = built.runtime_graph
     modules_of: dict[str, set[str]] = {}
     for module, name in built.assigned.items():
         modules_of.setdefault(name, set()).add(module)
@@ -3161,7 +3178,7 @@ def _check_required_relationships(built: BuiltModel) -> int:
             )
             rc = 1
             continue
-        if not transitive_closure(built.graph, sources) & targets:
+        if not transitive_closure(runtime, sources) & targets:
             logger.error(
                 "required relationship unsatisfied: no module of %r imports %r, "
                 "directly or transitively. Either the dependency is missing or "
