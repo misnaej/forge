@@ -350,7 +350,11 @@ def test_continue_calls_bootstrap(
     assert captured["calls"] == 1
     msgs = " ".join(r.getMessage() for r in caplog.records)
     assert "install-forge-claude" in msgs
-    assert "restart the Claude Code session" in msgs
+    # The hint's own words, not a phrase that happens to appear in the release
+    # notes printed after it: `_print_upgrade_notes` prints only releases newer
+    # than the caller's, so asserting on changelog prose passes or fails with
+    # whatever that window happens to contain.
+    assert "restart the session" in msgs
 
 
 def test_pin_revision_mismatch_returns_pair_on_mismatch(
