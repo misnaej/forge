@@ -283,10 +283,6 @@ class Person:
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
         tags: Free-form labels for bulk include/exclude-by-tag view slimming.
-        group: Accepted and parsed, but **not rendered**: every person is
-            placed in one fixed ``Actors`` band whatever this says (see
-            :func:`_actors_subgraph`). Banding by ``group`` applies to
-            containers and externals only.
     """
 
     name: str
@@ -296,7 +292,6 @@ class Person:
     active: bool = True
     hidden: bool = False
     tags: tuple[str, ...] = ()
-    group: str = ""
 
 
 @dataclass(frozen=True)
@@ -382,10 +377,6 @@ class Component:
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
         tags: Free-form labels for bulk include/exclude-by-tag view slimming.
-        group: Accepted and parsed, but **not rendered**: banding is applied to
-            containers and externals in the Container view, never to the
-            components inside a container. A dense Component view is thinned
-            with ``direction``, ``tags`` or ``render.route_views`` instead.
     """
 
     name: str
@@ -396,7 +387,6 @@ class Component:
     active: bool = True
     hidden: bool = False
     tags: tuple[str, ...] = ()
-    group: str = ""
 
 
 @dataclass(frozen=True)
@@ -711,12 +701,17 @@ def _coerce_list(raw: object) -> list[dict]:
 def _visibility_fields(entry: dict) -> dict:
     """Extract the shared ``active`` / ``hidden`` / ``tags`` / ``group`` flags.
 
+    Called directly for the kinds that band (containers, externals); kinds that
+    never band go through :func:`_unbandable_fields`, which drops ``group``.
+
     Args:
         entry: One element's TOML table.
 
     Returns:
-        Keyword args (``active``, ``hidden``, ``tags``, ``group``) for an element
-        dataclass; defaults (shown, no tags, ungrouped) when the keys are absent.
+        Keyword args (``active``, ``hidden``, ``tags``) for an element
+        dataclass; defaults (shown, no tags) when the keys are absent. The
+        ``group`` band is not here: only containers and externals are banded,
+        and they add it through :func:`_bandable_fields`.
     """
     raw_tags = entry.get("tags", [])
     tags = (
@@ -728,8 +723,50 @@ def _visibility_fields(entry: dict) -> dict:
         "active": bool(entry.get("active", True)),
         "hidden": bool(entry.get("hidden", False)),
         "tags": tags,
-        "group": str(entry.get("group", "")),
     }
+
+
+def _bandable_fields(entry: dict) -> dict:
+    """Build the shared flags plus the band, for an element that is banded.
+
+    Args:
+        entry: One element's TOML table.
+
+    Returns:
+        Keyword args for a :class:`Container` or :class:`External`, which are
+        the only kinds a renderer bands.
+    """
+    return {**_visibility_fields(entry), "group": str(entry.get("group", ""))}
+
+
+def _reject_group(entry: dict, kind: str) -> None:
+    """Refuse a band on an element no renderer bands.
+
+    A ``group`` here would be stored and never read, so a model setting one
+    would believe it has a band it does not. The hint differs per kind because
+    the remedy does: a component sits in a container that *can* band, while
+    every person is placed in one fixed band regardless.
+
+    Args:
+        entry: One element's TOML table.
+        kind: The table name, for the error message.
+
+    Raises:
+        ValueError: When the table carries a non-empty ``group``.
+    """
+    if not entry.get("group"):
+        return
+    remedy = (
+        "band the [[container]] it sits in instead"
+        if kind == "[[component]]"
+        else "every person is placed in the one fixed Actors band"
+    )
+    msg = (
+        f"{kind} {entry.get('name', '?')!r} sets group="
+        f"{entry.get('group')!r}, which is never rendered: banding applies to "
+        f"[[container]] and [[external]] only. Drop the key — {remedy}."
+    )
+    raise ValueError(msg)
 
 
 # Reserved tag + default band name applied to `owned = true` externals, so
@@ -757,7 +794,7 @@ def _external_fields(entry: dict) -> dict:
         Keyword args for :class:`External` (base visibility fields plus ``owned``,
         with ``tags`` / ``group`` adjusted when owned).
     """
-    fields = _visibility_fields(entry)
+    fields = _bandable_fields(entry)
     owned = bool(entry.get("owned", False))
     if owned:
         if _OWNED_INFRA_TAG not in fields["tags"]:
@@ -783,6 +820,9 @@ def _parse_components(section: dict) -> tuple[Component, ...]:
         Components in declaration order: rich entries first, then map-only
         entries whose names no rich entry already claimed.
     """
+    entries = _coerce_list(section.get("component"))
+    for entry in entries:
+        _reject_group(entry, "[[component]]")
     rich = [
         Component(
             c.get("name", "?"),
@@ -792,7 +832,7 @@ def _parse_components(section: dict) -> tuple[Component, ...]:
             c.get("container", ""),
             **_visibility_fields(c),
         )
-        for c in _coerce_list(section.get("component"))
+        for c in entries
     ]
     named = {c.name for c in rich}
     simple = [
@@ -894,6 +934,9 @@ def load_c4_config(root: Path) -> C4Config | None:
     section = resolve_model_section(root)
     if not section or not section.get("system"):
         return None
+    person_entries = _coerce_list(section.get("person"))
+    for entry in person_entries:
+        _reject_group(entry, "[[person]]")
     persons = tuple(
         Person(
             p.get("name", "?"),
@@ -902,7 +945,7 @@ def load_c4_config(root: Path) -> C4Config | None:
             p.get("container", ""),
             **_visibility_fields(p),
         )
-        for p in _coerce_list(section.get("person"))
+        for p in person_entries
     )
     externals = tuple(
         External(
@@ -918,7 +961,7 @@ def load_c4_config(root: Path) -> C4Config | None:
             c.get("name", "?"),
             c.get("technology", ""),
             c.get("description", ""),
-            **_visibility_fields(c),
+            **_bandable_fields(c),
         )
         for c in _coerce_list(section.get("container"))
     )

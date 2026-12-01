@@ -32,6 +32,7 @@ from forge.gen_c4 import (
     Person,
     Relationship,
     RenderConfig,
+    _bandable_fields,
     _build_views,
     _check_required_relationships,
     _check_strict_coverage,
@@ -776,6 +777,54 @@ def test_non_required_relationship_to_non_component_still_loads(
     config = load_c4_config(tmp_path)
     assert config is not None
     assert config.relationships == (Relationship("User", "IO", "uses"),)
+
+
+@pytest.mark.parametrize(
+    ("table", "kind"),
+    [("component", "[[component]]"), ("person", "[[person]]")],
+)
+def test_group_on_unbandable_element_is_rejected_at_load(
+    tmp_path: Path,
+    table: str,
+    kind: str,
+) -> None:
+    """A ``group`` on a component or person is refused, naming the table kind.
+
+    BEHAVIOR: banding applies to containers and externals only, so the key
+    would be silently dropped; each parser must refuse it independently.
+
+    Args:
+        table: TOML array-of-tables name carrying the ``group``.
+        kind: The table notation the error message must name.
+    """
+    _strict_repo(
+        tmp_path,
+        _STRICT_HEADER
+        + _STRICT_CONTAINER
+        + f'\n[[{table}]]\nname = "Alpha"\ngroup = "Gates"\n',
+    )
+    with pytest.raises(ValueError, match=re.escape(kind) + ".*group"):
+        load_c4_config(tmp_path)
+
+
+def test_group_on_container_and_external_still_bands(tmp_path: Path) -> None:
+    """A ``group`` on a container or external still renders a band subgraph.
+
+    BEHAVIOR: the rejection of inert groups must not touch the elements that
+    banding really applies to; asserted on the Container view, the renderer
+    that bands.
+    """
+    _strict_repo(
+        tmp_path,
+        _STRICT_HEADER
+        + '\n[[container]]\nname = "app"\ngroup = "Zone"\n'
+        + '\n[[external]]\nname = "GH"\ngroup = "Outside"\n',
+    )
+    config = load_c4_config(tmp_path)
+    assert config is not None
+    result = _render_mermaid_containers(config, set())
+    assert 'subgraph zone["Zone"]' in result
+    assert 'subgraph outside["Outside"]' in result
 
 
 def _built_with_required(
@@ -3420,22 +3469,23 @@ def test_interaction_has_no_magnify_and_scopes_edge_labels() -> None:
 
 
 def test_visibility_fields_defaults_and_parsing() -> None:
-    """_visibility_fields reads active/hidden/tags/group with sensible defaults."""
-    assert _visibility_fields({}) == {
+    """_visibility_fields reads active/hidden/tags, and never the band."""
+    assert _visibility_fields({}) == {"active": True, "hidden": False, "tags": ()}
+    parsed = _visibility_fields(
+        {"active": False, "hidden": True, "tags": ["a", "b", 3], "group": "Infra"}
+    )
+    assert parsed == {"active": False, "hidden": True, "tags": ("a", "b")}
+
+
+def test_bandable_fields_adds_the_band_on_top_of_the_shared_flags() -> None:
+    """Only the banded kinds carry a group, and it defaults to ungrouped."""
+    assert _bandable_fields({}) == {
         "active": True,
         "hidden": False,
         "tags": (),
         "group": "",
     }
-    parsed = _visibility_fields(
-        {"active": False, "hidden": True, "tags": ["a", "b", 3], "group": "Infra"}
-    )
-    assert parsed == {
-        "active": False,
-        "hidden": True,
-        "tags": ("a", "b"),
-        "group": "Infra",
-    }
+    assert _bandable_fields({"group": "Infra"})["group"] == "Infra"
 
 
 def test_external_fields_owned_adds_infrastructure_tag_and_band() -> None:
