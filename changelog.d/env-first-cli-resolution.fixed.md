@@ -1,4 +1,4 @@
 bump: patch
 
-- Forge tools now resolve executables from the running environment first (`resolve_cli`: the bin dir beside the interpreter wins over PATH), so a foreign ruff/forge copy earlier on PATH can no longer run or rewrite files; `fix-forge-ruff`'s pin guard now checks the resolved binary
-- `forge-precommit` step invocations launch forge CLIs via the running interpreter (`sys.executable -m`) instead of bare PATH names
+- Tools resolve from the running env first (`resolve_cli`), never a foreign PATH copy
+- `fix-forge-ruff` pin guard and pre-commit step argvs use the resolved binary
