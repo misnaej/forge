@@ -943,7 +943,7 @@ Lives under `[render]` in a standalone `c4.toml`, or inline under
 <!-- forge:config:c4-render:start -->
 | Key | Default | → Mermaid (scope) | What it does |
 |---|---|---|---|
-| `wrapping_width` | `220` | `flowchart.wrappingWidth` | Px width the description wraps at; Mermaid auto-sizes the box. The label-overflow fix. |
+| `wrapping_width` | `220` | `flowchart.wrappingWidth` | Px width Mermaid wraps a label at. Descriptions arrive pre-wrapped, so this only catches lines still wider. |
 | `html_labels` | unset | `htmlLabels` (root) | Render labels as HTML. Set `false` to dodge the Firefox empty-label bug (#5785). |
 | `font_family` | unset | `fontFamily` (root) | Font stack (offline-safe stacks only — no web fonts). |
 | `font_size` | unset | `fontSize` (root) | Base font size. |

@@ -18,19 +18,25 @@ graph TB
     subgraph actors["Actors"]
         forge_developer(["`**Forge developer**
 [Person]
-Maintains forge and runs its pre-commit gate`"])
+Maintains forge and runs its
+pre-commit gate`"])
         consumer_repo(["`**Consumer repo**
 [Person]
-A repo that adopts forge's governance layer`"])
+A repo that adopts forge's
+governance layer`"])
     end
     forge("`**Forge**
 [Software System]
-Python CI/CD &amp; code-quality foundation: deterministic CLIs + pre-commit hook + optional Claude Code plugin`")
+Python CI/CD &amp; code-quality
+foundation: deterministic CLIs
++ pre-commit hook + optional
+Claude Code plugin`")
     github[["`**GitHub**
 [External system]
-Hosts repos, PRs, issues, labels, releases`"]]
+Hosts repos, PRs, issues,
+labels, releases`"]]
     forge_developer -->|"develops, commits, runs CLIs"| forge
-    consumer_repo -->|"installs + invokes forge CLIs/hooks"| forge
+    consumer_repo -->|"installs + invokes forge<br/>CLIs/hooks"| forge
     forge -->|"reads/writes via gh"| github
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -48,30 +54,39 @@ graph TB
     subgraph actors["Actors"]
         forge_developer(["`**Forge developer**
 [Person]
-Maintains forge and runs its pre-commit gate`"])
+Maintains forge and runs its
+pre-commit gate`"])
         consumer_repo(["`**Consumer repo**
 [Person]
-A repo that adopts forge's governance layer`"])
+A repo that adopts forge's
+governance layer`"])
     end
     subgraph forge["Forge"]
         commit_gate["`**Commit gate**
 [Python, run by git hooks]
-What runs at commit time: the dispatcher and every check it shells out to`"]
+What runs at commit time: the
+dispatcher and every check it
+shells out to`"]
         pr_release["`**PR &amp; release**
 [Python + git/gh]
-What an agent or human runs to publish work and cut a release`"]
+What an agent or human runs to
+publish work and cut a release`"]
         backlog_planning["`**Backlog &amp; planning**
 [Python + gh]
-What runs on demand to triage, plan and measure`"]
+What runs on demand to triage,
+plan and measure`"]
         setup_foundation["`**Setup &amp; foundation**
 [Python]
-What runs at install and upgrade, plus the library every container imports`"]
+What runs at install and
+upgrade, plus the library
+every container imports`"]
     end
     github[["`**GitHub**
 [External system]
-Hosts repos, PRs, issues, labels, releases`"]]
+Hosts repos, PRs, issues,
+labels, releases`"]]
     forge_developer -->|"develops, commits, runs CLIs"| forge
-    consumer_repo -->|"installs + invokes forge CLIs/hooks"| forge
+    consumer_repo -->|"installs + invokes forge<br/>CLIs/hooks"| forge
     forge -->|"reads/writes via gh"| github
     backlog_planning -->|"uses"| commit_gate
     backlog_planning -->|"uses"| pr_release
@@ -105,25 +120,46 @@ graph TB
     subgraph commit_gate["Commit gate"]
         pre_commit_dispatcher["`**Pre-commit dispatcher**
 [Python]
-The single quality gate — runs each step by shelling out, reading back exit code + code_health/&lt;step&gt;.log`"]
+The single quality gate — runs
+each step by shelling out,
+reading back exit code +
+code_health/&lt;step&gt;.log`"]
         audit_suite["`**Audit suite**
 [Python (AST)]
-Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks`"]
+Deeper code-health audits:
+dependency graph, duplication,
+dead code, doc-claim checks`"]
         verifiers["`**Verifiers**
 [Python (AST)]
-Single-responsibility pre-commit checks: docstrings, naming, repo structure, wiring, CVE usage`"]
+Single-responsibility
+pre-commit checks: docstrings,
+naming, repo structure,
+wiring, CVE usage`"]
         doc_generators["`**Doc generators**
 [Python]
-Generate drift-checked docs: API digest, CLI reference, config tables, this C4 model; verify the agent-architecture doc`"]
+Generate drift-checked docs:
+API digest, CLI reference,
+config tables, this C4 model;
+verify the agent-architecture
+doc`"]
         git_hook_entrypoints["`**Git-hook entrypoints**
 [Python]
-Managed post-merge / post-checkout hooks: foundation drift check + backgrounded self-refresh`"]
+Managed post-merge /
+post-checkout hooks:
+foundation drift check +
+backgrounded self-refresh`"]
         smart_test["`**Smart-test**
 [Python (ast) + git/pytest]
-Change-driven test selection by import depth, with per-run resource profiling: git diff + reverse import graph (+ opt-in mock-patch edges / coverage union) run in depth-tiered pytest batches`"]
+Change-driven test selection
+by import depth, with per-run
+resource profiling: git diff +
+reverse import graph (+ opt-in
+mock-patch edges / coverage
+union) run in depth-tiered
+pytest batches`"]
     end
-    pre_commit_dispatcher -->|"runs each verifier via subprocess"| verifiers
-    pre_commit_dispatcher -->|"runs audit steps via subprocess"| audit_suite
+    pre_commit_dispatcher -->|"runs each verifier via<br/>subprocess"| verifiers
+    pre_commit_dispatcher -->|"runs audit steps via<br/>subprocess"| audit_suite
     pre_commit_dispatcher -->|"runs --check drift steps"| doc_generators
     doc_generators -->|"imports"| audit_suite
     verifiers -->|"imports"| audit_suite
@@ -146,16 +182,30 @@ graph TB
     subgraph pr_release["PR &amp; release"]
         release_tooling["`**Release tooling**
 [Python + git/gh]
-Rolling-next versioning, changelog fragments, tag-per-merge releases, install-surface and CI tree-gate checks`"]
+Rolling-next versioning,
+changelog fragments,
+tag-per-merge releases,
+install-surface and CI
+tree-gate checks`"]
         pr_workflow["`**PR workflow**
 [Python + gh]
-Publishes and tends a PR: create, wrap-up compose and post, squash message, review comments, watch, evidence and plan freshness`"]
+Publishes and tends a PR:
+create, wrap-up compose and
+post, squash message, review
+comments, watch, evidence and
+plan freshness`"]
         guarded_vcs_surface["`**Guarded VCS surface**
 [Python]
-The version-control surface agents are routed through: commit, base-branch sync, checkpoint recovery`"]
+The version-control surface
+agents are routed through:
+commit, base-branch sync,
+checkpoint recovery`"]
         emergency_bypass["`**Emergency bypass**
 [Python]
-Human-armed ceremony bypass: what was skipped, who armed it, and what verification is still owed afterwards`"]
+Human-armed ceremony bypass:
+what was skipped, who armed
+it, and what verification is
+still owed afterwards`"]
     end
     emergency_bypass -->|"imports"| pr_workflow
     guarded_vcs_surface -->|"imports"| emergency_bypass
@@ -180,13 +230,22 @@ graph TB
     subgraph backlog_planning_2["Backlog &amp; planning"]
         backlog_planning["`**Backlog + planning**
 [Python + gh]
-GitHub-native backlog: index curation, intake of sightings, plan readiness, drift and overlap checks, tracks`"]
+GitHub-native backlog: index
+curation, intake of sightings,
+plan readiness, drift and
+overlap checks, tracks`"]
         cost_metrics["`**Cost metrics**
 [Python]
-What a session and a PR cost: agent session profiling, token accounting, and the PR metrics and charts built on them`"]
+What a session and a PR cost:
+agent session profiling, token
+accounting, and the PR metrics
+and charts built on them`"]
         continuation["`**Continuation**
 [Python]
-State between sessions: the generated status panel, the written hand-off below it, and the agent-memory audit count`"]
+State between sessions: the
+generated status panel, the
+written hand-off below it, and
+the agent-memory audit count`"]
     end
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
@@ -204,13 +263,22 @@ graph TB
     subgraph setup_foundation["Setup &amp; foundation"]
         installers["`**Installers**
 [Python + gh]
-Install/refresh git hooks, CLAUDE.md, labels, README badges, and Claude settings; bootstrap umbrella`"]
+Install/refresh git hooks,
+CLAUDE.md, labels, README
+badges, and Claude settings;
+bootstrap umbrella`"]
         config_shared["`**Config + shared**
 [Python]
-Shared foundation: pyproject/[tool.forge] config, git + logging utils, CI run-context, ruff/doctor, single-scan pip-audit helper`"]
+Shared foundation:
+pyproject/[tool.forge] config,
+git + logging utils, CI
+run-context, ruff/doctor,
+single-scan pip-audit helper`"]
         harness_integration["`**Harness integration**
 [Python]
-Turns the shipped agents, skills and guard wiring into each harness's generated form`"]
+Turns the shipped agents,
+skills and guard wiring into
+each harness's generated form`"]
     end
     config_shared -->|"imports"| harness_integration
     harness_integration -->|"imports"| config_shared

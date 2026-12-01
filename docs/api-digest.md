@@ -825,6 +825,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_palette_lines(config: C4Config, *, person_ids: dict[str, str] | None = None, external_ids: dict[str, str] | None = None, container_ids: dict[str, str] | None = None, component_ids: dict[str, str] | None = None) -> list[str]` _(internal)_ — Emit the tag palette for whichever elements a view actually rendered.
 - `_tag_classdef_lines(config: C4Config) -> list[str]` _(internal)_ — Emit a ``classDef`` for each reserved tag the model actually uses.
 - `_tag_class_lines(config: C4Config, ids: dict[str, dict[str, str]]) -> list[str]` _(internal)_ — Emit Mermaid ``class`` assignments carrying each element's tags.
+- `_wrapped_description(description: str) -> list[str]` _(internal)_ — Split *description* into display lines short enough to read in a box.
+- `_wrapped_edge(description: str) -> str` _(internal)_ — Return a relationship label with its text wrapped for the diagram.
 - `_mermaid_box(name: str, technology: str, description: str, *, markdown: bool = False) -> str` _(internal)_ — Build a multi-line Mermaid box label: bold name, technology, description.
 - `_mermaid_edges(config: C4Config, ids: dict[str, dict[str, str]], edges: set[tuple[str, str]]) -> list[str]` _(internal)_ — Render the Mermaid relationship lines.
 - `_actors_subgraph(config: C4Config, person_ids: dict[str, str], alloc: _IdAllocator) -> list[str]` _(internal)_ — Wrap the person nodes in a top-level ``Actors`` subgraph block.
@@ -874,6 +876,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_extract_svg(dom: str) -> str | None` _(internal)_ — Pull the serialized SVG XML back out of the dumped page DOM.
 - `_render_view_svg(browser: str, html_path: Path) -> str | None` _(internal)_ — Drive *browser* headlessly to render one view's HTML and return its SVG.
 - `_svg_view_path(base: Path, label: str) -> Path` _(internal)_ — Return the per-view SVG file path for *label* next to *base*.
+- `_report_svg_outcome(browser: str, written: list[str], failed: list[str]) -> int` _(internal)_ — Log the SVG run's result and map it to an exit code.
 - `_emit_svg(root: Path, config: C4Config, edges: set[tuple[str, str]], args: argparse.Namespace) -> int` _(internal)_ — Render each C4 view to its own standalone vector SVG via a headless browser.
 - `_emit_dsl(root: Path, config: C4Config, edges: set[tuple[str, str]], args: argparse.Namespace) -> int` _(internal)_ — Write or verify the canonical DSL artifact and the README C4 block.
 - `main() -> int` — Generate or verify the C4 artifacts (DSL + README block, or HTML).

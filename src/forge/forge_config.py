@@ -678,12 +678,12 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "c4", "render", "wrapping_width"),
         220,
-        "Pixel width a component description wraps at in the HTML view.",
+        "Pixel width Mermaid wraps a label at in the HTML view.",
         doc=KeyDoc(
             group=DOC_GROUP_C4_RENDER,
             detail=(
-                "Px width the description wraps at; Mermaid auto-sizes the box. The "
-                "label-overflow fix."
+                "Px width Mermaid wraps a label at. Descriptions arrive "
+                "pre-wrapped, so this only catches lines still wider."
             ),
             mermaid="`flowchart.wrappingWidth`",
         ),
