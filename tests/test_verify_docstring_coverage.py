@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import textwrap
 from typing import TYPE_CHECKING
 
@@ -102,7 +103,7 @@ def test_pass_when_coverage_meets_threshold(
     monkeypatch.setattr("sys.argv", ["verify-forge-docstring-coverage"])
     assert verify_docstring_coverage.main() == 0
     log = (code_health_dir(tmp_path) / "docstring_coverage.log").read_text()
-    assert ">= fail-under" in log
+    assert "meets fail-under 90.0%: 4 of 4 symbol(s) documented" in log
 
 
 def test_fail_when_coverage_below_threshold(
@@ -115,7 +116,30 @@ def test_fail_when_coverage_below_threshold(
     monkeypatch.setattr("sys.argv", ["verify-forge-docstring-coverage"])
     assert verify_docstring_coverage.main() == 1
     log = (code_health_dir(tmp_path) / "docstring_coverage.log").read_text()
-    assert "< fail-under" in log
+    assert "under fail-under 90.0%: 2 of 4 symbol(s) undocumented" in log
+
+
+def test_shortfall_rounding_to_the_threshold_prints_counts_not_equal_percentages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """99.95% against a 100 threshold fails and never prints ``100.0% < 100.0%``.
+
+    BEHAVIOR: ``%.1f`` renders 99.95 as ``100.0``, so a percentage comparison
+    would read as a contradiction; the verdict reports counts instead.
+    Long by design: 2000 symbols are the smallest count that puts the real
+    shortfall (1 undocumented) under one decimal of the threshold.
+    """
+    documented = "".join(f'def f{i}() -> None:\n    """Doc."""\n' for i in range(1999))
+    _write_pyproject(tmp_path, fail_under=100.0)
+    _write_src(
+        tmp_path, f'"""Module."""\n{documented}\n\ndef bare() -> None:\n    pass\n'
+    )
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("sys.argv", ["verify-forge-docstring-coverage"])
+    assert verify_docstring_coverage.main() == 1
+    log = (code_health_dir(tmp_path) / "docstring_coverage.log").read_text()
+    assert "1 of 2001 symbol(s) undocumented" in log
+    assert not re.search(r"(\d+\.\d)%\s*<\s*(?:fail-under\s*)?\1%", log)
 
 
 def test_skip_when_no_pyproject(

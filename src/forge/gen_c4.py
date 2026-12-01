@@ -698,6 +698,44 @@ def _coerce_list(raw: object) -> list[dict]:
     return []
 
 
+# A tag becomes a Mermaid ``class`` statement and a CSS class name, so it has
+# to be one token: anything else either malforms the statement or silently
+# styles nothing.
+_TAG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def _validated_tags(entry: dict) -> tuple[str, ...]:
+    """Return *entry*'s tags, refusing any that cannot be a CSS class.
+
+    Args:
+        entry: One element's TOML table.
+
+    Returns:
+        The declared tags, in order; empty when none are declared.
+
+    Raises:
+        ValueError: When a tag is not a single ``[A-Za-z0-9_-]`` token. Such a
+            tag reaches the generated diagram as a broken ``class`` statement,
+            and the drift check cannot catch it because the committed copy
+            carries the same break.
+    """
+    raw = entry.get("tags", [])
+    if not isinstance(raw, list):
+        return ()
+    tags = tuple(t for t in raw if isinstance(t, str))
+    bad = [t for t in tags if not _TAG_RE.match(t)]
+    if bad:
+        msg = (
+            f"element {entry.get('name', '?')!r} declares tag(s) "
+            f"{', '.join(repr(t) for t in bad)}, which cannot be a CSS class: "
+            "a tag must be letters, digits, hyphen or underscore, with no "
+            "spaces. It is emitted as a Mermaid `class` statement, so a tag "
+            "like this corrupts the diagram instead of styling it."
+        )
+        raise ValueError(msg)
+    return tags
+
+
 def _visibility_fields(entry: dict) -> dict:
     """Extract the shared ``active`` / ``hidden`` / ``tags`` / ``group`` flags.
 
@@ -713,16 +751,10 @@ def _visibility_fields(entry: dict) -> dict:
         ``group`` band is not here: only containers and externals are banded,
         and they add it through :func:`_bandable_fields`.
     """
-    raw_tags = entry.get("tags", [])
-    tags = (
-        tuple(t for t in raw_tags if isinstance(t, str))
-        if isinstance(raw_tags, list)
-        else ()
-    )
     return {
         "active": bool(entry.get("active", True)),
         "hidden": bool(entry.get("hidden", False)),
-        "tags": tags,
+        "tags": _validated_tags(entry),
     }
 
 

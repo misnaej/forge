@@ -3548,6 +3548,50 @@ def test_visibility_fields_defaults_and_parsing() -> None:
     assert parsed == {"active": False, "hidden": True, "tags": ("a", "b")}
 
 
+def test_visibility_fields_keeps_single_token_tags_in_order() -> None:
+    """Hyphen, underscore and digits are single-token tags and keep declared order."""
+    parsed = _visibility_fields({"tags": ["web", "back-end", "db_1", "Z9"]})
+    assert parsed["tags"] == ("web", "back-end", "db_1", "Z9")
+
+
+@pytest.mark.parametrize("raw", ["component", 3, {"a": "b"}, None])
+def test_visibility_fields_non_list_tags_yield_no_tags(raw: object) -> None:
+    """A non-list ``tags`` is tolerated as no tags, never raised on.
+
+    Args:
+        raw: A ``tags`` value of the wrong type.
+    """
+    assert _visibility_fields({"name": "X", "tags": raw})["tags"] == ()
+
+
+@pytest.mark.parametrize(
+    "bad_tag",
+    ["third party", "ok\nclass x y", "tab\there", ""],
+    ids=["space", "newline-injection", "tab", "empty"],
+)
+def test_tag_that_is_not_a_single_token_is_rejected_at_load(
+    tmp_path: Path,
+    bad_tag: str,
+) -> None:
+    """A tag that cannot be one CSS class is refused at load, naming the element.
+
+    BEHAVIOR: the tag is emitted raw as a Mermaid ``class`` statement, so a
+    space or newline would malform or add statements, invisibly to the drift
+    check.
+
+    Args:
+        bad_tag: A tag that is not a single ``[A-Za-z0-9_-]`` token.
+    """
+    _strict_repo(
+        tmp_path,
+        _STRICT_HEADER
+        + '\n[[container]]\nname = "app"\n'
+        + f"tags = [{json.dumps(bad_tag)}]\n",
+    )
+    with pytest.raises(ValueError, match=r"'app'.*cannot be a CSS class"):
+        load_c4_config(tmp_path)
+
+
 def test_bandable_fields_adds_the_band_on_top_of_the_shared_flags() -> None:
     """Only the banded kinds carry a group, and it defaults to ungrouped."""
     assert _bandable_fields({}) == {
