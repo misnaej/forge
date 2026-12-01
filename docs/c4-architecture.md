@@ -313,10 +313,14 @@ graph, directly or transitively.
 This is the component-level counterpart of `composes_all_of` in
 `[tool.forge.layering]`, which says the same thing about a layer's children:
 both answer "reaches" from the module import closure, via the one shared
-`forge.import_graph.transitive_closure`. One difference survives the move: the
-C4 import graph is built counting `if TYPE_CHECKING:` imports and the layering
-audit's is not, so a dependency that exists only for type checking satisfies a
-required edge while the equivalent layer clause rejects it.
+`forge.import_graph.transitive_closure`, and over the same **runtime** graph —
+so the two agree on what counts as an import — not on their verdicts, since
+layering also scopes by direct child and honours `exempt`. An import that
+exists only under `if TYPE_CHECKING:`
+satisfies neither: it is erased at runtime, so it cannot show that one
+component is built on another. The drawn diagram does count those imports,
+because a type-only dependency is still a real coupling worth seeing; the
+contract does not, because it is an assertion about what runs.
 
 Because the answer comes from imports, a required edge's endpoints must both be
 components. Naming a person, container, external system or the system itself

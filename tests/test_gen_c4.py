@@ -78,6 +78,7 @@ from forge.gen_c4 import (
     _visible_config,
     _warn_unknown_relationships,
     assign_components,
+    build_model,
     derive_component_edges,
     generate,
     load_c4_config,
@@ -827,6 +828,54 @@ def test_group_on_container_and_external_still_bands(tmp_path: Path) -> None:
     assert 'subgraph outside["Outside"]' in result
 
 
+_TYPE_ONLY_CORE = (
+    "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from demo import io\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("core_source", "expected_rc"),
+    [(_TYPE_ONLY_CORE, 1), ("from demo import io\n", 0)],
+    ids=["type-only-import-fails", "runtime-import-passes"],
+)
+def test_main_check_required_relationship_ignores_type_checking_imports(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    core_source: str,
+    expected_rc: int,
+) -> None:
+    """A required edge backed only by an ``if TYPE_CHECKING:`` import is unsatisfied.
+
+    BEHAVIOR: ``required`` asserts real runtime dependence, so an import erased
+    at runtime cannot satisfy it; the identical import at module level does.
+    Real tmp repo and import scan, no hand-built graph.
+
+    Args:
+        core_source: Source of ``demo.core``, the required edge's source.
+        expected_rc: ``--check`` exit code the contract must produce.
+    """
+    _strict_repo(tmp_path, _required_model("Core", "IO"))
+    (tmp_path / "src" / "demo" / "core.py").write_text(core_source)
+    monkeypatch.setattr("forge.gen_c4.repo_root", lambda: tmp_path)
+    monkeypatch.setattr("sys.argv", ["forge-gen-c4"])
+    assert main() == 0
+
+    monkeypatch.setattr("sys.argv", ["forge-gen-c4", "--check"])
+    with caplog.at_level(logging.ERROR):
+        assert main() == expected_rc
+    assert ("unsatisfied" in caplog.text) is (expected_rc == 1)
+
+
+def test_type_only_import_is_still_drawn_as_a_diagram_edge(tmp_path: Path) -> None:
+    """Design-time edges keep a type-only dependency; only the contract ignores it."""
+    _strict_repo(tmp_path, _required_model("Core", "IO"))
+    (tmp_path / "src" / "demo" / "core.py").write_text(_TYPE_ONLY_CORE)
+    built = build_model(tmp_path, [tmp_path / "src"])
+    assert built is not None
+    assert ("Core", "IO") in built.edges
+
+
 def _built_with_required(
     graph: dict[str, set[str]],
     assigned: dict[str, str],
@@ -854,6 +903,9 @@ def _built_with_required(
         modules=sorted(graph),
         assigned=assigned,
         graph=graph,
+        # A hand-made graph has no type-only imports, so the drawn and runtime
+        # views are the same adjacency here.
+        runtime_graph=graph,
     )
 
 
@@ -888,6 +940,24 @@ def test_check_required_relationships_component_without_modules_is_distinct(
         assert _check_required_relationships(built) == 1
     assert "matches no real module" in caplog.text
     assert "unsatisfied" not in caplog.text
+
+
+def test_check_required_relationships_fails_closed_without_runtime_graph(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Contracts declared but no runtime graph built: fail, never pass silently.
+
+    BEHAVIOR: what cannot be read counts as unknown, not as passed, so an
+    unevaluable contract returns 1 and says it was not checked.
+    """
+    graph = {"alpha.a": {"beta.b"}, "beta.b": set()}
+    built = dataclasses.replace(
+        _built_with_required(graph, {"alpha.a": "Alpha", "beta.b": "Beta"}),
+        runtime_graph=None,
+    )
+    with caplog.at_level(logging.ERROR):
+        assert _check_required_relationships(built) == 1
+    assert "checked" in caplog.text
 
 
 def test_check_required_relationships_names_empty_source_component(
@@ -931,6 +1001,7 @@ def test_check_required_relationships_checks_every_edge_after_a_failure(
         modules=sorted(graph),
         assigned={"alpha.a": "Alpha", "beta.b": "Beta", "gamma.g": "Gamma"},
         graph=graph,
+        runtime_graph=graph,
     )
     with caplog.at_level(logging.ERROR):
         assert _check_required_relationships(built) == 1
