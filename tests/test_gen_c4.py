@@ -32,6 +32,7 @@ from forge.gen_c4 import (
     Person,
     Relationship,
     RenderConfig,
+    _bandable_fields,
     _build_views,
     _check_required_relationships,
     _check_strict_coverage,
@@ -3468,22 +3469,23 @@ def test_interaction_has_no_magnify_and_scopes_edge_labels() -> None:
 
 
 def test_visibility_fields_defaults_and_parsing() -> None:
-    """_visibility_fields reads active/hidden/tags/group with sensible defaults."""
-    assert _visibility_fields({}) == {
+    """_visibility_fields reads active/hidden/tags, and never the band."""
+    assert _visibility_fields({}) == {"active": True, "hidden": False, "tags": ()}
+    parsed = _visibility_fields(
+        {"active": False, "hidden": True, "tags": ["a", "b", 3], "group": "Infra"}
+    )
+    assert parsed == {"active": False, "hidden": True, "tags": ("a", "b")}
+
+
+def test_bandable_fields_adds_the_band_on_top_of_the_shared_flags() -> None:
+    """Only the banded kinds carry a group, and it defaults to ungrouped."""
+    assert _bandable_fields({}) == {
         "active": True,
         "hidden": False,
         "tags": (),
         "group": "",
     }
-    parsed = _visibility_fields(
-        {"active": False, "hidden": True, "tags": ["a", "b", 3], "group": "Infra"}
-    )
-    assert parsed == {
-        "active": False,
-        "hidden": True,
-        "tags": ("a", "b"),
-        "group": "Infra",
-    }
+    assert _bandable_fields({"group": "Infra"})["group"] == "Infra"
 
 
 def test_external_fields_owned_adds_infrastructure_tag_and_band() -> None:
