@@ -1,4 +1,4 @@
 bump: patch
 
-- Tools resolve from the running env first (`resolve_cli`), never a foreign PATH copy
+- `resolve_cli` resolves tools from the running env, never a foreign PATH copy
 - `fix-forge-ruff` pin guard and pre-commit step argvs use the resolved binary
