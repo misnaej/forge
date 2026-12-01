@@ -1,7 +1,7 @@
 bump: major
 
 - A tag equal to a Mermaid statement keyword is refused at load
-- Such a tag made the whole view fail to render, silently
+- Mermaid cannot parse such a view and draws an error instead
 - Keywords: `graph`, `flowchart`, `subgraph`, `end`, `class`, `classDef`, `style`, `linkStyle`, `click`
 - **Action:** rename the tag; capitalising suffices, the collision being case-sensitive
 - A `"` in a description is escaped as `#quot;`

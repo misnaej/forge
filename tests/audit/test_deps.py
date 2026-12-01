@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 import pytest
@@ -172,6 +173,26 @@ def test_build_module_graphs_projects_both_views_from_one_scan(
     _modules, design, runtime = build_module_graphs(Scope.FULL, [fake_repo / "src"])
     assert "pkg.a" in design["pkg.b"]
     assert "pkg.a" not in runtime["pkg.b"]
+
+
+def test_both_graph_builders_give_the_same_repo_relative_module_path(
+    fake_repo: Path,
+) -> None:
+    """``ModuleNode.path`` is identical across builders and never absolute.
+
+    Consumers such as the layering audit compare ``.path`` against
+    repo-relative changed-file sets; an absolute path in either builder
+    matches nothing, silently.
+    """
+    _write(fake_repo / "src" / "pkg" / "__init__.py", "")
+    _write(fake_repo / "src" / "pkg" / "a.py", "class A: pass\n")
+    single, _graph = build_module_graph(Scope.FULL, [fake_repo / "src"])
+    multi, _design, _runtime = build_module_graphs(Scope.FULL, [fake_repo / "src"])
+    assert single.keys() == multi.keys()
+    assert "pkg.a" in single
+    for name, node in single.items():
+        assert node.path == multi[name].path
+        assert not PurePath(node.path).is_absolute()
 
 
 def test_run_reports_cycle_as_critical(fake_repo: Path) -> None:

@@ -709,10 +709,14 @@ _TAG_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 # A tag becomes the last token of a ``class <id> <tag>`` statement, so a tag
-# equal to a statement keyword makes Mermaid fail the whole view — and the SVG
-# emitter then writes one fewer file with no error. Each of these was verified
-# to drop a view by rendering; the collision is case-sensitive, so ``End`` and
-# ``CLASS`` are fine and this set is matched exactly.
+# equal to a statement keyword makes Mermaid fail to parse the whole view: it
+# draws its error graphic instead of the diagram. The SVG export notices and
+# logs one warning while writing one fewer file; the committed Mermaid block
+# gets the broken statement written in, where `--check` compares text and so
+# stays green and a reader meets the error in place of the picture. Each word
+# here was verified to lose a view by rendering; the collision is
+# case-sensitive, so ``End`` and ``CLASS`` are fine and this set matches
+# exactly.
 _MERMAID_STATEMENT_KEYWORDS = frozenset(
     {
         "graph",
@@ -742,10 +746,10 @@ def _validated_tags(entry: dict) -> tuple[str, ...]:
         The declared tags, in order; empty when none are declared.
 
     Raises:
-        ValueError: When a tag is not a single ``[A-Za-z0-9_-]`` token. Such a
-            tag reaches the generated diagram as a broken ``class`` statement,
-            and the drift check cannot catch it because the committed copy
-            carries the same break.
+        ValueError: When a tag equals a Mermaid statement keyword, or is not
+            a single ``[A-Za-z0-9_-]`` token. Such a tag reaches the generated
+            diagram as a broken ``class`` statement, and the drift check
+            cannot catch it because the committed copy carries the same break.
     """
     raw = entry.get("tags", [])
     if not isinstance(raw, list):
@@ -756,8 +760,8 @@ def _validated_tags(entry: dict) -> tuple[str, ...]:
         msg = (
             f"element {entry.get('name', '?')!r} declares tag(s) "
             f"{', '.join(repr(t) for t in reserved)}, which Mermaid reads as a "
-            "statement keyword: the whole view silently fails to render and "
-            "one diagram just goes missing. Rename the tag — capitalising it "
+            "statement keyword: Mermaid cannot parse the view and draws an "
+            "error in place of the diagram. Rename the tag — capitalising it "
             "is enough, since the collision is case-sensitive."
         )
         raise ValueError(msg)

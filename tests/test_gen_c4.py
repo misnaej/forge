@@ -18,6 +18,7 @@ from forge.gen_c4 import (
     _BROWSER_ENV,
     _DEFAULT_TAG_PALETTE,
     _EDGE_MODES,
+    _MERMAID_STATEMENT_KEYWORDS,
     DEFAULT_PDF_OUTPUT,
     DEFAULT_SVG_OUTPUT,
     MERMAID_ELK_JS_NAME,
@@ -2703,6 +2704,35 @@ def test_validated_tags_keyword_collision_is_case_sensitive() -> None:
     assert _validated_tags({"name": "Alpha", "tags": ["End", "CLASS"]}) == (
         "End",
         "CLASS",
+    )
+
+
+def test_mermaid_statement_keywords_are_exactly_the_rendered_set() -> None:
+    """The refused-keyword set equals the nine words verified by rendering.
+
+    BEHAVIOR: a literal, not a property, on purpose. The set is evidence from
+    rendering each word in a headless browser (Mermaid fails to parse the
+    view and draws an error graphic), not something derivable from the code.
+    A silent addition would refuse a tag Mermaid handles; a silent removal
+    would let a view vanish. Either must fail here and be re-verified.
+    Verified not to collide, so they stay accepted: ``direction``, ``LR``,
+    ``TB``, ``node``, ``default``, ``state``.
+    """
+    assert (
+        frozenset(
+            {
+                "graph",
+                "flowchart",
+                "subgraph",
+                "end",
+                "class",
+                "classDef",
+                "style",
+                "linkStyle",
+                "click",
+            }
+        )
+        == _MERMAID_STATEMENT_KEYWORDS
     )
 
 
