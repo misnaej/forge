@@ -833,7 +833,8 @@ keeps its clean radial `system → external`.
 
 **Activation & tags.** Every `[[person]]` / `[[external]]` / `[[container]]` /
 `[[component]]` accepts `active = false` (equivalently `hidden = true`) and
-`tags = ["..."]`. A deactivated element stays in `c4.toml` but is omitted from
+`tags = ["..."]` (each tag one token of letters, digits, `-` or `_`; anything
+else is refused at load). A deactivated element stays in `c4.toml` but is omitted from
 **all** generated outputs — along with the components an inactive container owns
 and any relationship or import-derived edge that would dangle — so you author one
 complete model and render slimmer views from it. `tags` drive the

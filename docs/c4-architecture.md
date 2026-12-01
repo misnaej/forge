@@ -437,7 +437,9 @@ edges (which connect *any* element to any other) use a small verb set as their
 1. **One kind tag per element, required.** `person` vs `agent` is the only thing
    distinguishing a human from an AI actor — never omit it.
 2. **Kind tags are reserved.** Consumers add their own *domain* tags freely
-   (`frontend`, `data-pipeline`) but never redefine a kind.
+   (`frontend`, `data-pipeline`) but never redefine a kind. A tag is one token
+   of letters, digits, `-` or `_` (it becomes a CSS class); a space or other
+   separator is refused at model load.
 3. **Filtering is free today.** `[tool.forge.c4.render].include_tags = ["agent"]`
    already yields an agent-only rendering (the DSL stays canonical).
 4. **Styling is tag-driven.** Each of an element's tags is emitted as a

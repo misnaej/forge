@@ -791,7 +791,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_slug(name: str) -> str` _(internal)_ — Slugify *name* into a DSL-safe identifier fragment.
 - `_q(text: str) -> str` _(internal)_ — Quote *text* as a Structurizr DSL string literal.
 - `_coerce_list(raw: object) -> list[dict]` _(internal)_ — Return *raw* as a list of dicts, tolerating a single table.
-- `_visibility_fields(entry: dict) -> dict` _(internal)_ — Extract the shared ``active`` / ``hidden`` / ``tags`` / ``group`` flags.
+- `_validated_tags(entry: dict) -> tuple[str, ...]` _(internal)_ — Return *entry*'s tags, refusing any that cannot be a CSS class.
+- `_visibility_fields(entry: dict) -> dict` _(internal)_ — Extract the shared ``active`` / ``hidden`` / ``tags`` flags.
 - `_bandable_fields(entry: dict) -> dict` _(internal)_ — Build the shared flags plus the band, for an element that is banded.
 - `_reject_group(entry: dict, kind: str) -> None` _(internal)_ — Refuse a band on an element no renderer bands.
 - `_external_fields(entry: dict) -> dict` _(internal)_ — Build the :class:`External` keyword args, applying ``owned`` semantics.

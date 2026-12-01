@@ -234,17 +234,23 @@ def main() -> int:
             badge_path = _write_badge(repo_root, results)
             logger.info("badge written: %s", badge_path)
 
+        # Both sides rounded to one decimal could print as equal while the
+        # comparison is strict, so the counts carry the verdict: they cannot
+        # read as a contradiction.
         if results.perc_covered < fail_under:
             logger.error(
-                "docstring coverage %.1f%% < fail-under %.1f%%",
-                results.perc_covered,
+                "docstring coverage is under fail-under %.1f%%: "
+                "%d of %d symbol(s) undocumented",
                 fail_under,
+                results.missing,
+                results.total,
             )
             return 1
         logger.info(
-            "docstring coverage %.1f%% >= fail-under %.1f%%",
-            results.perc_covered,
+            "docstring coverage meets fail-under %.1f%%: %d of %d symbol(s) documented",
             fail_under,
+            results.covered,
+            results.total,
         )
         return 0
 
