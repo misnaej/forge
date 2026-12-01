@@ -3566,8 +3566,15 @@ def test_visibility_fields_non_list_tags_yield_no_tags(raw: object) -> None:
 
 @pytest.mark.parametrize(
     "bad_tag",
-    ["third party", "ok\nclass x y", "tab\there", ""],
-    ids=["space", "newline-injection", "tab", "empty"],
+    ["third party", "ok\nclass x y", "tab\there", "", "web\n", "\nweb"],
+    ids=[
+        "space",
+        "newline-injection",
+        "tab",
+        "empty",
+        "trailing-newline-only",
+        "leading-newline-only",
+    ],
 )
 def test_tag_that_is_not_a_single_token_is_rejected_at_load(
     tmp_path: Path,

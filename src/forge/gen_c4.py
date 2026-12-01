@@ -282,7 +282,8 @@ class Person:
         hidden: Alternative spelling of ``active`` — an element is shown only
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
-        tags: Free-form labels for bulk include/exclude-by-tag view slimming.
+        tags: Labels for bulk include/exclude-by-tag view slimming; each a
+            single ``[A-Za-z0-9_-]`` token.
     """
 
     name: str
@@ -307,7 +308,8 @@ class External:
         hidden: Alternative spelling of ``active`` — an element is shown only
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
-        tags: Free-form labels for bulk include/exclude-by-tag view slimming.
+        tags: Labels for bulk include/exclude-by-tag view slimming; each a
+            single ``[A-Za-z0-9_-]`` token.
         group: Optional band name; elements sharing a ``group`` cluster into one
             labelled band in the Container view (empty = ungrouped).
         owned: True for **infrastructure the team owns and operates** (a DB /
@@ -344,7 +346,8 @@ class Container:
         hidden: Alternative spelling of ``active`` — an element is shown only
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
-        tags: Free-form labels for bulk include/exclude-by-tag view slimming.
+        tags: Labels for bulk include/exclude-by-tag view slimming; each a
+            single ``[A-Za-z0-9_-]`` token.
         group: Optional band name; elements sharing a ``group`` cluster into one
             labelled band in the Container view (empty = ungrouped).
     """
@@ -376,7 +379,8 @@ class Component:
         hidden: Alternative spelling of ``active`` — an element is shown only
             when ``active`` is true AND ``hidden`` is false, so either
             ``hidden = true`` or ``active = false`` hides it.
-        tags: Free-form labels for bulk include/exclude-by-tag view slimming.
+        tags: Labels for bulk include/exclude-by-tag view slimming; each a
+            single ``[A-Za-z0-9_-]`` token.
     """
 
     name: str
@@ -701,11 +705,15 @@ def _coerce_list(raw: object) -> list[dict]:
 # A tag becomes a Mermaid ``class`` statement and a CSS class name, so it has
 # to be one token: anything else either malforms the statement or silently
 # styles nothing.
-_TAG_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_TAG_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def _validated_tags(entry: dict) -> tuple[str, ...]:
     """Return *entry*'s tags, refusing any that cannot be a CSS class.
+
+    Validated at load because the failure is silent downstream: a bad tag
+    renders a malformed diagram with no error, and ``--check`` stays green.
+    ``fullmatch``, so a trailing newline is refused too.
 
     Args:
         entry: One element's TOML table.
@@ -723,7 +731,7 @@ def _validated_tags(entry: dict) -> tuple[str, ...]:
     if not isinstance(raw, list):
         return ()
     tags = tuple(t for t in raw if isinstance(t, str))
-    bad = [t for t in tags if not _TAG_RE.match(t)]
+    bad = [t for t in tags if not _TAG_RE.fullmatch(t)]
     if bad:
         msg = (
             f"element {entry.get('name', '?')!r} declares tag(s) "
@@ -737,19 +745,25 @@ def _validated_tags(entry: dict) -> tuple[str, ...]:
 
 
 def _visibility_fields(entry: dict) -> dict:
-    """Extract the shared ``active`` / ``hidden`` / ``tags`` / ``group`` flags.
+    """Extract the shared ``active`` / ``hidden`` / ``tags`` flags.
 
-    Called directly for the kinds that band (containers, externals); kinds that
-    never band go through :func:`_unbandable_fields`, which drops ``group``.
+    Every element kind takes these three. The ``group`` band is not among
+    them: only containers and externals are banded, and they add it through
+    :func:`_bandable_fields`, while the kinds that are never banded refuse it
+    through :func:`_reject_group`.
 
     Args:
         entry: One element's TOML table.
 
     Returns:
         Keyword args (``active``, ``hidden``, ``tags``) for an element
-        dataclass; defaults (shown, no tags) when the keys are absent. The
-        ``group`` band is not here: only containers and externals are banded,
-        and they add it through :func:`_bandable_fields`.
+        dataclass; defaults (shown, no tags) when the keys are absent. Only
+        ``tags`` is validated; ``active`` and ``hidden`` are coerced to
+        ``bool``.
+
+    Raises:
+        ValueError: Propagated from :func:`_validated_tags` when a declared
+            tag is not a single token.
     """
     return {
         "active": bool(entry.get("active", True)),
