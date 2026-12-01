@@ -237,3 +237,76 @@ def test_bad_since_exits_2_before_any_check(
 
     assert exit_info.value.code == 2
     assert "ISO-8601" in capsys.readouterr().err
+
+
+def _track_order_gh() -> FakeGitHub:
+    """Build a fake GitHub with two same-tier ranked tracks and one in-flight.
+
+    Returns:
+        The fake: track:beta (tier-2 bug) ranks above track:alpha (tier-2
+        docs) under the default weights; track:locked is blocked, in-flight.
+    """
+    issues = [
+        make_open_issue(1, "a.py", labels=("track:alpha", "tier-2-high", "docs")),
+        make_open_issue(2, "a.py", labels=("track:beta", "tier-2-high", "bug")),
+        make_open_issue(3, "a.py", labels=("track:locked", "tier-2-high", "blocked")),
+    ]
+    return FakeGitHub(open_listing=issues, open_prs=[], permissions=PLAN_PERMISSIONS)
+
+
+def test_track_order_subcommand_ranks_and_exits_clean(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `track-order` prints order: lines best-first and exits 0.
+
+    A blocked track is in-flight, not ranked.
+    """
+    monkeypatch.setattr(cli, "repo_root", lambda: tmp_path)
+    assert cli.main(["track-order"], source=_track_order_gh()) == ps.EXIT_CLEAN
+    out = capsys.readouterr().out
+    assert "order: 1 track:beta" in out
+    assert "order: 2 track:alpha" in out
+    assert "in-flight: track:locked — blocked member(s): #3" in out
+    assert "verdict: clean" in out
+
+
+def test_track_order_reads_configured_weights(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `[tool.forge.plan_check].track_order` overrides the default.
+
+    Here docs ranks first, so track:alpha outranks track:beta.
+    """
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.forge.plan_check.track_order]\ncategory_precedence = ["docs", "bug"]\n'
+    )
+    monkeypatch.setattr(cli, "repo_root", lambda: tmp_path)
+
+    assert cli.main(["track-order"], source=_track_order_gh()) == ps.EXIT_CLEAN
+    out = capsys.readouterr().out
+    assert "order: 1 track:alpha" in out
+
+
+def test_track_order_name_filter_and_unreadable_listing(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `track-order alpha` restricts output to that track.
+
+    An unreadable listing exits 2.
+    """
+    monkeypatch.setattr(cli, "repo_root", lambda: tmp_path)
+
+    assert cli.main(["track-order", "alpha"], source=_track_order_gh()) == ps.EXIT_CLEAN
+    out = capsys.readouterr().out
+    assert "track:alpha" in out
+    assert "track:beta" not in out
+
+    gh = FakeGitHub(open_listing=None, open_prs=[])
+    assert cli.main(["track-order"], source=gh) == ps.EXIT_UNKNOWN
+    assert "unknown:" in capsys.readouterr().out

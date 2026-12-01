@@ -101,6 +101,7 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.audit_agents].exclude` | `[]` |
 | `[tool.forge.pr].docs_only_globs` | `[]` |
 | `[tool.forge.plan_check].hub_paths` | `[]` |
+| `[tool.forge.plan_check].track_order` | `{category_precedence = ["security", "bug", "docs", "feature", "housekeeping"], count = "desc", newest = "desc"}` |
 | `[tool.forge.layering].paths` | unset (source_dirs → auto-detect) |
 | `[tool.forge.layering].layer` | unset (audit + step skipped) |
 | `[tool.forge.layering].require_all_classified` | `false` |

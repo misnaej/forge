@@ -158,3 +158,42 @@ anything out, and prints one `order:` line per PR — the least entangled
 first, each noting which earlier PRs it must be refreshed after — plus
 any `conflict:` lines. What happens between merges is `/forge-plan-batch`'s
 last step; merging stays the user's.
+
+## Track priority
+
+`forge-plan-check track-order [name …]` ranks the open tracks so a backlog
+review or a sentinel pickup starts at the top. The ranking is a
+lexicographic key, every input read mechanically from the open issues'
+labels:
+
+1. **Highest member tier** — `tier-1-critical` > `tier-2-high` >
+   `tier-3-standard` > `tier-4-low` > untriaged. Fixed by the canonical
+   label schema (FOUNDATION §14); not configurable.
+2. **Category of the top-tier members** — the best category among the
+   members at the track's highest tier. Shipped default precedence:
+   `security` > `bug` > `docs` > `feature` > `housekeeping` (tech-debt,
+   refactor, or no classifying label).
+3. **Member count** — descending by default: one PR retires the whole
+   track, so a bigger track clears more backlog per PR.
+4. **Newest member `createdAt`** — descending, extending §14's
+   newer-first rule to track level.
+
+A track with a `blocked` member, or one an open PR closes, is
+**in-flight**: printed as an `in-flight:` line, never ranked — a gate,
+not a rank. `plan-ready` members are surfaced on both line kinds, since
+they form the sentinel's execution queue.
+
+The shipped default is only a default — a repo re-weights it in
+`[tool.forge.plan_check.track_order]`:
+
+```toml
+[tool.forge.plan_check.track_order]
+category_precedence = ["security", "bug", "docs", "feature", "housekeeping"]
+count = "desc"    # "desc" | "asc" | "ignore"
+newest = "desc"   # "desc" | "asc"
+```
+
+Only those three weights are configurable; malformed values fall back to
+the default with a warning. The command prints one `order:` line per
+ranked track and exits 0 (2 when a listing cannot be read); ordering is
+informational, so in-flight tracks are notes, never findings.
