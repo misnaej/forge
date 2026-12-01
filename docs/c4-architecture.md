@@ -256,12 +256,15 @@ threads into both the Mermaid `graph` header and the DSL `autolayout`.
 
 ### Legible labels & interactivity
 
-**Wrapped, auto-sized labels.** Node labels are emitted as Mermaid **markdown
-strings** (``` `**Name**`/`[Type]`/description ```) rather than the HTML
-`<b>…</b><br/>` form, and the page sets `flowchart.wrappingWidth` with
-`markdownAutoWrap`. Mermaid then wraps the description and sizes the box to fit —
-fixing the single-line overflow the HTML form suffered, and dodging the Firefox
-v11 empty-HTML-label bug (mermaid-js/mermaid#5785). The markdown form is
+**Wrapped, auto-sized labels.** Descriptions are wrapped by forge before Mermaid
+sees them (`_LABEL_WRAP_CHARS`, in both label forms and on relationship labels),
+so the line breaks are in the text and no viewer can ignore them. Node labels
+in the HTML view are emitted as Mermaid **markdown strings**
+(``` `**Name**`/`[Type]`/description ```) rather than the HTML `<b>…</b><br/>`
+form, which sizes the box to the wrapped lines and dodges the Firefox v11
+empty-HTML-label bug (mermaid-js/mermaid#5785). The page also sets
+`flowchart.wrappingWidth` with `markdownAutoWrap`, a backstop for any line still
+wider than that width. The markdown form is
 HTML-only: the flat `render_mermaid` (`--format mermaid`, DSL `--check`) keeps
 the canonical HTML-tag labels, so that output stays byte-identical. The README
 block is no longer that flat render — it carries one diagram per level, each
@@ -470,6 +473,37 @@ The vocabulary drives styling: any consumer that tags its C4 model elements gets
 those tags emitted as CSS classes on the rendered nodes (see *Styling is
 tag-driven* above), so `[tool.forge.c4.render].custom_css` can colour a diagram
 by role — e.g. `.agent { fill: … }` to set agents apart from a human `person`.
+
+### Rendering rules (the readability contract)
+
+A generated diagram can be well-formed text and still be unreadable, or fail to
+draw altogether, and both failures have reached a merge-ready PR. These are the
+rules the generator holds itself to. Each is stated once here and enforced by
+the named test, so the rule and its enforcement cannot drift apart; a test
+named below that no longer exists fails
+`test_every_documented_rendering_rule_names_a_live_test`.
+
+| Rule | Enforced by |
+|---|---|
+| Label text wraps, so a box is never as wide as its sentence. Both label forms and every relationship label wrap at the same width. | `test_label_text_wraps_at_the_module_wrap_width` |
+| A description cannot end its own label: `"` becomes Mermaid's `#quot;` and a backtick becomes `#96;`, while `<`, `>`, `&` are entity-escaped. | `test_m_escapes_quote_as_mermaid_quot_and_keeps_other_escapes` |
+| A tag is one token, so it can be a CSS class. | `test_tag_that_is_not_a_single_token_is_rejected_at_load` |
+| A tag is never a Mermaid statement keyword, which would stop the view parsing. | `test_validated_tags_refuses_mermaid_statement_keyword` |
+| The keyword set is exactly the words verified to break a render. | `test_mermaid_statement_keywords_are_exactly_the_rendered_set` |
+| A view that does not render fails the run and is named, rather than leaving a diagram quietly missing. | `test_emit_svg_fails_when_a_view_does_not_render` |
+
+Two things the contract deliberately does **not** do. It is not a pre-commit
+step: rendering needs a headless browser, which CI and many consumer machines
+lack, and a gate that cannot run is not a gate — `forge-gen-c4 --check` stays a
+text-drift check. And the wrap width is a module constant rather than a config
+key, because a shipped default every consumer gets beats a knob nobody turns;
+wrapping lives behind one helper, so a key can be added if a real model needs
+one.
+
+Where the rules came from: a tag equal to a Mermaid statement keyword was found
+to make a whole view fail to parse, while `forge-gen-c4 --format svg` wrote one
+fewer file and still exited 0. Verifying a diagram drew therefore meant reading
+output by hand, which is exactly the check nobody remembers to run.
 
 ### Route views (isolating one relationship path)
 

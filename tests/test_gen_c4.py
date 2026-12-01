@@ -18,6 +18,7 @@ from forge.gen_c4 import (
     _BROWSER_ENV,
     _DEFAULT_TAG_PALETTE,
     _EDGE_MODES,
+    _LABEL_WRAP_CHARS,
     _MERMAID_STATEMENT_KEYWORDS,
     DEFAULT_PDF_OUTPUT,
     DEFAULT_SVG_OUTPUT,
@@ -80,6 +81,8 @@ from forge.gen_c4 import (
     _visibility_fields,
     _visible_config,
     _warn_unknown_relationships,
+    _wrapped_description,
+    _wrapped_edge,
     assign_components,
     build_model,
     derive_component_edges,
@@ -2672,9 +2675,18 @@ def test_mermaid_box_missing_description_two_part_label() -> None:
 
 
 def test_m_escapes_quote_as_mermaid_quot_and_keeps_other_escapes() -> None:
-    """A ``"`` becomes ``#quot;``; ``&``, ``<``, ``>`` are still entity-escaped."""
+    """A ``"`` is ``#quot;``, a backtick ``#96;``; ``&``, ``<``, ``>`` stay escaped."""
     assert _m('the "single" gate') == "the #quot;single#quot; gate"
     assert _m("a & <b>") == "a &amp; &lt;b&gt;"
+    assert _m("run `ls` now") == "run #96;ls#96; now"
+    assert "`" not in _m("`")
+    # A backtick in a description must not end the markdown-string fence early:
+    # exactly the opening and closing fence remain.
+    label = _mermaid_box("Alpha", "Python", "wraps `cmd` output", markdown=True)
+    assert label.count("`") == 2
+    assert label.startswith("`")
+    assert label.endswith("`")
+    assert "wraps #96;cmd#96; output" in label
 
 
 def test_mermaid_box_description_with_quote_keeps_label_delimiters_balanced() -> None:
@@ -3276,6 +3288,218 @@ def test_emit_svg_subprocess_error_returns_1(
         result = _emit_svg(tmp_path, config, set(), args)
     assert result == 1
     assert "Headless browser" in caplog.text
+
+
+def test_emit_svg_fails_when_a_view_does_not_render(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A view that does not render fails the run, is named, and the rest are kept.
+
+    SCENARIO: one view cannot be drawn by Mermaid while the others render. A
+        diagram going silently missing under exit 0 is the bug this pins.
+    MOCK SETUP: _find_headless_browser → fake path; _render_view_svg returns
+        None for the first view (System Context) and a stub SVG for the rest.
+        A second run has every view render.
+    EXPECTED BEHAVIOR: partial run returns 1 and the log names the failing
+        view; the rendering views are still written, the failing one is not;
+        the all-render run returns 0.
+    """
+    monkeypatch.setattr("forge.gen_c4._find_headless_browser", lambda: "/fake/chrome")
+    config = C4Config(system="Test", description="", output="")
+    args = argparse.Namespace(output=None, check=False)
+    calls = {"n": 0}
+
+    def _fail_first(_browser: str, _html: object) -> str | None:
+        calls["n"] += 1
+        return None if calls["n"] == 1 else '<?xml version="1.0"?>\n<svg/>\n'
+
+    monkeypatch.setattr("forge.gen_c4._render_view_svg", _fail_first)
+    with caplog.at_level(logging.ERROR, logger="forge.gen_c4"):
+        result = _emit_svg(tmp_path, config, set(), args)
+    assert result == 1
+    assert "System Context" in caplog.text
+    assert not (tmp_path / "docs/architecture.system_context.svg").exists()
+    assert (tmp_path / "docs/architecture.containers.svg").is_file()
+
+    monkeypatch.setattr(
+        "forge.gen_c4._render_view_svg",
+        lambda _browser, _html: '<?xml version="1.0"?>\n<svg/>\n',
+    )
+    assert _emit_svg(tmp_path, config, set(), args) == 0
+
+
+# --- rendering contract: label wrap + documented-rule drift guard ---
+
+_LONG_DESCRIPTION = (
+    "Reads the model skeleton and derives every container and component "
+    "edge from the runtime import graph before rendering each view"
+)
+
+
+_TWO_CONTAINERS_NAMED = (
+    Container("Apps", "Python", ""),
+    Container("Libs", "Python", ""),
+)
+
+
+def _label_lines(label: str, *, markdown: bool) -> list[str]:
+    """Return the description lines of a box label (after name and technology).
+
+    Args:
+        label: Rendered box label, in markdown or HTML form.
+        markdown: True when `label` is the backtick-wrapped markdown form with
+            newline separators; False for the HTML form split on `<br/>`.
+
+    Returns:
+        The label's lines after the name and technology lines.
+    """
+    if markdown:
+        return label.strip("`").split("\n")[2:]
+    return label.split("<br/>")[2:]
+
+
+def test_label_text_wraps_at_the_module_wrap_width() -> None:
+    """Descriptions and relationship labels wrap at _LABEL_WRAP_CHARS, in every view.
+
+    SCENARIO: a sentence longer than the wrap width, plus an unbreakable token;
+        then a model whose person, external and component relationships are all
+        long, rendered through every view and the flat graph.
+    MOCK SETUP: none; pure functions and rendering.
+    EXPECTED BEHAVIOR: a long description becomes several lines each within the
+        width; an unbreakable token stays whole even though it overruns; the
+        markdown and HTML box forms and the edge label all carry the wrapped
+        lines; whitespace-only text yields no lines; no edge label line in any
+        view exceeds the width.
+    """
+    assert len(_LONG_DESCRIPTION) > _LABEL_WRAP_CHARS
+    lines = _wrapped_description(_LONG_DESCRIPTION)
+    assert len(lines) > 1
+    assert all(len(line) <= _LABEL_WRAP_CHARS for line in lines)
+    assert " ".join(lines) == _LONG_DESCRIPTION
+
+    token = "forge." + "very_long_module_segment." * 3 + "leaf"
+    assert len(token) > _LABEL_WRAP_CHARS
+    assert _wrapped_description(f"see {token} now") == ["see", token, "now"]
+    assert _wrapped_description("") == []
+
+    for markdown in (True, False):
+        box = _mermaid_box("Name", "Tech", _LONG_DESCRIPTION, markdown=markdown)
+        box_lines = _label_lines(box, markdown=markdown)
+        assert box_lines == lines
+        assert all(len(line) <= _LABEL_WRAP_CHARS for line in box_lines)
+
+    edge = _wrapped_edge(_LONG_DESCRIPTION)
+    edge_lines = edge.split("<br/>")
+    assert edge_lines == lines
+    assert _wrapped_edge("") == ""
+    # Whitespace-only has no words; it must not leak a raw newline into a label.
+    assert _wrapped_description("  \n ") == []
+    assert _wrapped_edge("  \n ") == ""
+
+    # Across views: every ``-->`` edge is labelled and no label line is wider
+    # than the width, so an emitter that skips _wrapped_edge fails here. The
+    # per-view counts below keep the check from passing vacuously.
+    long = _LONG_DESCRIPTION
+    config = C4Config(
+        system="Demo",
+        description="",
+        output="o",
+        persons=(
+            Person("Dev", "d", long),
+            Person("Ops", "d", long, container="Apps"),
+        ),
+        externals=(External("GitHub", "g", long),),
+        containers=_TWO_CONTAINERS_NAMED,
+        components=(
+            Component("Alpha", ("demo.a",), container="Apps"),
+            Component("Beta", ("demo.b",), container="Apps"),
+            Component("Gamma", ("demo.c",), container="Libs"),
+        ),
+        relationships=(
+            Relationship("Alpha", "Beta", long),
+            Relationship("Alpha", "GitHub", long),
+            Relationship("Dev", "Alpha", long),
+            Relationship("Alpha", "Gamma", long),
+        ),
+    )
+    views = _build_views(config, {("demo.a", "demo.b")}, canonical=True)
+    views.append(("flat", render_mermaid(config, set())))
+    labels_per_view = {
+        name: re.findall(r'-->\|"([^"]*)"\|', src) for name, src in views
+    }
+    for name, src in views:
+        # Every edge is labelled and matched: none escapes the check unseen.
+        assert src.count("-->") == len(labels_per_view[name]), name
+    assert [name for name, _ in views][:3] == [
+        "System Context",
+        "Containers",
+        "Apps Components",
+    ]
+    assert all(labels_per_view[n] for n in ("System Context", "Containers", "flat"))
+    assert labels_per_view["Apps Components"]
+    for name, labels in labels_per_view.items():
+        for label in labels:
+            for line in label.split("<br/>"):
+                assert len(line) <= _LABEL_WRAP_CHARS, (name, line)
+
+
+_RENDERING_DOC = Path(__file__).parents[1] / "docs" / "c4-architecture.md"
+_RENDERING_HEADING = "### Rendering rules (the readability contract)"
+
+
+def _documented_rule_tests(doc_text: str) -> list[str]:
+    """Return the test names in the `Enforced by` column of the rules table.
+
+    Args:
+        doc_text: Full text of the C4 architecture doc.
+
+    Returns:
+        Test names found in the rendering-rules table, in document order.
+    """
+    if _RENDERING_HEADING not in doc_text:
+        pytest.fail(f"heading not found in {_RENDERING_DOC}: {_RENDERING_HEADING!r}")
+    section = doc_text.split(_RENDERING_HEADING, 1)[1]
+    # The section ends at the next heading, if any.
+    section = re.split(r"^#{1,6} ", section, maxsplit=1, flags=re.MULTILINE)[0]
+    rows = [ln for ln in section.splitlines() if ln.lstrip().startswith("|")]
+    names: list[str] = []
+    for row in rows:
+        names.extend(re.findall(r"`(test_\w+)`", row.rsplit("|", 2)[-2]))
+    return names
+
+
+def test_every_documented_rendering_rule_names_a_live_test() -> None:
+    """Each test named in the doc's rendering-rules table exists in tests/.
+
+    SCENARIO: the doc states each rule once and names its enforcing test; a
+        rename or deletion would leave the rule unenforced and unnoticed.
+    MOCK SETUP: none; reads the doc and the test tree.
+    EXPECTED BEHAVIOR: the table is found and non-empty (never vacuous), and
+        every named test is defined as `def <name>(` somewhere under tests/.
+    """
+    names = _documented_rule_tests(_RENDERING_DOC.read_text(encoding="utf-8"))
+    assert len(names) >= 1, "rules table yielded no test names; parser is stale"
+    tests_dir = Path(__file__).parent
+    sources = [p.read_text(encoding="utf-8") for p in tests_dir.rglob("test_*.py")]
+    missing = [
+        name
+        for name in names
+        if not any(re.search(rf"^\s*def {name}\(", s, re.MULTILINE) for s in sources)
+    ]
+    assert not missing, f"documented rules name tests that do not exist: {missing}"
+
+
+def test_documented_rule_parser_fails_loudly_on_missing_section() -> None:
+    """A doc without the rules section fails the guard instead of passing empty."""
+    with pytest.raises(pytest.fail.Exception):
+        _documented_rule_tests("# Title\n\nno rules here\n")
+    names = _documented_rule_tests(
+        f"{_RENDERING_HEADING}\n\n| Rule | Enforced by |\n|---|---|\n"
+        "| a | `test_x` |\n\n## Next\n| b | `test_y` |\n"
+    )
+    assert names == ["test_x"]
 
 
 # --- #159: _safe_out_path escape guard ---

@@ -57,6 +57,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import textwrap
 from dataclasses import dataclass, field, fields, replace
 from importlib import resources
 from pathlib import Path
@@ -435,9 +436,9 @@ class RenderConfig:
     own default untouched rather than pinning it.
 
     Attributes:
-        wrapping_width: ``flowchart.wrappingWidth`` — px width the description
-            wraps at (the overflow fix). Mermaid auto-sizes the box to the
-            wrapped label.
+        wrapping_width: ``flowchart.wrappingWidth`` — px width Mermaid wraps a
+            label at. Descriptions arrive pre-wrapped
+            (:data:`_LABEL_WRAP_CHARS`), so this only catches lines still wider.
         html_labels: ``htmlLabels`` — render labels as HTML; ``None`` omits the
             key. Set ``False`` to avoid a Firefox rendering bug where certain
             nodes show empty labels.
@@ -1700,9 +1701,10 @@ def _m(text: str) -> str:
 
     The Mermaid block lives inside an HTML ``<pre>``, so the browser decodes
     HTML entities before Mermaid parses the text. Escaping ``&``/``<``/``>``
-    keeps both layers happy. A ``"`` needs Mermaid's own ``#quot;`` instead:
-    the label is delimited by quotes, so an HTML-escaped one would still close
-    it, and ``#quot;`` renders as a literal quote.
+    keeps both layers happy. The two delimiters need Mermaid's own entities
+    instead, since an HTML-escaped one would still close its label: ``"``
+    becomes ``#quot;``, and a backtick — which would end a markdown-string
+    label's fence — becomes ``#96;``. Both render as the literal character.
 
     Args:
         text: Raw label text (a name, description, or relationship phrase).
@@ -1713,7 +1715,7 @@ def _m(text: str) -> str:
     # ``quote=False`` leaves ``"`` alone, and a label is delimited by ``"`` —
     # so one in the text closes the label early and corrupts the diagram.
     # ``#quot;`` is Mermaid's own entity and renders as a literal quote.
-    return html.escape(text, quote=False).replace('"', "#quot;")
+    return html.escape(text, quote=False).replace('"', "#quot;").replace("`", "#96;")
 
 
 def _external_node_line(
@@ -1929,6 +1931,64 @@ def _tag_class_lines(config: C4Config, ids: dict[str, dict[str, str]]) -> list[s
     return lines
 
 
+# A description is one sentence, and a box as wide as that sentence makes a
+# diagram nobody can read. Mermaid's own ``flowchart.wrappingWidth`` only wraps
+# labels it lays out itself: a markdown-string label (the backtick form, which
+# carries the bold name) is rendered by default as embedded HTML in a
+# ``foreignObject``, so its wrapping depends on the viewer honouring inline CSS
+# — and a viewer that does not shows one long line. Wrapping here instead puts
+# the line breaks in the text, where every renderer and every viewer obeys
+# them. Measured in characters, not pixels, because the text is what we own.
+#
+# The width is chosen by measurement over forge's own six views, not by eye: at
+# 30 every view is narrower and the whole set shorter than at 34 or 40, because
+# a wider wrap buys longer lines and then spends the gain on taller boxes. 26
+# is narrower still (widest view 835px against 922) at the cost of ~3% total
+# height, so the knob is worth re-measuring rather than guessing if it moves.
+_LABEL_WRAP_CHARS = 30
+
+
+def _wrapped_description(description: str) -> list[str]:
+    """Split *description* into display lines short enough to read in a box.
+
+    Wrapping runs on the raw text and escaping happens per line afterwards, so
+    an entity never counts toward the width and can never be split across
+    lines. Long words and hyphenated names (a path, a CLI flag, a dotted
+    module) stay whole even when that overruns the width — breaking them would
+    make the label wrong, not merely wide.
+
+    Args:
+        description: One-line description text, unescaped.
+
+    Returns:
+        The description as one or more lines; empty when *description* is
+        empty.
+    """
+    if not description.strip():
+        # textwrap returns [] for whitespace-only text, and the fallback below
+        # would then put the raw string — a newline included — into the label.
+        return []
+    return textwrap.wrap(
+        description,
+        width=_LABEL_WRAP_CHARS,
+        break_long_words=False,
+        break_on_hyphens=False,
+    ) or [description]
+
+
+def _wrapped_edge(description: str) -> str:
+    """Return a relationship label with its text wrapped for the diagram.
+
+    Args:
+        description: The relationship phrase, unescaped.
+
+    Returns:
+        The phrase escaped and joined with ``<br/>``; empty when there is no
+        description.
+    """
+    return "<br/>".join(_m(line) for line in _wrapped_description(description))
+
+
 def _mermaid_box(
     name: str, technology: str, description: str, *, markdown: bool = False
 ) -> str:
@@ -1942,9 +2002,11 @@ def _mermaid_box(
       literal. This canonical form drops straight into a GitHub ```` ```mermaid
       ```` block and feeds the README managed block + ``--format mermaid``.
     * **Markdown string** (``markdown=True``) — a backtick-fenced label
-      (``**name**`` + newline-separated lines). Mermaid wraps the description
-      at ``flowchart.wrappingWidth`` and auto-sizes the box, fixing the
-      overflow the HTML form suffers; used only by the per-view HTML renderers.
+      (``**name**`` + newline-separated lines), used only by the per-view HTML
+      renderers. Mermaid renders it by default as embedded HTML, so its own
+      ``flowchart.wrappingWidth`` governs the box only where the viewer honours
+      the inline CSS; both forms therefore arrive pre-wrapped
+      (:func:`_wrapped_description`).
 
     Args:
         name: Element display name (bolded).
@@ -1954,20 +2016,20 @@ def _mermaid_box(
 
     Returns:
         The label: a ``<br/>``-separated HTML-tag string, or a backtick-fenced
-        newline-separated markdown string, both with entity-escaped text.
+        newline-separated markdown string, both with entity-escaped text and
+        the description already wrapped.
     """
+    wrapped = [_m(line) for line in _wrapped_description(description)]
     if markdown:
         parts = [f"**{_m(name)}**"]
         if technology:
             parts.append(f"[{_m(technology)}]")
-        if description:
-            parts.append(_m(description))
+        parts.extend(wrapped)
         return "`" + "\n".join(parts) + "`"
     parts = [f"<b>{_m(name)}</b>"]
     if technology:
         parts.append(f"[{_m(technology)}]")
-    if description:
-        parts.append(_m(description))
+    parts.extend(wrapped)
     return "<br/>".join(parts)
 
 
@@ -2001,19 +2063,20 @@ def _mermaid_edges(
     lines: list[str] = []
     if primary is not None:
         lines += [
-            f'    {person_ids[p.name]} -->|"{_m(p.uses)}"| '
+            f'    {person_ids[p.name]} -->|"{_wrapped_edge(p.uses)}"| '
             f"{_person_node(p.container, maps, fallback=primary)}"
             for p in config.persons
         ]
         declared_targets = _externals_with_declared_incoming(config)
         lines += [
-            f'    {primary} -->|"{_m(e.relationship)}"| {external_ids[e.name]}'
+            f'    {primary} -->|"{_wrapped_edge(e.relationship)}"| '
+            f"{external_ids[e.name]}"
             for e in config.externals
             if e.name not in declared_targets
         ]
     declared = {(r.source, r.destination) for r in config.relationships}
     lines += [
-        f'    {src} -->|"{_m(desc)}"| {dst}'
+        f'    {src} -->|"{_wrapped_edge(desc)}"| {dst}'
         for src, dst, desc in _declared_edges(config, maps)
     ]
     if _includes_derived(config.edges):
@@ -2089,7 +2152,8 @@ def _render_mermaid_system_context(config: C4Config) -> str:
         for e in config.externals
     ]
     lines += [
-        f'    {person_ids[p.name]} -->|"{_m(p.uses)}"| {sys_id}' for p in config.persons
+        f'    {person_ids[p.name]} -->|"{_wrapped_edge(p.uses)}"| {sys_id}'
+        for p in config.persons
     ]
     # The System Context view renders no specific declared edges (no
     # container/component nodes exist here), so the generic system -> external
@@ -2097,7 +2161,7 @@ def _render_mermaid_system_context(config: C4Config) -> str:
     # external, even a declared destination. Per-view suppression lives in the
     # views that actually render the specific edge (flat + Container).
     lines += [
-        f'    {sys_id} -->|"{_m(e.relationship)}"| {external_ids[e.name]}'
+        f'    {sys_id} -->|"{_wrapped_edge(e.relationship)}"| {external_ids[e.name]}'
         for e in config.externals
     ]
     lines += _palette_lines(config, person_ids=person_ids, external_ids=external_ids)
@@ -2234,7 +2298,7 @@ def _container_view_declared(
         dst = _resolve_endpoint(r.destination, ids, config.system)
         if not (src and dst and src != dst):
             continue
-        lines.append(f'    {src} -->|"{_m(r.description)}"| {dst}')
+        lines.append(f'    {src} -->|"{_wrapped_edge(r.description)}"| {dst}')
         if r.destination in externals:
             external_targets.add(r.destination)
     return lines, external_targets
@@ -2353,7 +2417,7 @@ def _render_mermaid_containers(
         base_indent="    ",
     )
     lines += [
-        f'    {person_ids[p.name]} -->|"{_m(p.uses)}"| '
+        f'    {person_ids[p.name]} -->|"{_wrapped_edge(p.uses)}"| '
         f"{_person_node(p.container, maps, fallback=sys_id)}"
         for p in config.persons
     ]
@@ -2362,7 +2426,7 @@ def _render_mermaid_containers(
     # all) so they retain an incoming edge here.
     declared_edges, declared_targets = _container_view_declared(config, maps)
     lines += [
-        f'    {sys_id} -->|"{_m(e.relationship)}"| {external_ids[e.name]}'
+        f'    {sys_id} -->|"{_wrapped_edge(e.relationship)}"| {external_ids[e.name]}'
         for e in config.externals
         if e.name not in declared_targets
     ]
@@ -2441,13 +2505,14 @@ def _component_view_peripherals(
             other = _peripheral(r.destination)
             if other is not None:
                 edge_lines.append(
-                    f'    {component_ids[r.source]} -->|"{_m(r.description)}"| {other}'
+                    f"    {component_ids[r.source]} "
+                    f'-->|"{_wrapped_edge(r.description)}"| {other}'
                 )
         elif r.destination in names and r.source not in names:
             other = _peripheral(r.source)
             if other is not None:
                 edge_lines.append(
-                    f'    {other} -->|"{_m(r.description)}"| '
+                    f'    {other} -->|"{_wrapped_edge(r.description)}"| '
                     f"{component_ids[r.destination]}"
                 )
     return node_lines, edge_lines
@@ -2510,7 +2575,7 @@ def _render_mermaid_components_for(
     # `names` and `component_ids` are co-built from the same component list, so
     # the membership test and the lookup cannot diverge.
     lines += [
-        f'    {component_ids[r.source]} -->|"{_m(r.description)}"| '
+        f'    {component_ids[r.source]} -->|"{_wrapped_edge(r.description)}"| '
         f"{component_ids[r.destination]}"
         for r in config.relationships
         if r.source in names and r.destination in names
@@ -2640,7 +2705,7 @@ def _mermaid_init_options(render: RenderConfig, *, layout_var: str) -> str:
 
     Single source of truth for the ``[tool.forge.c4.render]`` key → Mermaid-scope
     mapping (root / ``flowchart`` / ``elk`` / ``themeVariables``). Always-emitted
-    keys reproduce forge's shipped look plus the wrap fix (``securityLevel``,
+    keys reproduce forge's shipped look plus the wrap settings (``securityLevel``,
     ``theme``, ``useMaxWidth:false``, ``wrappingWidth``, ``markdownAutoWrap``, and
     the ELK layout tuning); pass-through keys are emitted only when set, leaving
     Mermaid's own default in place otherwise. ``themeVariables`` apply only under
@@ -4086,6 +4151,40 @@ def _svg_view_path(base: Path, label: str) -> Path:
     return base.parent / f"{stem}.{_slug(label)}.svg"
 
 
+def _report_svg_outcome(browser: str, written: list[str], failed: list[str]) -> int:
+    """Log the SVG run's result and map it to an exit code.
+
+    Args:
+        browser: Path of the headless browser that rendered the views.
+        written: Repo-relative paths of the SVG files written.
+        failed: Labels of the views that yielded no ``<svg>``.
+
+    Returns:
+        ``1`` when nothing was written or any view failed, else ``0``.
+    """
+    if not written:
+        logger.error("No SVG views were written (no renderable views).")
+        return 1
+    logger.info(
+        "Wrote %d SVG view(s) (via %s): %s",
+        len(written),
+        Path(browser).name,
+        ", ".join(written),
+    )
+    if failed:
+        # A view Mermaid could not draw used to warn and leave the exit code at
+        # 0, so a diagram went missing while the command reported success. The
+        # run is only as good as its worst view.
+        logger.error(
+            "%d view(s) did not render, so the diagram is incomplete: %s. "
+            "Mermaid could not parse them — check the model's labels and tags.",
+            len(failed),
+            ", ".join(repr(label) for label in failed),
+        )
+        return 1
+    return 0
+
+
 def _emit_svg(
     root: Path, config: C4Config, edges: set[tuple[str, str]], args: argparse.Namespace
 ) -> int:
@@ -4107,7 +4206,8 @@ def _emit_svg(
 
     Returns:
         ``0`` on a successful write (or a skipped ``--check``); ``1`` when no
-        browser is found or the headless render fails.
+        browser is found, the headless render fails, or any view yields no
+        ``<svg>`` (the other views are still written).
     """
     if args.check:
         logger.info(
@@ -4128,6 +4228,7 @@ def _emit_svg(
     base.parent.mkdir(parents=True, exist_ok=True)
     views = _build_views(config, edges)
     written: list[str] = []
+    failed: list[str] = []
     try:
         with tempfile.TemporaryDirectory(prefix="forge-c4-") as workdir:
             work = Path(workdir)
@@ -4138,7 +4239,7 @@ def _emit_svg(
                     view_html.write_text(_render_view_svg_html(config, label, src))
                     svg = _render_view_svg(browser, view_html)
                     if svg is None:
-                        logger.warning("SVG render produced no <svg> for %r", label)
+                        failed.append(label)
                         continue
                     out_path = _svg_view_path(base, label)
                     out_path.write_text(svg, encoding="utf-8")
@@ -4150,16 +4251,7 @@ def _emit_svg(
         detail = (exc.stderr or "").strip()
         logger.exception("Headless browser failed for the SVG: %s", detail)
         return 1
-    if not written:
-        logger.error("No SVG views were written (no renderable views).")
-        return 1
-    logger.info(
-        "Wrote %d SVG view(s) (via %s): %s",
-        len(written),
-        Path(browser).name,
-        ", ".join(written),
-    )
-    return 0
+    return _report_svg_outcome(browser, written, failed)
 
 
 def _emit_dsl(
