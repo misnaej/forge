@@ -63,6 +63,7 @@ from typing import TYPE_CHECKING, Final
 
 from forge.git_utils import fetch_quietly, merge_tree_clean
 from forge.plan_staleness import (
+    GATED_LABELS,
     INDEX_TITLE,
     PLAN_MARKERS,
     PLAN_READY,
@@ -1245,7 +1246,10 @@ def _track_entry(
 
 
 def _rank_untracked(
-    untracked: Sequence[Issue], prs: Sequence[OpenPR], cfg: TrackOrderCfg
+    untracked: Sequence[Issue],
+    prs: Sequence[OpenPR],
+    cfg: TrackOrderCfg,
+    report: Report,
 ) -> tuple[list[TrackEntry], list[tuple[TrackEntry, str]]]:
     """Classify each untracked issue as rankable or in-flight.
 
@@ -1255,23 +1259,32 @@ def _rank_untracked(
     in-flight gate is the same one tracks pass, or an untracked issue
     that is blocked or already has a PR would rank as plannable.
 
-    The Backlog Index issue is skipped: it is a generated artifact, not
-    work.
+    An issue titled like the Backlog Index is skipped: the Index is a
+    generated artifact, not work, and offering it would put a chore at
+    the top of a ranking meant to name the next real task. The match is
+    on the title, which anyone can set, so more than one match is
+    reported rather than passed over quietly — the skip would otherwise
+    be a way to drop an issue out of the ranking invisibly.
 
     Args:
         untracked: The open issues carrying no well-formed track label.
         prs: Open PRs.
         cfg: The weights.
+        report: Report that receives the duplicate-title note.
 
     Returns:
         The rankable entries, and the gated ones each with its reason.
     """
     rankable: list[TrackEntry] = []
     gated: list[tuple[TrackEntry, str]] = []
+    titled = sorted(i.number for i in untracked if i.title == INDEX_TITLE)
+    if len(titled) > 1:
+        report.note(
+            "note: skipped "
+            f"{' '.join(f'#{n}' for n in titled)} — each titled like the "
+            "Backlog Index, which only one issue should be"
+        )
     for issue in untracked:
-        # The Backlog Index is the agent's own generated artifact, not work
-        # anyone picks up; offering it would put a chore at the top of a
-        # ranking whose whole purpose is to name the next real task.
         if issue.title == INDEX_TITLE:
             continue
         entry = _track_entry(f"#{issue.number}", [issue], cfg, tracked=False)
@@ -1338,10 +1351,13 @@ def _in_flight_reason(
 ) -> str | None:
     """Return why the subject is in-flight, or None when it is plannable.
 
-    A ``blocked`` member or an open PR closing a member means execution
-    is gated or underway; ranking it would mislead. The gate is the same
-    for a track and for a lone issue — only the wording differs, since
-    naming the member of a one-issue subject repeats its own line.
+    A ``blocked`` member, a member carrying one of
+    :data:`~forge.plan_staleness.GATED_LABELS`, or an open PR closing a
+    member means execution is gated or underway; ranking it would
+    mislead. The gate is the same for a track and for a lone issue —
+    only the wording differs, since naming the member of a one-issue
+    subject repeats its own line. Only the first gated label is named:
+    the line says why the subject is not rankable, not every reason.
 
     Args:
         members: The track's open issues, or the one untracked issue.
@@ -1356,17 +1372,43 @@ def _in_flight_reason(
         if single:
             return "blocked"
         return f"blocked member(s): {' '.join(f'#{n}' for n in blocked)}"
+    gated = sorted(
+        (label, m.number)
+        for m in members
+        for label in sorted(GATED_LABELS & set(m.labels))
+    )
+    if gated:
+        label, number = gated[0]
+        if single:
+            return f"waiting on {label}"
+        return f"waiting on {label}: #{number}"
+    return _open_pr_reason(members, prs, single=single)
+
+
+def _open_pr_reason(
+    members: Sequence[Issue], prs: Sequence[OpenPR], *, single: bool
+) -> str | None:
+    """Return why an open PR makes the subject in-flight, or None.
+
+    Args:
+        members: The track's open issues, or the one untracked issue.
+        prs: Open PRs.
+        single: True when *members* is one untracked issue.
+
+    Returns:
+        The reason, or None when no open PR closes a member.
+    """
     numbers = {m.number for m in members}
     closing = sorted(pr.number for pr in prs if numbers & set(pr.closes))
-    if closing:
-        closed = sorted(numbers & {n for pr in prs for n in pr.closes})
-        if single:
-            return f"open PR(s) {' '.join(f'#{n}' for n in closing)} close it"
-        return (
-            f"open PR(s) {' '.join(f'#{n}' for n in closing)} close member(s) "
-            f"{' '.join(f'#{n}' for n in closed)}"
-        )
-    return None
+    if not closing:
+        return None
+    closed = sorted(numbers & {n for pr in prs for n in pr.closes})
+    if single:
+        return f"open PR(s) {' '.join(f'#{n}' for n in closing)} close it"
+    return (
+        f"open PR(s) {' '.join(f'#{n}' for n in closing)} close member(s) "
+        f"{' '.join(f'#{n}' for n in closed)}"
+    )
 
 
 def _restrict_groups(
@@ -1469,7 +1511,7 @@ def check_track_order(
     *,
     with_untracked: bool = False,
 ) -> Report:
-    """Rank the open ``track:`` groups by tier, category, count and newest member.
+    """Rank open ``track:`` groups, and optionally lone issues, by priority keys.
 
     *only* restricts the ranking to the named tracks (without the
     ``track:`` prefix); a malformed name is refused. Tracks that are
@@ -1514,7 +1556,7 @@ def check_track_order(
             in_flight.append((entry, reason))
     covered = ""
     if with_untracked and not only:
-        singles, gated_singles = _rank_untracked(untracked, prs, weights)
+        singles, gated_singles = _rank_untracked(untracked, prs, weights, report)
         ranked.extend(singles)
         in_flight.extend(gated_singles)
         # Says how many of the untracked issues the ranking actually

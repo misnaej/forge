@@ -1537,16 +1537,17 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_tier_rank(labels: tuple[str, ...]) -> int` _(internal)_ — Return the best tier rank among *labels*; untriaged sorts last.
 - `_issue_category(labels: tuple[str, ...], cfg: TrackOrderCfg) -> str` _(internal)_ — Return the issue's category: its best classifying label, else housekeeping.
 - `_track_entry(name: str, members: Sequence[Issue], cfg: TrackOrderCfg, *, tracked: bool = True) -> TrackEntry` _(internal)_ — Reduce one track's members to an orderable entry.
-- `_rank_untracked(untracked: Sequence[Issue], prs: Sequence[OpenPR], cfg: TrackOrderCfg) -> tuple[list[TrackEntry], list[tuple[TrackEntry, str]]]` _(internal)_ — Classify each untracked issue as rankable or in-flight.
+- `_rank_untracked(untracked: Sequence[Issue], prs: Sequence[OpenPR], cfg: TrackOrderCfg, report: Report) -> tuple[list[TrackEntry], list[tuple[TrackEntry, str]]]` _(internal)_ — Classify each untracked issue as rankable or in-flight.
 - `sort_track_entries(entries: Sequence[TrackEntry], cfg: TrackOrderCfg) -> list[TrackEntry]` — Return *entries* in priority order: tier, category, count, newest, name.
 - `_group_tracks(issues: Sequence[Issue], report: Report) -> tuple[dict[str, list[Issue]], list[Issue]]` _(internal)_ — Group open issues by well-formed ``track:`` label.
 - `_in_flight_reason(members: Sequence[Issue], prs: Sequence[OpenPR], *, single: bool = False) -> str | None` _(internal)_ — Return why the subject is in-flight, or None when it is plannable.
+- `_open_pr_reason(members: Sequence[Issue], prs: Sequence[OpenPR], *, single: bool) -> str | None` _(internal)_ — Return why an open PR makes the subject in-flight, or None.
 - `_restrict_groups(groups: dict[str, list[Issue]], only: Sequence[str], report: Report) -> dict[str, list[Issue]]` _(internal)_ — Restrict *groups* to the *only* track names, refusing malformed ones.
 - `_tier_name(tier_rank: int) -> str` _(internal)_ — Return the tier label for *tier_rank*, or ``untriaged`` past the end.
 - `_subject(entry: TrackEntry) -> tuple[str, str]` _(internal)_ — Return how *entry* is named in a report line, and its extent.
 - `_plan_ready_suffix(entry: TrackEntry) -> str` _(internal)_ — Return the ``plan-ready`` clause for *entry*, empty when none is.
 - `_order_line(position: int, entry: TrackEntry) -> str` _(internal)_ — Return the ``order:`` report line for *entry* at *position*.
-- `check_track_order(source: GitHubSource, cfg: TrackOrderCfg | None = None, only: Sequence[str] = (), *, with_untracked: bool = False) -> Report` — Rank the open ``track:`` groups by tier, category, count and newest member.
+- `check_track_order(source: GitHubSource, cfg: TrackOrderCfg | None = None, only: Sequence[str] = (), *, with_untracked: bool = False) -> Report` — Rank open ``track:`` groups, and optionally lone issues, by priority keys.
 
 ## `forge.plugin_roster`
 

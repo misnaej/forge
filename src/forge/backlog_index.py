@@ -52,8 +52,10 @@ from forge.git_utils import configure_cli_logging, emit, require_cli
 from forge.plan_staleness import (
     BLOCKED,
     INDEX_TITLE,
+    NEEDS_ENDORSEMENT,
     PLAN_READY,
     TIER_LABELS,
+    WAITING_UPSTREAM,
     PermissionSource,
     WriterCheck,
     authenticated_plan,
@@ -78,9 +80,7 @@ EXIT_REFUSED: Final[int] = 1
 EXIT_UNREADABLE: Final[int] = 2
 
 NEEDS_RECHECK: Final[str] = "needs-recheck"
-NEEDS_ENDORSEMENT: Final[str] = "needs-endorsement"
 NEEDS_TRIAGE: Final[str] = "needs-triage"
-WAITING_UPSTREAM: Final[str] = "waiting-upstream"
 
 # The heading each canonical tier gets. The section ORDER is not restated
 # here: it comes from TIER_LABELS, so a tier added to the schema fails at
