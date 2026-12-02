@@ -116,6 +116,7 @@ from forge.git_utils import (
     SCOPE_DIFF,
     VALID_SCOPES,
     code_health_dir,
+    console_script_modules,
     emit,
     fetch_tags_best_effort,
     forge_cli_argv,
@@ -131,6 +132,7 @@ from forge.git_utils import (
     parse_semver,
     require_cli,
     resolve_base_branch_ref,
+    resolve_cli,
     resolve_current_branch,
     resolve_pr_base_ref,
     run_git,
@@ -358,11 +360,37 @@ def _resolve_scope(repo_root: Path, step: str) -> str:
     return SCOPE_ALL
 
 
+def _resolve_argv(cmd: list[str]) -> list[str]:
+    """Resolve *cmd*'s executable from the running install/env first.
+
+    A bare name resolves through PATH, which on a machine with several
+    Python installs can be a foreign copy (another checkout's forge, a
+    system ruff) whose behavior differs while the step reports success.
+    Forge's own console scripts launch via :func:`forge_cli_argv`
+    (``sys.executable -m``); external binaries resolve env-adjacent first
+    via :func:`forge.git_utils.resolve_cli`, PATH only as fallback. An
+    argv already carrying a path (e.g. a ``forge_cli_argv`` result) is
+    returned unchanged.
+
+    Args:
+        cmd: Argv list (no shell).
+
+    Returns:
+        The argv with cmd[0] resolved.
+    """
+    name = cmd[0]
+    if Path(name).name != name:
+        return cmd
+    if name in (console_script_modules() or {}):
+        return [*forge_cli_argv(name, caller="forge-precommit"), *cmd[1:]]
+    return [resolve_cli(name) or name, *cmd[1:]]
+
+
 def _run(
     cmd: list[str],
     cwd: Path,
 ) -> tuple[bool, str]:
-    """Run *cmd* and capture combined output.
+    """Run *cmd* (resolved via :func:`_resolve_argv`) and capture output.
 
     Args:
         cmd: Argv list (no shell).
@@ -373,7 +401,7 @@ def _run(
         command exited 0.
     """
     proc = subprocess.run(
-        cmd,
+        _resolve_argv(cmd),
         cwd=cwd,
         capture_output=True,
         text=True,

@@ -24,13 +24,16 @@ single responsibility):
    the run fails naming it and re-stages nothing.
 5. Write the combined output to ``code_health/ruff.log``.
 
-Before any ruff invocation, the binary on PATH is version-checked against
-the repo's own ruff pin in ``pyproject.toml`` (FOUNDATION §5 one-minor pin):
-rule behavior and unsafe autofixes differ across ruff versions — a foreign
-ruff has renamed ``ast.NodeVisitor.visit_*`` dispatch methods and broken
-verifiers at runtime while reporting success — so a mismatch fails loudly
-with exit 2 and writes the refusal to ``code_health/ruff.log``, in CI
-reporting mode included, and no file is ever rewritten by it.
+The ruff binary is resolved from the running environment first
+(:func:`forge.git_utils.resolve_cli`: the bin dir beside
+``sys.executable``, which carries the pinned ruff, wins over any foreign
+copy earlier on PATH), then version-checked against the repo's own ruff
+pin in ``pyproject.toml`` (FOUNDATION §5 one-minor pin): rule behavior and
+unsafe autofixes differ across ruff versions — a foreign ruff has renamed
+``ast.NodeVisitor.visit_*`` dispatch methods and broken verifiers at
+runtime while reporting success — so a mismatch fails loudly with exit 2
+and writes the refusal to ``code_health/ruff.log``, in CI reporting mode
+included, and no file is ever rewritten by it.
 
 Both ruff invocations are idempotent — when nothing needs fixing they
 are near-instant no-ops. Exit code is the exit code of ``ruff check``:
@@ -47,7 +50,6 @@ sequence — output is the same in both cases.
 import argparse
 import logging
 import re
-import shutil
 import subprocess
 import sys
 import tomllib
@@ -60,6 +62,7 @@ from forge.git_utils import (
     configure_cli_logging,
     path_escapes_repo,
     require_cli,
+    resolve_cli,
     stage_modified_paths,
     staged_unstaged_paths,
     write_step_log,
@@ -281,8 +284,8 @@ def _specifier_allows(pin: str, version: str) -> bool:
     return Version(version) in Requirement(pin).specifier
 
 
-def _ruff_version_mismatch(repo_root: Path) -> str | None:
-    """Return a loud error string when the ruff on PATH fails the repo pin.
+def _ruff_version_mismatch(repo_root: Path, ruff_bin: str) -> str | None:
+    """Return a loud error string when the resolved ruff fails the repo pin.
 
     The repo's ruff pin in ``pyproject.toml`` is the contract: rule
     behavior differs across ruff versions, and a foreign ruff's unsafe
@@ -292,9 +295,10 @@ def _ruff_version_mismatch(repo_root: Path) -> str | None:
 
     Args:
         repo_root: Repo root holding ``pyproject.toml``.
+        ruff_bin: The resolved ruff binary (env-adjacent first, PATH fallback).
 
     Returns:
-        None when the ruff on PATH satisfies the pin or the repo pins no
+        None when *ruff_bin* satisfies the pin or the repo pins no
         ruff; otherwise the refusal message naming the binary, its
         version, the pin, and the remedy.
     """
@@ -302,26 +306,25 @@ def _ruff_version_mismatch(repo_root: Path) -> str | None:
     if pin is None:
         return None
     proc = subprocess.run(
-        ["ruff", "--version"], capture_output=True, text=True, check=False
+        [ruff_bin, "--version"], capture_output=True, text=True, check=False
     )
     match = re.search(r"(\d+(?:\.\d+)+)", proc.stdout + proc.stderr)
     version = match.group(1) if match else None
     if version is not None and _specifier_allows(pin, version):
         return None
-    ruff_path = shutil.which("ruff") or "(resolved via PATH)"
     return (
-        f"fix-forge-ruff: ruff on PATH is {version or 'an unparseable version'} "
-        f"({ruff_path}), but pyproject.toml pins {pin!r}.\n"
+        f"fix-forge-ruff: resolved ruff is {version or 'an unparseable version'} "
+        f"({ruff_bin}), but pyproject.toml pins {pin!r}.\n"
         "Rule behavior differs across ruff versions — a foreign ruff's unsafe "
         "autofixes have renamed ast.NodeVisitor visit_* methods and broken "
-        "verifiers at runtime while reporting success. Refusing to run it: put "
-        "the project env first on PATH (the env where forge-scripts is "
-        "installed carries the pinned ruff)."
+        "verifiers at runtime while reporting success. Refusing to run it: the "
+        "environment forge-scripts is installed in must carry a ruff satisfying "
+        "the pin (reinstall/upgrade that env; do not rely on PATH order)."
     )
 
 
 def _require_pinned_ruff(repo_root: Path) -> None:
-    """Abort unless the ruff on PATH satisfies the repo's pyproject pin.
+    """Abort unless the resolved ruff satisfies the repo's pyproject pin.
 
     Same fail-loudly contract as :func:`forge.git_utils.require_cli`: a
     foreign ruff must never rewrite files, so a mismatch writes the
@@ -332,10 +335,10 @@ def _require_pinned_ruff(repo_root: Path) -> None:
         repo_root: Repo root holding ``pyproject.toml``.
 
     Raises:
-        SystemExit: Exit code 2 when the ruff on PATH does not satisfy
+        SystemExit: Exit code 2 when the resolved ruff does not satisfy
             the pin (or its version cannot be parsed while a pin exists).
     """
-    mismatch = _ruff_version_mismatch(repo_root)
+    mismatch = _ruff_version_mismatch(repo_root, resolve_cli("ruff") or "ruff")
     if mismatch is None:
         return
     write_step_log(repo_root, "ruff", mismatch)
@@ -356,7 +359,7 @@ def main() -> int:
 
     Raises:
         SystemExit: Exit code 2 from :func:`_require_pinned_ruff` when the
-            ruff on PATH does not satisfy the repo's pyproject pin — no
+            resolved ruff does not satisfy the repo's pyproject pin — no
             ruff invocation ran.
     """
     parser = argparse.ArgumentParser(
@@ -404,9 +407,12 @@ def main() -> int:
 
     require_cli("ruff", caller="fix-forge-ruff")
 
-    # Version guard: a foreign ruff on PATH must never rewrite files — its
-    # rule behavior and unsafe autofixes differ across versions. Runs in
-    # CI reporting mode too: a wrong ruff there silently passes findings.
+    # Resolve from the running environment first (its bin dir carries the
+    # pinned ruff), never a foreign PATH copy, then version-guard it: a
+    # foreign ruff must never rewrite files — its rule behavior and unsafe
+    # autofixes differ across versions. Runs in CI reporting mode too: a
+    # wrong ruff there silently passes findings.
+    ruff_bin = resolve_cli("ruff") or "ruff"
     _require_pinned_ruff(repo_root)
 
     # Repairing is only a gate where the repair can be kept. A commit
@@ -416,14 +422,14 @@ def main() -> int:
     reporting_only = is_ci()
     snapshot = None if reporting_only else _staging_snapshot(repo_root, source_dirs)
     format_cmd = [
-        "ruff",
+        ruff_bin,
         "format",
         *(["--check"] if reporting_only else []),
         "--",
         *source_dirs,
     ]
     check_cmd = [
-        "ruff",
+        ruff_bin,
         "check",
         *(["--no-fix"] if reporting_only else ["--fix", "--unsafe-fixes"]),
         "--no-cache",

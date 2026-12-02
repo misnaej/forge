@@ -3773,6 +3773,7 @@ def test_require_cli_default_hint_has_no_extra(
 ) -> None:
     """A missing CLI with no ``extra``/``hint`` names the bare install command."""
     monkeypatch.setattr(git_utils.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit) as exc_info:
         git_utils.require_cli("ruff")
     err = capsys.readouterr().err
@@ -3787,6 +3788,7 @@ def test_require_cli_extra_threads_into_default_hint(
 ) -> None:
     """``extra`` substitutes into the default hint's bracketed extras group."""
     monkeypatch.setattr(git_utils.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit):
         git_utils.require_cli("pyrefly", extra="typecheck")
     err = capsys.readouterr().err
@@ -3810,6 +3812,7 @@ def test_require_cli_caller_prefixes_message(
 ) -> None:
     """``caller`` prefixes the error; the default prefix is ``"forge"``."""
     monkeypatch.setattr(git_utils.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
     with pytest.raises(SystemExit):
         git_utils.require_cli("ruff", caller="forge-precommit")
     err = capsys.readouterr().err
@@ -5677,3 +5680,55 @@ def test_find_open_pr_by_head_raises_on_unparseable(
     monkeypatch.setattr(git_utils.subprocess, "run", _fake_gh_run("not json"))
     with pytest.raises(git_utils.GhLookupError, match="unparseable"):
         git_utils.find_open_pr_by_head(tmp_path, "feat/x")
+
+
+def test_resolve_cli_prefers_interpreter_adjacent_binary(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: the binary beside sys.executable wins over a foreign PATH copy."""
+    env_bin = tmp_path / "env" / "bin"
+    env_bin.mkdir(parents=True)
+    env_ruff = env_bin / "ruff"
+    env_ruff.write_text("#!/bin/sh\n", encoding="utf-8")
+    env_ruff.chmod(0o755)
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    foreign_ruff = foreign / "ruff"
+    foreign_ruff.write_text("#!/bin/sh\n", encoding="utf-8")
+    foreign_ruff.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(env_bin / "python3"))
+    monkeypatch.setenv("PATH", str(foreign))
+    assert shutil.which("ruff") == str(foreign_ruff)
+    assert git_utils.resolve_cli("ruff") == str(env_ruff)
+
+
+def test_resolve_cli_falls_back_to_path_then_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: without an env-adjacent binary, PATH resolves; else None."""
+    env_bin = tmp_path / "env" / "bin"
+    env_bin.mkdir(parents=True)
+    monkeypatch.setattr(sys, "executable", str(env_bin / "python3"))
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    gh = foreign / "gh"
+    gh.write_text("x", encoding="utf-8")
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(foreign))
+    assert git_utils.resolve_cli("gh") == str(gh)
+    assert git_utils.resolve_cli("definitely-missing-tool") is None
+
+
+def test_resolve_cli_checks_exe_suffix_on_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: on win32 the interpreter-adjacent ``name.exe`` is preferred."""
+    monkeypatch.setattr(sys, "platform", "win32")
+    env_bin = tmp_path / "env" / "bin"
+    env_bin.mkdir(parents=True)
+    exe = env_bin / "ruff.exe"
+    exe.write_text("x", encoding="utf-8")
+    exe.chmod(0o755)
+    monkeypatch.setattr(sys, "executable", str(env_bin / "python.exe"))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    assert git_utils.resolve_cli("ruff") == str(exe)
