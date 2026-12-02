@@ -61,6 +61,7 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge].source_dirs` | smart-detect (src/ or top-level packages) |
 | `[tool.forge].test_dirs` | smart-detect (tests/ or test/) |
 | `[tool.forge].exclude` | `[]` |
+| `[tool.forge].parts` | {} (source and tests always available) |
 | `[tool.forge.cli_wiring].enabled` | `false` |
 | `[tool.forge.agent_doc].path` | unset (agent_doc step self-skips) |
 | `[tool.forge.agent_doc].guarded_by` | unset (guard-map edge check self-skips) |
@@ -82,7 +83,9 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.precommit].echo_ci_output` | `true` |
 | `[tool.forge.doctest].paths` | source_dirs (smart-detect) |
 | `[tool.forge.doctest].blocking` | `false` |
-| `[tool.forge.typecheck].paths` | source_dirs (smart-detect) |
+| `[tool.forge.typecheck].parts` | [] (the declared layout) |
+| `[tool.forge.typecheck].paths` | [] (added to the declared roots) |
+| `[tool.forge.typecheck].overrides` | `"{}"` |
 | `[tool.forge.typecheck].blocking` | `false` |
 | `[tool.forge.typecheck].file_set` | `"roots"` |
 | `[tool.forge.typecheck].include_tests` | `false` |
@@ -188,7 +191,7 @@ to see what, if anything, is worth adding for your repo.
 | `base_branch` | Protected base branch every PR targets and every release tags; protected from direct agent push. | Your release branch isn't `main`. |
 | `source_dirs` | Repo **source** roots — the single definition every layout-aware tool scans (see below). Unset → smart auto-detect: `src/` if present, else top-level packages. | Your source lives outside `src/` — e.g. `source_dirs = ["src", "projects/lib"]`. |
 | `test_dirs` | Repo **test** roots (added for tools that scan tests too). Unset → smart auto-detect of `tests/` then `test/`. | Your tests aren't under `tests/`. |
-| `exclude` | Repo-wide glob patterns (fnmatch on repo-relative paths; a bare dir name excludes its whole subtree) skipped by the **whole-tree** steps `docstring_verification` and `test_naming_check`. See below. | You carry vendored / generated Python you don't author, already excluded from ruff + interrogate. |
+| `exclude` | Repo-wide glob patterns (fnmatch on repo-relative paths; a bare dir name excludes its whole subtree) skipped by the **whole-tree** steps `docstring_verification` and `test_naming_check`, and by `typecheck` when it hands the checker explicit files. See below. | You carry vendored / generated Python you don't author, already excluded from ruff + interrogate. |
 
 ### `exclude` — whole-tree steps skip what isn't yours
 
@@ -227,9 +230,9 @@ is**. Every layout-aware forge tool — **ruff**, **api-digest**,
 **docstring-coverage**, **doctest**, **typecheck** — resolves its scan roots
 the same way, in this order:
 
-1. **Granular per-tool** — `[tool.forge.<tool>].paths` (e.g.
-   `[tool.forge.ruff].paths`, `[tool.forge.docstring_coverage].paths`).
-   A full override for that one tool.
+1. **Per-tool parts** — `[tool.forge.<tool>].parts`, names from
+   `[tool.forge.parts]` (see "How roots resolve" under `[tool.forge.precommit]`).
+   Selects part of the tree for that one tool.
 2. **Repo-wide** — `[tool.forge].source_dirs` (plus `test_dirs` for tools
    that scan tests, like ruff and coverage). **Set this once and every tool
    follows it.**
@@ -238,9 +241,12 @@ the same way, in this order:
    `tests/` then `test/`. This replaced an older fixed name-list that
    scanned phantom dirs and ignored your config.
 
+Whichever of those gives the base, a per-tool `[tool.forge.<tool>].paths`
+is then **added** to it — it never replaces it.
+
 So to run all checks over a non-`src` layout, set `source_dirs` /
-`test_dirs` once; reach for a per-tool `.paths` only when one tool needs a
-different scope. `forge-config --list` shows the resolved keys.
+`test_dirs` once; reach for a per-tool `.paths` only when one tool needs
+extra directories, or `parts` when it needs fewer. `forge-config --list` shows the resolved keys.
 
 ## `[tool.forge.pr]` — PR finalization
 
@@ -330,9 +336,50 @@ scoped by their own `paths` key (`doctest`) — `scope` does not apply
 to them. `forge-config --list` shows the resolved values.
 
 For `typecheck`, `diff` selects only the modified files **under its resolved
-roots** (`[tool.forge.typecheck].paths` → `source_dirs` → auto-detect, plus
-`test_dirs` when `include_tests = true`), so it
-always checks a subset of what `all` would.
+roots**, so it always checks a subset of what `all` would.
+
+**How roots resolve, for every layout-aware tool.** The settings add rather
+than cancel: the declared layout (`source_dirs`, plus `test_dirs` where the
+tool asks for tests) or the parts named in `parts`, then whatever `paths` lists.
+`paths` **adds** to the roots; it does not replace them.
+To scan *less*, name the subset as a part and select it — that is what parts
+are for, and it is the migration path for a `paths` that used to narrow.
+
+`[tool.forge.parts]` declares named groups of directories once, and any tool
+selects them by name. `source` and `tests` always name the declared layout,
+so a part cannot reuse those names and parts are not a third way of saying
+where the code is. An unknown part name is refused rather than ignored.
+
+**Nothing selected is a finding, not a pass (typecheck).** If the roots resolve to
+nothing — renamed, deleted or outside the repo — or `file_set = "tracked"`
+leaves no file after `exclude`, the step says so and fails at
+whatever severity `blocking` sets. It used to report success, so a renamed
+root disabled the gate silently. A `diff` run that matched no modified file
+is still an ordinary skip: that is a quiet commit, not a broken
+configuration.
+
+**`[tool.forge].exclude` applies whenever forge picks the files** — the
+tracked set and a diff. When pyrefly walks the root directories itself
+(`file_set = "roots"`, the default, in `all` scope) forge never sees the
+files, so pyrefly's own `project_excludes` applies instead and
+`[tool.forge].exclude` does not. When the checker is handed explicit files it
+ignores `project_excludes` from `pyrefly.toml`, so put those exclusions in
+`[tool.forge].exclude`, which forge then applies.
+
+**`blocking` accepts `true`, `false` or `"ci"`.** `"ci"` blocks only where
+`forge.run_context.is_ci()` is true, so the same tree advises at a
+workstation and fails where no one would read a warning. Any other value is
+refused: every `blocking` read used to be a bare boolean cast, so
+`blocking = "false"` blocked.
+
+**Per-subtree settings.** `[tool.forge.typecheck.overrides."<prefix>"]` may
+set `blocking`, and nothing else; longest matching prefix wins,
+with no cascade. Because one checker run reports one exit code, a subtree
+whose severity differs is checked in its own run, and a failure in a blocking
+subtree fails the commit even when another subtree's failure would only
+advise. Overrides need the checker handed files, so set
+`file_set = "tracked"` or use `diff` scope; with directory walking they are
+refused rather than ignored.
 
 In `all` scope, `typecheck` picks its file set via
 `[tool.forge.typecheck].file_set`:
@@ -346,7 +393,9 @@ In `all` scope, `typecheck` picks its file set via
   `[tool.forge].exclude` applies.
 
 Caveat: pyrefly's explicit-file mode ignores `project_excludes` from
-`pyrefly.toml`, so a consumer relying on that key should stay on `"roots"`.
+`pyrefly.toml`, so a consumer relying on that key should stay on `"roots"`
+or move those exclusions to `[tool.forge].exclude`. (In `diff` scope forge
+also hands files, so the same applies there.)
 
 `forge-precommit --list-files [--only <steps>]` prints the exact paths a step
 would hand its tool (`<step>: <path>` per line) without running anything, so
@@ -431,9 +480,10 @@ commit trains `--no-verify`.
 
 | Key | What it does | Set it when |
 |---|---|---|
-| `paths` | Scan roots passed to pyrefly. | Your source lives elsewhere. |
+| `paths` | Directories added to the roots passed to pyrefly. | Some source lives outside the declared layout. |
+| `parts` | Named parts from `[tool.forge.parts]` that replace the declared layout as the roots. | You want to check only part of the tree. |
 | `blocking` | Fail the commit on a type error (else non-blocking WARN). | Your type baseline is clean and you want it enforced. |
-| `include_tests` | Also scan `test_dirs` alongside `source_dirs` (ignored when `paths` is set). | You type-check your tests too. |
+| `include_tests` | Also scan `test_dirs` alongside `source_dirs` (ignored when `parts` is set). | You type-check your tests too. |
 
 **Which interpreter pyrefly checks against.** The step passes pyrefly no
 interpreter, so pyrefly finds one by its own discovery — and may find the
@@ -532,7 +582,7 @@ speed/coverage trade-off: [`forge-docs/smart-test.md`](smart-test.md).
 
 | Key | What it does | Set it when |
 |---|---|---|
-| `paths` | Scan roots for the import graph (per-tool override of the repo layout). | Your code/tests live outside the configured `source_dirs`/`test_dirs`. |
+| `paths` | Scan roots for the import graph (extra roots added to the repo layout). | Your code/tests live outside the configured `source_dirs`/`test_dirs`. |
 | `follow_mock_patches` | Also treat `unittest.mock.patch("pkg.mod.attr")` string targets as dependency edges — `patch`/`patch.dict`/`mock.`/`mocker.` forms (`patch.object` is covered by its import). **Usually a no-op:** a test that patches `pkg.mod.attr` almost always also `import`s `pkg.mod`, so the patch edge duplicates an import edge that already selects the test. Changes selection only for the genuine patch-*only* case (chiefly `patch.dict("sys.modules", {…})` against a deferred import). Orthogonal to module naming — does not fix a source-dir/import-root mismatch. | Your tests couple to code purely through patching, with no import of the target (e.g. `sys.modules` injection). |
 | `coverage_validate` | After the static pass, union the tests whose recorded coverage **contexts** touch a changed line (needs `coverage_json`). Catches runtime-only links (fixtures, dynamic dispatch). | You have a fresh per-test coverage export and want belt-and-suspenders selection. |
 | `coverage_json` | Path to a `coverage json --show-contexts` export (recorded with `pytest --cov-context=test`) for `coverage_validate`. Also settable per-run via `--coverage-json`. A stale export under-selects — regenerate on `full` runs. | You enabled `coverage_validate`. |
@@ -598,8 +648,8 @@ name = "domain"
 packages = ["myproj.models", "myproj.rules"]   # multi-package layer
 ```
 
-Scan roots are **source-only** by default: `[tool.forge.layering].paths`
-→ `[tool.forge].source_dirs` → smart auto-detect (the shared
+Scan roots are **source-only** by default: `[tool.forge].source_dirs` → smart
+auto-detect, plus `[tool.forge.layering].paths` (the shared
 `resolve_tool_roots` seam) — test directories are never scanned unless
 named via explicit `--roots`, so a test package mirroring a source
 namespace is not evaluated as a layer child.
@@ -744,7 +794,7 @@ FOUNDATION §4).
 
 | Key | What it does | Set it when |
 |---|---|---|
-| `paths` | Per-tool **override** of the scan roots for the coverage report and badge. Defaults to the repo-wide layout above; set this only when docstring-coverage should scan something different. Paths resolving outside the repo are rejected. | You want coverage scoped differently from the rest of forge — otherwise prefer setting `[tool.forge].source_dirs` once. |
+| `paths` | Directories **added** to the scan roots for the coverage report and badge, on top of the repo-wide layout above; set this only when docstring-coverage should scan something extra. Paths resolving outside the repo are rejected. | You want coverage scoped differently from the rest of forge — otherwise prefer setting `[tool.forge].source_dirs` once. |
 | `badge` | Generate **interrogate's own** coverage badge (via `interrogate.badge_gen`) to `.badges/docstring-coverage.svg` for README embedding. forge invokes interrogate as a library, so this opt-in triggers the badge programmatically. | You want a coverage badge in your README. |
 
 ## `[tool.forge.c4]` — C4 architecture model
@@ -1030,7 +1080,7 @@ mitigation = "ensure XML sources are trusted"
 
 | Key | What it does | Set it when |
 |---|---|---|
-| `paths` | Per-tool override of the scan roots; otherwise the shared layout. | The vulnerable surface lives outside your normal source roots. |
+| `paths` | Directories added to the scan roots, on top of the shared layout. | The vulnerable surface lives outside your normal source roots. |
 
 ## `[tool.forge.changelog]` — opt-in CHANGELOG gates
 

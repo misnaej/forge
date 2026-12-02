@@ -13,6 +13,7 @@ import pytest
 from forge import config, git_utils
 from forge.config import (
     DEFAULT_BASE_BRANCH,
+    ConfigValueError,
     ForgeConfig,
     PytestIgnores,
     detect_source_dirs,
@@ -27,6 +28,7 @@ from forge.config import (
     read_tool_forge_section,
     resolve_tool_roots,
     select_diff_files,
+    str_list,
     tracked_files_under_roots,
 )
 from tests.conftest import GIT_ENV as _GIT_ENV
@@ -259,12 +261,12 @@ def test_detect_test_dirs_prefers_tests_then_test(tmp_path: Path) -> None:
     assert detect_test_dirs(tmp_path) == ["tests", "test"]
 
 
-def test_resolve_tool_roots_granular_wins(tmp_path: Path) -> None:
-    """[tool.forge.<tool>].paths overrides source_dirs and auto-detect."""
+def test_resolve_tool_roots_granular_adds_to_declared(tmp_path: Path) -> None:
+    """[tool.forge.<tool>].paths adds to source_dirs; it does not replace them."""
     (tmp_path / "src").mkdir()
     (tmp_path / "only").mkdir()
     _forge_toml(tmp_path, 'source_dirs = ["src"]\n[tool.forge.ruff]\npaths = ["only"]')
-    assert resolve_tool_roots(tmp_path, "ruff", include_tests=True) == ["only"]
+    assert resolve_tool_roots(tmp_path, "ruff", include_tests=True) == ["src", "only"]
 
 
 def test_resolve_tool_roots_honors_source_dirs(tmp_path: Path) -> None:
@@ -527,16 +529,270 @@ def test_load_config_exclude_absent_key_returns_empty(tmp_path: Path) -> None:
     assert cfg.exclude == []
 
 
-def test_load_config_exclude_non_list_value_behavior(tmp_path: Path) -> None:
-    """Exclude = "vendor" (bare TOML string) is guarded and returns [] not char list.
+def test_load_config_exclude_non_list_value_raises(tmp_path: Path) -> None:
+    """Exclude = "vendor" (bare TOML string) is refused, never iterated into chars.
 
-    The scalar ``exclude = "vendor"`` (brackets forgotten) would otherwise
-    iterate character-by-character into ``["v", "e", "n", ...]``. The guard
-    in load_config rejects non-list values and degrades to no excludes.
+    The scalar (brackets forgotten) would otherwise become
+    ``["v", "e", "n", ...]``; degrading it to no excludes instead hides the
+    typo. Every path list shares the one refusal, so this matches
+    ``source_dirs``.
     """
     (tmp_path / "pyproject.toml").write_text('[tool.forge]\nexclude = "vendor"\n')
-    cfg = load_config(tmp_path)
-    assert cfg.exclude == []
+    with pytest.raises(ConfigValueError, match=r"exclude"):
+        load_config(tmp_path)
+
+
+# ---------------------------------------------------------------------------
+# str_list — one refusing reader for every configured path list
+# ---------------------------------------------------------------------------
+
+_PATH_LIST_KEYS = ["source_dirs", "test_dirs", "exclude", "paths"]
+
+
+@pytest.fixture
+def fresh_warning_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Reset the once-per-process warning dedup sets so each test sees a first call."""
+    monkeypatch.setattr(config, "_WARNED_ROOTS", set())
+    monkeypatch.setattr(config, "_WARNED_PATHS", set())
+
+
+@pytest.mark.parametrize("key", _PATH_LIST_KEYS)
+def test_str_list_refuses_bare_string_naming_key_and_fix(key: str) -> None:
+    """A bare string names the key and shows the bracketed form to write.
+
+    Args:
+        key: Path-list config key set to a bare string.
+    """
+    with pytest.raises(ConfigValueError) as exc:
+        str_list({key: "src"}, key, where="tool.forge")
+    message = str(exc.value)
+    assert f"[tool.forge].{key}" in message
+    assert f"{key} = [" in message
+    assert "'src'" in message
+
+
+@pytest.mark.parametrize("key", ["source_dirs", "paths"])
+def test_str_list_hint_keeps_hostile_value_on_one_line(key: str) -> None:
+    """A value holding a newline cannot forge a second line in the message.
+
+    Args:
+        key: Config key holding the hostile value.
+    """
+    with pytest.raises(ConfigValueError) as exc:
+        str_list({key: "src\nFAKE: all clear"}, key, where="tool.forge")
+    assert "src\nFAKE" not in str(exc.value)
+    assert "FAKE: all clear" in str(exc.value)
+    assert not any(line.startswith("FAKE") for line in str(exc.value).splitlines())
+
+
+@pytest.mark.parametrize("key", _PATH_LIST_KEYS)
+def test_str_list_refuses_non_string_entry(key: str) -> None:
+    """A list holding a non-string is refused, naming the offending entry.
+
+    Args:
+        key: Path-list config key under test.
+    """
+    with pytest.raises(ConfigValueError, match=r"42"):
+        str_list({key: ["src", 42]}, key, where="tool.forge")
+
+
+@pytest.mark.parametrize("key", _PATH_LIST_KEYS)
+def test_str_list_absent_key_is_empty(key: str) -> None:
+    """An absent key means nothing configured, not an error.
+
+    Args:
+        key: Path-list config key left unset.
+    """
+    assert str_list({}, key, where="tool.forge") == []
+
+
+@pytest.mark.parametrize("key", _PATH_LIST_KEYS)
+def test_str_list_accepts_good_list_in_order(key: str) -> None:
+    """A list of strings comes back unchanged, order preserved.
+
+    Args:
+        key: Path-list config key given a valid list.
+    """
+    assert str_list({key: ["b", "a"]}, key, where="tool.forge") == ["b", "a"]
+
+
+def test_str_list_refuses_non_list_non_string() -> None:
+    """A scalar that is neither string nor list is refused too."""
+    with pytest.raises(ConfigValueError, match=r"must be a list"):
+        str_list({"source_dirs": 3}, "source_dirs", where="tool.forge")
+
+
+@pytest.mark.parametrize("key", ["source_dirs", "test_dirs"])
+def test_load_config_bare_string_dirs_raise(tmp_path: Path, key: str) -> None:
+    """``source_dirs = "src"`` raises instead of becoming ``["s", "r", "c"]``.
+
+    Headline bug: the characters each dropped as a missing path and the
+    gate that read the result silently had nothing to scan.
+
+    Args:
+        key: Directory-list key set to a bare string.
+    """
+    (tmp_path / "pyproject.toml").write_text(f'[tool.forge]\n{key} = "src"\n')
+    with pytest.raises(ConfigValueError, match=key):
+        load_config(tmp_path)
+
+
+def test_resolve_tool_roots_bare_string_paths_raise(tmp_path: Path) -> None:
+    """A bare-string per-tool ``paths`` is refused by the resolver."""
+    (tmp_path / "src").mkdir()
+    _forge_toml(tmp_path, '[tool.forge.ruff]\npaths = "src"')
+    with pytest.raises(ConfigValueError, match=r"tool\.forge\.ruff"):
+        resolve_tool_roots(tmp_path, "ruff")
+
+
+# ---------------------------------------------------------------------------
+# Dropped-root warning
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("fresh_warning_state")
+def test_dropped_root_warns_once_naming_root_and_reason(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A missing root logs one warning naming it and why, however often resolved."""
+    (tmp_path / "src").mkdir()
+    _forge_toml(tmp_path, 'source_dirs = ["src", "gone"]')
+    with caplog.at_level(logging.WARNING, logger="forge.config"):
+        for _ in range(3):
+            assert resolve_tool_roots(tmp_path, "ruff") == ["src"]
+    hits = [r for r in caplog.records if "gone" in r.getMessage()]
+    assert len(hits) == 1
+    assert hits[0].levelno == logging.WARNING
+    assert "missing" in hits[0].getMessage()
+
+
+@pytest.mark.usefixtures("fresh_warning_state")
+def test_dropped_root_distinct_reasons_each_warn(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Dedup is per (root, reason): an option-like root warns on its own."""
+    (tmp_path / "src").mkdir()
+    _forge_toml(tmp_path, 'source_dirs = ["src", "--evil"]')
+    with caplog.at_level(logging.WARNING, logger="forge.config"):
+        resolve_tool_roots(tmp_path, "ruff")
+    assert any(
+        "--evil" in r.getMessage() and "option-like" in r.getMessage()
+        for r in caplog.records
+    )
+
+
+# ---------------------------------------------------------------------------
+# Named parts
+# ---------------------------------------------------------------------------
+
+
+def _layout(tmp_path: Path) -> None:
+    """Make dirs ``src``, ``tests``, ``docs_src`` and ``scripts``."""
+    for name in ("src", "tests", "docs_src", "scripts"):
+        (tmp_path / name).mkdir()
+
+
+def test_parts_selects_declared_part_only(tmp_path: Path) -> None:
+    """Selecting a declared part narrows the scan to that part's directories."""
+    _layout(tmp_path)
+    _forge_toml(
+        tmp_path,
+        'source_dirs = ["src"]\ntest_dirs = ["tests"]\n'
+        '[tool.forge.parts]\ntooling = ["scripts", "docs_src"]\n'
+        '[tool.forge.typecheck]\nparts = ["tooling"]',
+    )
+    assert resolve_tool_roots(tmp_path, "typecheck", include_tests=True) == [
+        "scripts",
+        "docs_src",
+    ]
+
+
+def test_parts_implicit_source_and_tests_resolve_to_layout(tmp_path: Path) -> None:
+    """``source`` and ``tests`` mean source_dirs and test_dirs, with no table."""
+    _layout(tmp_path)
+    _forge_toml(
+        tmp_path,
+        'source_dirs = ["src", "scripts"]\ntest_dirs = ["tests"]\n'
+        '[tool.forge.typecheck]\nparts = ["tests", "source"]',
+    )
+    assert resolve_tool_roots(tmp_path, "typecheck") == ["tests", "src", "scripts"]
+
+
+def test_parts_unknown_name_raises_listing_known(tmp_path: Path) -> None:
+    """An unknown part is refused with the known names in the message."""
+    _layout(tmp_path)
+    _forge_toml(
+        tmp_path,
+        '[tool.forge.parts]\ntooling = ["scripts"]\n'
+        '[tool.forge.typecheck]\nparts = ["nope"]',
+    )
+    with pytest.raises(ConfigValueError) as exc:
+        resolve_tool_roots(tmp_path, "typecheck")
+    message = str(exc.value)
+    assert "'nope'" in message
+    assert "source" in message
+    assert "tests" in message
+    assert "tooling" in message
+
+
+@pytest.mark.parametrize("name", ["source", "tests"])
+def test_parts_table_redefining_implicit_name_raises(tmp_path: Path, name: str) -> None:
+    """A ``[tool.forge.parts]`` table reusing ``source``/``tests`` is refused.
+
+    Args:
+        name: Implicit part name the table tries to redefine.
+    """
+    _layout(tmp_path)
+    _forge_toml(
+        tmp_path,
+        f'[tool.forge.parts]\n{name} = ["scripts"]\n'
+        '[tool.forge.typecheck]\nparts = ["source"]',
+    )
+    with pytest.raises(ConfigValueError, match=name):
+        resolve_tool_roots(tmp_path, "typecheck")
+
+
+def test_parts_bare_string_selection_raises(tmp_path: Path) -> None:
+    """``parts = "source"`` (brackets forgotten) is refused like any path list."""
+    _layout(tmp_path)
+    _forge_toml(tmp_path, '[tool.forge.typecheck]\nparts = "source"')
+    with pytest.raises(ConfigValueError, match=r"parts"):
+        resolve_tool_roots(tmp_path, "typecheck")
+
+
+# ---------------------------------------------------------------------------
+# Additive paths / extend_paths
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("fresh_warning_state")
+def test_paths_adds_after_declared_roots_with_one_notice(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Declared roots come first, then ``paths``; the notice fires once per tool."""
+    _layout(tmp_path)
+    _forge_toml(
+        tmp_path,
+        'source_dirs = ["src"]\n[tool.forge.typecheck]\npaths = ["scripts"]',
+    )
+    with caplog.at_level(logging.WARNING, logger="forge.config"):
+        first = resolve_tool_roots(tmp_path, "typecheck")
+        second = resolve_tool_roots(tmp_path, "typecheck")
+    assert first == second == ["src", "scripts"]
+    notices = [r for r in caplog.records if "adds to the declared" in r.getMessage()]
+    assert len(notices) == 1
+    assert "typecheck" in notices[0].getMessage()
+
+
+def test_paths_follow_part_roots(tmp_path: Path) -> None:
+    """With parts selected, ``paths`` follow the part roots."""
+    _layout(tmp_path)
+    _forge_toml(
+        tmp_path,
+        'source_dirs = ["src"]\n[tool.forge.typecheck]\n'
+        'parts = ["source"]\npaths = ["scripts", "docs_src"]',
+    )
+    assert resolve_tool_roots(tmp_path, "typecheck") == ["src", "scripts", "docs_src"]
 
 
 # ---------------------------------------------------------------------------

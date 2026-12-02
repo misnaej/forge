@@ -19,13 +19,13 @@ import logging
 import sys
 from typing import TYPE_CHECKING
 
+import pytest
+
 from forge import config, verify_test_naming
 
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _verify(tmp_path: Path, name: str, source: str) -> list[verify_test_naming.Issue]:
@@ -295,8 +295,13 @@ def test_resolve_test_naming_roots_no_pyproject_detects_tests_dir(
     assert "tests" in result
 
 
-def test_resolve_test_naming_roots_per_tool_paths_override_wins(tmp_path: Path) -> None:
-    """[tool.forge.test_naming_check].paths overrides test_dirs and auto-detect."""
+def test_resolve_test_naming_roots_per_tool_paths_are_additive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """[tool.forge.test_naming_check].paths adds to test_dirs and notices once."""
+    monkeypatch.setattr(config, "_WARNED_PATHS", set())
     (tmp_path / "integration").mkdir()
     (tmp_path / "tests").mkdir()
     (tmp_path / "pyproject.toml").write_text(
@@ -305,8 +310,12 @@ def test_resolve_test_naming_roots_per_tool_paths_override_wins(tmp_path: Path) 
         "[tool.forge.test_naming_check]\n"
         'paths = ["integration"]\n'
     )
-    result = config.resolve_test_naming_roots(tmp_path)
-    assert result == ["integration"]
+    with caplog.at_level(logging.WARNING):
+        result = config.resolve_test_naming_roots(tmp_path)
+        config.resolve_test_naming_roots(tmp_path)
+    assert result == ["tests", "integration"]
+    notices = [r for r in caplog.records if "test_naming_check" in r.getMessage()]
+    assert len(notices) == 1
 
 
 def test_resolve_test_naming_roots_falls_back_to_test_dirs(tmp_path: Path) -> None:
@@ -316,8 +325,8 @@ def test_resolve_test_naming_roots_falls_back_to_test_dirs(tmp_path: Path) -> No
     assert "suite" in result
 
 
-def test_resolve_test_naming_roots_non_list_paths_falls_back(tmp_path: Path) -> None:
-    """Paths = 'string' (not a list) is rejected; falls back to test_dirs."""
+def test_resolve_test_naming_roots_bare_string_paths_raises(tmp_path: Path) -> None:
+    """Paths = 'string' (not a list) is refused, never silently dropped."""
     (tmp_path / "tests").mkdir()
     (tmp_path / "pyproject.toml").write_text(
         "[tool.forge]\n"
@@ -325,9 +334,8 @@ def test_resolve_test_naming_roots_non_list_paths_falls_back(tmp_path: Path) -> 
         "[tool.forge.test_naming_check]\n"
         'paths = "string"\n'
     )
-    result = config.resolve_test_naming_roots(tmp_path)
-    assert "tests" in result
-    assert "string" not in result
+    with pytest.raises(config.ConfigValueError, match=r"paths"):
+        config.resolve_test_naming_roots(tmp_path)
 
 
 def test_resolve_test_naming_roots_excludes_source_dirs(tmp_path: Path) -> None:

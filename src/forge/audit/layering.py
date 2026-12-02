@@ -702,7 +702,7 @@ def main() -> int:
     # DEFAULT_ROOTS include test dirs, and a test package mirroring a
     # source namespace would be evaluated as a layer child (spurious
     # findings). Route through the shared source-only resolution
-    # ([tool.forge.layering].paths → source_dirs → auto-detect) instead;
+    # (source_dirs or auto-detect, plus [tool.forge.layering].paths) instead;
     # explicit --roots stays the highest override.
     if args.roots:
         roots = resolve_roots(args.roots)

@@ -19,10 +19,11 @@ line per symbol: a signature reconstructed from the AST plus the first
 line of the symbol's docstring. It is an index, not a reference manual.
 
 The generator is repo-agnostic. Source roots come from the shared
-``forge.config.resolve_tool_roots`` resolution — granular
-``[tool.forge.api_digest].paths`` → repo-wide ``[tool.forge].source_dirs``
-→ smart auto-detect (``src/`` when present, else top-level packages). Pass
-``--roots`` to override all of it.
+``forge.config.resolve_tool_roots`` resolution — the repo-wide
+``[tool.forge].source_dirs`` (or smart auto-detect: ``src/`` when
+present, else top-level packages), plus whatever
+``[tool.forge.api_digest].paths`` adds. Pass ``--roots``
+to override all of it.
 
 Usage:
 
@@ -118,10 +119,11 @@ def detect_roots(root: Path, explicit: list[str] | None) -> list[Path]:
     the repo root; any root that escapes the repo (an absolute path or one
     using ``..``) is rejected with an error and excluded, so the scan never
     reads files outside the repository. Otherwise the shared
-    :func:`forge.config.resolve_tool_roots` resolution applies (granular
-    ``[tool.forge.api_digest].paths`` → repo-wide ``[tool.forge].source_dirs``
-    → smart auto-detect), so api-digest indexes the same roots every other
-    layout-aware forge tool does. Source-only — test dirs are not indexed.
+    :func:`forge.config.resolve_tool_roots` resolution applies
+    (``[tool.forge].source_dirs`` or smart auto-detect, plus
+    ``[tool.forge.api_digest].paths``), so api-digest indexes the same
+    roots every other layout-aware forge tool does. Source-only — test
+    dirs are not indexed.
 
     Args:
         root: Repository root directory.
