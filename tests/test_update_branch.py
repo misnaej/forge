@@ -635,3 +635,524 @@ def test_start_refuses_when_a_merge_is_already_in_progress(tmp_path: Path) -> No
 
     with pytest.raises(UpdateRefusedError, match=r"--continue"):
         update_branch.start(repo, None)
+
+
+def _stage_conflicted_content(repo: Path, path: str) -> None:
+    """Stage a conflicted file exactly as git left it, markers included.
+
+    Args:
+        repo: The checkout mid-merge.
+        path: Repo-relative conflicted path.
+    """
+    assert "<<<<<<<" in (repo / path).read_text()
+    git_stdout(repo, "add", "--", path)
+
+
+def test_continue_refuses_a_path_staged_with_git_conflicted_content(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: stop on a conflict, then stage the file with its markers intact.
+
+    EXPECTED BEHAVIOR: `--continue` refuses, names the path, and commits
+    nothing; the merge stays in progress. Without the staged-marker check
+    nothing is left unmerged, so the markers would be committed.
+    """
+    repo, _ = _conflicted_repo(tmp_path)
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    _stage_conflicted_content(repo, "shared.txt")
+    head = git_stdout(repo, "rev-parse", "HEAD").strip()
+
+    with pytest.raises(
+        UpdateRefusedError, match=r"conflict markers staged.*shared\.txt"
+    ):
+        update_branch.resume(repo, None)
+
+    assert _merge_in_progress(repo)
+    assert git_stdout(repo, "rev-parse", "HEAD").strip() == head
+
+
+def test_a_generator_that_restages_the_conflicted_file_cannot_finish_the_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """SCENARIO: the only conflict is a generated artifact whose generator is a no-op.
+
+    The real case: a generated file built from a copy that links back to it
+    is "regenerated" from itself, exits 0, and stages its own markers.
+    MOCK SETUP: `regen_commands` names `shared.txt`; `regenerate_artifact`
+    stages the file untouched and reports success.
+    EXPECTED BEHAVIOR: the path is in `done.automatic`, yet the merge is
+    refused naming it, and nothing is committed.
+    """
+    repo, _ = _conflicted_repo(tmp_path)
+    head = git_stdout(repo, "rev-parse", "HEAD").strip()
+
+    def _restage_itself(root: Path, path: str, _argv: tuple[str, ...]) -> bool:
+        git_stdout(root, "add", "--", path)
+        return True
+
+    monkeypatch.setattr(
+        update_branch, "regen_commands", lambda _r: {"shared.txt": ("g",)}
+    )
+    monkeypatch.setattr(update_branch, "regenerate_artifact", _restage_itself)
+
+    with pytest.raises(
+        UpdateRefusedError, match=r"conflict markers staged.*shared\.txt"
+    ):
+        update_branch.start(repo, None)
+
+    assert _merge_in_progress(repo)
+    assert git_stdout(repo, "rev-parse", "HEAD").strip() == head
+
+
+def _source_and_generated_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, list[str]]:
+    """Build a merge where `shared.txt` (source) and `gen.txt` (generated) conflict.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+        monkeypatch: Used to name `gen.txt` as generated and record regeneration.
+
+    Returns:
+        The checkout root and the list of paths regenerated so far.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "gen.txt").write_text("base\n")
+    commit_all(repo, "add gen")
+    git_stdout(repo, "checkout", "-q", "main")
+    git_stdout(repo, "merge", "-q", "--ff-only", "feature/x")
+    git_stdout(repo, "push", "-q", "origin", "main")
+    git_stdout(repo, "checkout", "-q", "feature/x")
+    (repo / "gen.txt").write_text("branch\n")
+    (repo / "shared.txt").write_text("one\nbranch\nthree\n")
+    commit_all(repo, "branch edits both")
+    _advance_origin(
+        tmp_path, origin, {"gen.txt": "main\n", "shared.txt": "one\nmain\nthree\n"}
+    )
+    calls: list[str] = []
+
+    def _fake_regenerate(root: Path, path: str, _argv: tuple[str, ...]) -> bool:
+        calls.append(path)
+        return True
+
+    monkeypatch.setattr(update_branch, "regen_commands", lambda _r: {"gen.txt": ("g",)})
+    monkeypatch.setattr(update_branch, "regenerate_artifact", _fake_regenerate)
+    return repo, calls
+
+
+def test_a_generated_artifact_is_deferred_not_reported_as_judgment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """SCENARIO: one source conflict and one generated artifact are both unmerged.
+
+    MOCK SETUP: `regen_commands` names `gen.txt`; `regenerate_artifact`
+    records calls.
+    EXPECTED BEHAVIOR: `remaining` holds only the source, `deferred` only
+    the artifact; the stop message names the source as needing judgment,
+    omits the artifact from that list, and logs the deferred line. Nothing
+    regenerates while a source still holds markers.
+    """
+    repo, calls = _source_and_generated_conflict(tmp_path, monkeypatch)
+
+    with caplog.at_level("INFO", logger=update_branch.__name__):
+        assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    done = update_branch.resolve(repo)
+
+    assert done.remaining == ["shared.txt"]
+    assert done.deferred == ["gen.txt"]
+    assert calls == []
+    judgment = next(
+        r.getMessage() for r in caplog.records if "need judgment" in r.getMessage()
+    )
+    assert "shared.txt" in judgment
+    assert "gen.txt" not in judgment.split("\n")[0]
+    deferred = next(r.getMessage() for r in caplog.records if "deferred" in r.message)
+    assert "gen.txt" in deferred
+    assert "regenerated by `--continue`, do not edit" in deferred
+
+
+def _repo_with_dir_a(tmp_path: Path) -> tuple[Path, Path]:
+    """Build a checkout whose base (on `origin/main` and the branch) holds `a/f`.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+
+    Returns:
+        The checkout root (on `feature/x`) and the bare origin's path.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "a").mkdir()
+    (repo / "a" / "f").write_text("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n")
+    commit_all(repo, "add a/f")
+    git_stdout(repo, "checkout", "-q", "main")
+    git_stdout(repo, "merge", "-q", "--ff-only", "feature/x")
+    git_stdout(repo, "push", "-q", "origin", "main")
+    git_stdout(repo, "checkout", "-q", "feature/x")
+    return repo, origin
+
+
+def _begin_merge(repo: Path) -> None:
+    """Fetch and start `git merge --no-commit` of `origin/main`, tolerating exit 1.
+
+    Args:
+        repo: The checkout to merge into.
+    """
+    git_stdout(repo, "fetch", "-q", "origin", "main")
+    subprocess.run(
+        ["git", "merge", "--no-commit", "--no-ff", "origin/main"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=False,
+        capture_output=True,
+    )
+    assert _merge_in_progress(repo)
+
+
+def test_an_add_the_other_side_moved_with_its_directory_is_staged_and_added(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: ours renames directory `a` to `b`; theirs adds `a/n`.
+
+    Git relocates the new file to `b/n` and leaves it unmerged at stage 3
+    only, with no base. Neither tree holds `b/n` under that name (theirs
+    holds `a/n`), so tree membership cannot tell this genuine add from a
+    directory/file artifact; the `~<label>` suffix is the only signal git
+    gives, and `b/n` has none.
+    EXPECTED BEHAVIOR: `resolve` stages theirs' content and lists `b/n` in
+    `added`, not `seen`; nothing remains unmerged.
+    """
+    repo, origin = _repo_with_dir_a(tmp_path)
+    git_stdout(repo, "mv", "a", "b")
+    commit_all(repo, "branch moves a to b")
+    _advance_origin(tmp_path, origin, {"a/n": "new module\n"})
+    _begin_merge(repo)
+    assert unmerged_paths(repo) == ["b/n"]
+    assert git_stdout(repo, "ls-files", "-u").split()[2] == "3"
+
+    done = update_branch.resolve(repo)
+
+    assert done.added == ["b/n"]
+    assert done.seen == []
+    assert done.remaining == []
+    assert unmerged_paths(repo) == []
+    assert (repo / "b" / "n").read_text() == "new module\n"
+
+
+def test_the_merge_message_says_a_one_side_add_was_taken_not_already_seen(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: theirs adds `a/n` while ours moves `a` to `b`; the merge completes.
+
+    The content committed at `b/n` is theirs', never the branch's, so a
+    message claiming the branch side was kept would assert false provenance.
+    EXPECTED BEHAVIOR: the merge commit says the path was "Taken from the only
+    side that had it" and carries no "Kept the branch side" line.
+    """
+    repo, origin = _repo_with_dir_a(tmp_path)
+    git_stdout(repo, "mv", "a", "b")
+    commit_all(repo, "branch moves a to b")
+    _advance_origin(tmp_path, origin, {"a/n": "new module\n"})
+
+    assert update_branch.start(repo, None) == 0
+
+    message = git_stdout(repo, "log", "-1", "--format=%B")
+    assert "Taken from the only side that had it: b/n" in message
+    assert "Kept the branch side" not in message
+
+
+def test_an_add_of_ours_that_the_other_side_moved_is_staged_and_added(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: theirs renames directory `a` to `b`; ours adds `a/n`.
+
+    The mirror of the previous case: `b/n` is left at stage 2 only, no base.
+    EXPECTED BEHAVIOR: `resolve` stages our content and lists `b/n` in
+    `added`, not `seen`; nothing remains unmerged.
+    """
+    repo, origin = _repo_with_dir_a(tmp_path)
+    (repo / "a" / "n").write_text("our module\n")
+    commit_all(repo, "branch adds a/n")
+    _advance_origin(tmp_path, origin, {"unrelated.txt": "moved\n"})
+    other = tmp_path / "other"
+    git_stdout(other, "mv", "a", "b")
+    commit_all(other, "base moves a to b")
+    git_stdout(other, "push", "-q", "origin", "main")
+    _begin_merge(repo)
+    assert unmerged_paths(repo) == ["b/n"]
+    assert git_stdout(repo, "ls-files", "-u").split()[2] == "2"
+
+    done = update_branch.resolve(repo)
+
+    assert done.added == ["b/n"]
+    assert done.seen == []
+    assert done.remaining == []
+    assert unmerged_paths(repo) == []
+    assert (repo / "b" / "n").read_text() == "our module\n"
+
+
+def test_a_directory_file_conflict_artifact_stays_judgment(tmp_path: Path) -> None:
+    """SCENARIO: ours adds file `x`; theirs adds directory `x/y`.
+
+    Git leaves a single side at stage 2 under the invented name `x~HEAD`,
+    with no base: the same stage shape as a clean one-side add. Taking that
+    side would stage the artifact and lose the real path. Tree membership
+    cannot separate the two (neither tree holds `x~HEAD`, as neither holds
+    `b/n` in the rename case); the `~<label>` suffix, with `x` existing in
+    a tree, is the only signal git gives.
+    EXPECTED BEHAVIOR: `resolve` leaves `x~HEAD` unstaged in `remaining`
+    and out of `seen`.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "x").write_text("a file\n")
+    commit_all(repo, "branch adds file x")
+    _advance_origin(tmp_path, origin, {"x/y": "a dir\n"})
+    _begin_merge(repo)
+    assert unmerged_paths(repo) == ["x~HEAD"]
+
+    done = update_branch.resolve(repo)
+
+    assert done.remaining == ["x~HEAD"]
+    assert done.seen == []
+    assert unmerged_paths(repo) == ["x~HEAD"]
+
+
+def test_a_path_with_a_base_blob_and_one_side_missing_stays_judgment(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: branch modifies `shared.txt`, base deletes it (modify/delete).
+
+    EXPECTED BEHAVIOR: `resolve` neither stages nor marks it seen; it stays
+    in `remaining`. This boundary is what keeps one-side-add safe.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "shared.txt").write_text("one\nbranch\nthree\n")
+    commit_all(repo, "branch edits shared")
+    _advance_origin(tmp_path, origin, {"unrelated.txt": "moved\n"})
+    other = tmp_path / "other"
+    git_stdout(other, "rm", "-q", "shared.txt")
+    commit_all(other, "base deletes shared")
+    git_stdout(other, "push", "-q", "origin", "main")
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+
+    done = update_branch.resolve(repo)
+
+    assert done.remaining == ["shared.txt"]
+    assert done.seen == []
+    assert unmerged_paths(repo) == ["shared.txt"]
+
+
+@pytest.mark.parametrize(
+    ("blobs", "expected"),
+    [
+        pytest.param({2: "a"}, True, id="ours-only"),
+        pytest.param({3: "a"}, True, id="theirs-only"),
+        pytest.param({2: "a", 3: "b"}, False, id="add-add"),
+        pytest.param({1: "a", 2: "b"}, False, id="base-and-ours-only"),
+        pytest.param({1: "a", 3: "b"}, False, id="base-and-theirs-only"),
+        pytest.param({1: "a"}, False, id="deleted-by-both"),
+    ],
+)
+def test_added_by_one_side_needs_no_base_and_exactly_one_side(
+    blobs: dict[int, str], *, expected: bool
+) -> None:
+    """EXPECTED BEHAVIOR: true only for no stage 1 and exactly one of stage 2 / 3.
+
+    Args:
+        blobs: Index stage blobs for the path.
+        expected: Whether the path counts as added by one side.
+    """
+    assert update_branch._added_by_one_side(blobs) is expected
+
+
+def test_merge_that_will_not_start_quotes_git(tmp_path: Path) -> None:
+    """SCENARIO: the merge cannot start (index lock held), with a clean `git status`.
+
+    EXPECTED BEHAVIOR: the refusal carries git's own stderr, and the old
+    guess about an untracked file is gone.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "own.txt").write_text("mine\n")
+    commit_all(repo, "branch own commit")
+    _advance_origin(tmp_path, origin, {"unrelated.txt": "moved\n"})
+    (repo / ".git" / "index.lock").write_text("")
+
+    with pytest.raises(UpdateRefusedError) as excinfo:
+        update_branch.start(repo, None)
+
+    text = str(excinfo.value)
+    assert "index.lock" in text
+    assert "did not start" in text
+    assert "untracked file" not in text
+
+
+def test_a_deliberate_keep_in_a_modify_delete_conflict_still_finishes(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: branch modifies `shared.txt`, base deletes it; the author keeps it.
+
+    EXPECTED BEHAVIOR: staging the modified file is a real resolution, so
+    `--continue` commits the merge; it holds no conflict markers to refuse.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "shared.txt").write_text("one\nbranch\nthree\n")
+    commit_all(repo, "branch edits shared")
+    _advance_origin(tmp_path, origin, {"unrelated.txt": "moved\n"})
+    other = tmp_path / "other"
+    git_stdout(other, "rm", "-q", "shared.txt")
+    commit_all(other, "base deletes shared")
+    git_stdout(other, "push", "-q", "origin", "main")
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    git_stdout(repo, "add", "--", "shared.txt")
+
+    assert update_branch.resume(repo, None) == 0
+
+    assert not _merge_in_progress(repo)
+
+
+def test_a_conflicting_merge_is_not_mistaken_for_a_failure_to_start(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: the merge exits 1 on a genuine conflict.
+
+    EXPECTED BEHAVIOR: no refusal; `start` proceeds to `resolve` and stops
+    with the merge in progress.
+    """
+    repo, _ = _conflicted_repo(tmp_path)
+
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    assert _merge_in_progress(repo)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        pytest.param("a\n<<<<<<< HEAD\nb\n", True, id="marker-with-label"),
+        pytest.param("a\n<<<<<<<\nb\n", True, id="marker-at-end-of-line"),
+        pytest.param("Title\n=======\nbody\n", False, id="bare-equals-line"),
+        pytest.param("plain\n", False, id="no-marker"),
+    ],
+)
+def test_has_markers_follows_the_shared_marker_rule(
+    tmp_path: Path, content: str, *, expected: bool
+) -> None:
+    """EXPECTED BEHAVIOR: marker rule is `git_utils.has_conflict_markers`'s.
+
+    Args:
+        content: File text to scan.
+        expected: Whether it reads as unresolved.
+    """
+    target = tmp_path / "f.txt"
+    target.write_text(content)
+
+    assert update_branch._has_markers(target) is expected
+
+
+def test_has_markers_fails_closed_on_an_unreadable_file(tmp_path: Path) -> None:
+    """EXPECTED BEHAVIOR: a file that cannot be decoded or found reads as unresolved."""
+    binary = tmp_path / "b.bin"
+    binary.write_bytes(b"\xff\xfe\x00\x80")
+
+    assert update_branch._has_markers(binary) is True
+    assert update_branch._has_markers(tmp_path / "missing.txt") is True
+
+
+def _modify_delete_repo(tmp_path: Path) -> Path:
+    """Build a merge-ready repo: branch edits `shared.txt`, base deletes it.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+
+    Returns:
+        The checkout root.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "shared.txt").write_text("one\nbranch\nthree\n")
+    commit_all(repo, "branch edits shared")
+    _advance_origin(tmp_path, origin, {"unrelated.txt": "moved\n"})
+    other = tmp_path / "other"
+    git_stdout(other, "rm", "-q", "shared.txt")
+    commit_all(other, "base deletes shared")
+    git_stdout(other, "push", "-q", "origin", "main")
+    return repo
+
+
+def test_a_binary_conflicted_path_resolved_by_taking_a_side_finishes(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: both sides change a binary file (NUL and non-UTF-8 bytes).
+
+    The author resolves by taking the branch side and staging it.
+    EXPECTED BEHAVIOR: `--continue` commits the merge. The staged content
+    is not text, so it cannot hold markers; the check must reach a verdict
+    instead of dying on a decode error.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    (repo / "blob.bin").write_bytes(b"\x00\xff\xfe base")
+    commit_all(repo, "add binary")
+    git_stdout(repo, "push", "-q", "origin", "feature/x")
+    git_stdout(repo, "checkout", "-q", "main")
+    git_stdout(repo, "merge", "-q", "--ff-only", "feature/x")
+    git_stdout(repo, "push", "-q", "origin", "main")
+    git_stdout(repo, "checkout", "-q", "feature/x")
+    (repo / "blob.bin").write_bytes(b"\x00\xff\xfe branch")
+    commit_all(repo, "branch edits binary")
+    other = tmp_path / "other"
+    git_stdout(tmp_path, "clone", "-q", str(origin), str(other))
+    git_stdout(other, "config", "user.name", "t")
+    git_stdout(other, "config", "user.email", "t@t")
+    (other / "blob.bin").write_bytes(b"\x00\xff\xfe main")
+    commit_all(other, "base edits binary")
+    git_stdout(other, "push", "-q", "origin", "main")
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    assert unmerged_paths(repo) == ["blob.bin"]
+    git_stdout(repo, "checkout", "--ours", "--", "blob.bin")
+    git_stdout(repo, "add", "--", "blob.bin")
+
+    assert update_branch.resume(repo, None) == 0
+
+    assert not _merge_in_progress(repo)
+    assert (repo / "blob.bin").read_bytes() == b"\x00\xff\xfe branch"
+
+
+def test_a_modify_delete_conflict_resolved_as_a_deletion_finishes(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: branch modifies `shared.txt`, base deletes it; the author deletes it.
+
+    EXPECTED BEHAVIOR: `--continue` commits the merge. The path has no
+    staged content, so there is nothing to scan and nothing to refuse.
+    """
+    repo = _modify_delete_repo(tmp_path)
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    git_stdout(repo, "rm", "-q", "--", "shared.txt")
+
+    assert update_branch.resume(repo, None) == 0
+
+    assert not _merge_in_progress(repo)
+    assert not (repo / "shared.txt").exists()
+
+
+def test_a_resolved_file_with_a_line_start_marker_is_refused(tmp_path: Path) -> None:
+    """SCENARIO: a deliberately kept line begins `<<<<<<< ` in the resolved file.
+
+    A known, accepted false positive: the content is the author's choice,
+    yet it is indistinguishable from an unresolved hunk opener. It is
+    deliberate that this is refused, because the alternative was a guard
+    that never fires. There is no override; the escape is re-wording the
+    line (for example indenting it).
+    EXPECTED BEHAVIOR: `--continue` refuses, naming the path, and the
+    merge stays in progress.
+    """
+    repo, _ = _conflicted_repo(tmp_path)
+    assert update_branch.start(repo, None) == update_branch.EXIT_STOPPED
+    (repo / "shared.txt").write_text("one\n<<<<<<< kept on purpose\nthree\n")
+    git_stdout(repo, "add", "--", "shared.txt")
+
+    with pytest.raises(
+        UpdateRefusedError, match=r"conflict markers staged.*shared\.txt"
+    ):
+        update_branch.resume(repo, None)
+
+    assert _merge_in_progress(repo)

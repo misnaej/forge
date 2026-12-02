@@ -262,8 +262,11 @@ pass — it never becomes a hidden default.
    - **files the branch already holds** — the base's version appears in
      this branch's own history, so the base brings nothing new and the
      branch side wins;
+   - **paths only one side added** — no common ancestor, so that side's
+     content is staged;
    - **generated artifacts** — regenerated from the merged tree once no
-     source conflicts remain, never textually merged.
+     source conflicts remain, never textually merged; until then they are
+     deferred, not listed.
 4. All resolved → commits the merge (no local gate, like a merge git
    completes itself: CI and the next commit check it). The branch is not
    pushed; `forge-commit --push-only` publishes it through the verdict and
@@ -272,7 +275,8 @@ pass — it never becomes a hidden default.
 5. Otherwise exit 3: the merge stays in progress, the paths are listed,
    an intake lesson records the stop. `forge-merge-resolver` edits the
    files (or the main agent does), then `forge-update-branch --continue`
-   stages marker-free files, re-runs step 3, refuses any staged change
+   stages marker-free files, re-runs step 3, refuses any conflicted path
+   still staged with conflict markers, refuses any staged change
    outside the conflicted files, and commits — through the pre-commit
    gate when a file was edited by hand. The main agent adds why the
    conflict needed judgment to the intake lesson; a recurring class is

@@ -13,9 +13,10 @@ model: opus
 # Merge Resolver
 
 Actor. Spawned only after `forge-update-branch` stopped on conflicts it
-could not resolve mechanically (generated files, the version slot and
-files the branch already holds are resolved before you exist). You edit
-the conflicted files, then let the command check and commit the merge.
+could not resolve mechanically (the version slot, files the branch
+already holds, and paths only one side added are resolved before you
+exist; generated files are deferred to `--continue`). You edit the
+conflicted files, then let the command check and commit the merge.
 You never commit, push or merge yourself.
 
 ## Source of truth
@@ -52,6 +53,7 @@ when a side's purpose cannot be determined. Command mechanics:
    leave it — `--continue` regenerates it once sources settle.
 6. **Finish.** Run `forge-update-branch --continue`. It stages files
    whose markers are gone, re-runs the mechanical resolutions, refuses
+   any path still staged with git's own conflicted content, refuses
    any staged change outside the conflicted files, and runs the
    pre-commit gate because you edited code. Exit 3 again → step 2 for
    the new list. Refused by the gate → report it; the caller runs

@@ -2452,6 +2452,10 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_stage_blobs(root: Path, path: str) -> dict[int, str]` _(internal)_ — Return the index stage blobs of an unmerged *path* (1 base, 2 ours, 3 theirs).
 - `_branch_blobs(root: Path, path: str) -> set[str]` _(internal)_ — Return the versions of *path* this branch wrote and the base never had.
 - `_take_ours(root: Path, path: str) -> None` _(internal)_ — Resolve *path* to the branch side and stage it.
+- `_staged_with_markers(root: Path, paths: set[str]) -> list[str]` _(internal)_ — Return which of *paths* are staged with conflict markers still in them.
+- `_added_by_one_side(blobs: dict[int, str]) -> bool` _(internal)_ — Return whether only one side added the path, with no common ancestor.
+- `_is_df_artifact(root: Path, path: str) -> bool` _(internal)_ — Return whether *path* is the name git invents for a file/dir clash.
+- `_take_added_side(root: Path, path: str, blobs: dict[int, str]) -> None` _(internal)_ — Stage the one side that added *path*.
 - `_has_markers(path: Path) -> bool` _(internal)_ — Return whether *path* still holds a git conflict marker line.
 - `stage_hand_resolved(root: Path) -> list[str]` — Stage conflicted files whose markers are gone, so a resolver only edits.
 - `resolve(root: Path) -> Resolution` — Resolve every conflicted path whose answer is mechanical, and stage it.
