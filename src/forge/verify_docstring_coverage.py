@@ -22,7 +22,7 @@ Reads ``[tool.interrogate]`` (the tool's own native section — forge
 does not wrap it) for threshold + excludes (``fail-under`` default 90).
 Scan roots default to the repo-wide layout
 ``[tool.forge].source_dirs + test_dirs`` (default ``src`` + ``tests``);
-a per-tool ``[tool.forge.docstring_coverage].paths`` overrides them
+a per-tool ``[tool.forge.docstring_coverage].paths`` adds to them
 (interrogate has no scan-root concept). ``[tool.forge.docstring_coverage]
 .badge = true`` writes ``.badges/docstring-coverage.svg`` for README
 embedding. Writes ``code_health/docstring_coverage.log``.
@@ -169,9 +169,9 @@ def _emit_missing_list(results: object) -> None:
 def _scan_paths(repo_root: Path) -> list[str]:
     """Resolve the docstring-coverage scan roots via the shared resolver.
 
-    Delegates to :func:`forge.config.resolve_tool_roots` — granular
-    ``[tool.forge.docstring_coverage].paths`` → repo-wide
-    ``[tool.forge].source_dirs + test_dirs`` → smart auto-detect — so the
+    Delegates to :func:`forge.config.resolve_tool_roots` — repo-wide
+    ``[tool.forge].source_dirs + test_dirs`` (or smart auto-detect), plus
+    ``[tool.forge.docstring_coverage].paths`` — so the
     coverage reporter scans the same roots every other layout-aware forge
     tool does. Coverage spans source *and* tests, so test roots are
     included. The resolver already drops repo-escaping / non-existent

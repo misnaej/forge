@@ -179,39 +179,39 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "docstring_coverage", "paths"),
         "source_dirs + test_dirs",
-        "Per-tool override of the coverage scan roots; otherwise inherits "
-        "the repo-wide [tool.forge].source_dirs + test_dirs.",
+        "Directories added to the coverage scan roots, on top of the "
+        "repo-wide [tool.forge].source_dirs + test_dirs.",
     ),
     ConfigKey(
         ("tool", "forge", "docstring_verification", "paths"),
         "source_dirs + test_dirs",
-        "Per-tool override of verify-forge-docstrings' --scope all roots; "
-        "otherwise inherits the repo-wide [tool.forge].source_dirs + test_dirs.",
+        "Directories added to verify-forge-docstrings' --scope all roots, on "
+        "top of the repo-wide [tool.forge].source_dirs + test_dirs.",
     ),
     ConfigKey(
         ("tool", "forge", "test_naming_check", "paths"),
         "test_dirs (smart-detect)",
-        "Per-tool override of the test-naming scan roots; otherwise inherits "
-        "the repo-wide [tool.forge].test_dirs (tests only, no source).",
+        "Directories added to the test-naming scan roots, on top of the "
+        "repo-wide [tool.forge].test_dirs (tests only, no source).",
     ),
     ConfigKey(
         ("tool", "forge", "slow_tests_report", "paths"),
         "source_dirs (smart-detect)",
-        "Per-tool override of the roots forge-slow-tests-report counts "
-        "statements under; otherwise inherits the repo-wide "
+        "Directories added to the roots forge-slow-tests-report counts "
+        "statements under, on top of the repo-wide "
         "[tool.forge].source_dirs (source only, no tests).",
     ),
     ConfigKey(
         ("tool", "forge", "ruff", "paths"),
         "source_dirs + test_dirs",
-        "Per-tool override of ruff's scan roots; otherwise inherits the "
+        "Directories added to ruff's scan roots, on top of the "
         "repo-wide [tool.forge].source_dirs + test_dirs.",
     ),
     ConfigKey(
         ("tool", "forge", "api_digest", "paths"),
         "source_dirs",
-        "Per-tool override of api-digest's scan roots; otherwise inherits "
-        "the repo-wide [tool.forge].source_dirs (source only, no tests).",
+        "Directories added to api-digest's scan roots, on top of the "
+        "repo-wide [tool.forge].source_dirs (source only, no tests).",
     ),
     ConfigKey(
         ("tool", "forge", "precommit", "disable"),
@@ -247,7 +247,7 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "doctest", "paths"),
         "source_dirs (smart-detect)",
-        "Per-tool override of doctest's scan roots; otherwise inherits the "
+        "Directories added to doctest's scan roots, on top of the "
         "repo-wide [tool.forge].source_dirs (source only, no tests).",
     ),
     ConfigKey(
@@ -257,10 +257,33 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "example (default: non-blocking WARN).",
     ),
     ConfigKey(
+        ("tool", "forge", "parts"),
+        "{} (source and tests always available)",
+        "Named groups of directories, declared once and selected per tool by "
+        "name. 'source' and 'tests' always name source_dirs and test_dirs, so "
+        "a part cannot reuse those names. Selecting a part is how a tool "
+        "scans only part of the tree.",
+    ),
+    ConfigKey(
+        ("tool", "forge", "typecheck", "parts"),
+        "[] (the declared layout)",
+        "Names from [tool.forge.parts] that typecheck scans instead of the "
+        "declared layout. An unknown name is refused rather than ignored.",
+    ),
+    ConfigKey(
         ("tool", "forge", "typecheck", "paths"),
-        "source_dirs (smart-detect)",
-        "Per-tool override of typecheck's scan roots; otherwise inherits the "
-        "repo-wide [tool.forge].source_dirs (source only, no tests).",
+        "[] (added to the declared roots)",
+        "Directories added to typecheck's scan roots. These add; they do not "
+        "replace the declared layout — select a part to scan less.",
+    ),
+    ConfigKey(
+        ("tool", "forge", "typecheck", "overrides"),
+        "{}",
+        "Per-subtree settings, keyed by path prefix: "
+        '[tool.forge.typecheck.overrides."src/legacy"]. An override may set '
+        "blocking, and nothing else; longest matching prefix "
+        "wins, with no cascade. Needs the checker handed files, so set "
+        'file_set = "tracked" or use diff scope.',
     ),
     ConfigKey(
         ("tool", "forge", "typecheck", "blocking"),
@@ -281,8 +304,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         ("tool", "forge", "typecheck", "include_tests"),
         default=False,
         description="Scan test_dirs alongside source_dirs as typecheck roots "
-        "(default: source only). Ignored when [tool.forge.typecheck].paths "
-        "is set — paths is a full replacement.",
+        "(default: source only). Applies when parts is unset; selecting "
+        "parts picks the roots by name instead.",
     ),
     ConfigKey(
         ("tool", "forge", "pip_audit", "blocking"),
@@ -308,8 +331,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "cve_usage", "paths"),
         "source_dirs + test_dirs",
-        "Per-tool override of the CVE-usage scan roots; otherwise inherits "
-        "the repo-wide [tool.forge].source_dirs + test_dirs.",
+        "Directories added to the CVE-usage scan roots, on top of the "
+        "repo-wide [tool.forge].source_dirs + test_dirs.",
     ),
     ConfigKey(
         ("tool", "forge", "release", "auto"),
@@ -425,7 +448,7 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "layering", "paths"),
         "unset (source_dirs → auto-detect)",
-        "Granular scan-root override for forge-audit-layering (source-only "
+        "Directories added to forge-audit-layering's scan roots (source-only "
         "resolution; test dirs are never scanned unless named via --roots).",
     ),
     ConfigKey(
@@ -455,8 +478,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "smart_test", "paths"),
         "source_dirs + test_dirs",
-        "Per-tool override of the import-graph scan roots; otherwise inherits "
-        "the repo-wide [tool.forge].source_dirs + test_dirs.",
+        "Directories added to the import-graph scan roots, on top of the "
+        "repo-wide [tool.forge].source_dirs + test_dirs.",
     ),
     ConfigKey(
         ("tool", "forge", "smart_test", "follow_mock_patches"),
@@ -615,8 +638,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "c4", "paths"),
         "source_dirs (smart-detect)",
-        "Per-tool override of the roots forge-gen-c4 builds the import graph "
-        "from; otherwise inherits the repo-wide [tool.forge].source_dirs "
+        "Directories added to the roots forge-gen-c4 builds the import graph "
+        "from, on top of the repo-wide [tool.forge].source_dirs "
         "(source only, no tests).",
     ),
     ConfigKey(

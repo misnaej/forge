@@ -40,6 +40,7 @@ from forge import (
 )
 from forge.audit import common as audit_common
 from forge.changelog_fragments import BULLET_REFUSAL_WORDS, BULLET_WORD_CEILING
+from forge.config import ConfigValueError
 from forge.pip_audit_json import AuditRun
 from forge.run_context import _CI_MARKERS
 from tests.conftest import (
@@ -938,7 +939,7 @@ def test_main_prints_per_step_elapsed_and_total_line(
     assert len(per_step) == 2
 
     total_match = re.search(
-        r"^total (\d+\.\d)s \(per-step: code_health/precommit_timing\.log\)$",
+        r"^total (\d+\.\d)s \(per-step: code_health/precommit_only_timing\.log\)$",
         out,
         re.MULTILINE,
     )
@@ -2206,7 +2207,7 @@ def test_emit_human_summary_echo_ci_output_gates_step_output_in_ci(
     monkeypatch.setattr(precommit, "is_ci", lambda: True)
     failing = precommit.StepResult(name="ruff", passed=False, output="SECRET-DETAIL")
 
-    precommit._emit_human_summary([failing], [failing], [], echo_ci_output=echo)
+    precommit._emit_human_summary([failing], echo_ci_output=echo)
 
     out = capsys.readouterr().out
     assert "ruff: see code_health/ruff.log" in out
@@ -2243,6 +2244,54 @@ def test_main_config_echo_ci_output_false_keeps_only_the_pointer_in_ci(
     assert rc == 1
     assert "docstring_verification: see code_health/docstring_verification.log" in out
     assert "(simulated error)" not in out
+
+
+@pytest.mark.parametrize(
+    ("flags", "named"),
+    [
+        ([], "precommit_timing.log"),
+        (["--only", "docstring_verification"], "precommit_only_timing.log"),
+        (["--skip", "docstring_verification"], "precommit_only_timing.log"),
+    ],
+)
+def test_main_summary_footer_names_the_timing_log_this_run_wrote(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    named: str,
+) -> None:
+    """The summary footer points at the timing log the run actually wrote.
+
+    BEHAVIOR: a partial run (`--only` / `--skip`) leaves the full-run log
+    untouched, so the footer must name the partial log; a full run names the
+    full one. Asserted on the printed footer, which is what the reader sees.
+    MOCK SETUP: ``main`` with the stubs of the neighbouring ``main`` tests and
+    one passing stub step.
+
+    Args:
+        flags: Extra argv selecting a full or partial run.
+        named: Timing log file the footer must end with, so a full run
+            never names the partial log nor the reverse.
+    """
+    monkeypatch.setattr(precommit, "get_repo_root", lambda: tmp_path)
+    _write_pyproject(tmp_path, "")
+    _stub_repo_structure_passing(monkeypatch)
+    _stub_pip_audit_skipped(monkeypatch)
+    _stub_docstring_coverage_skipped(monkeypatch)
+    monkeypatch.setattr(
+        precommit,
+        "step_docstrings",
+        lambda _root: precommit.StepResult(
+            name="docstring_verification", passed=True, output=""
+        ),
+    )
+    with patch.object(precommit.sys, "argv", ["forge-precommit", *flags]):
+        precommit.main()
+    footer = next(
+        line for line in capsys.readouterr().out.splitlines() if "per-step:" in line
+    )
+    assert footer.endswith(f"(per-step: code_health/{named})")
 
 
 def test_main_does_not_echo_blocking_step_output_locally(
@@ -2691,9 +2740,10 @@ def test_step_typecheck_drops_option_like_paths(
     """An option-like `paths` entry never reaches the pyrefly subprocess.
 
     The shared resolver only returns existing in-repo dirs, so a value like
-    ``--output=x`` (no such dir) is dropped — preventing flag injection. With
-    nothing left to scan the step skips cleanly rather than running pyrefly
-    with an attacker-controlled flag.
+    ``--output=x`` (no such dir) is dropped — preventing flag injection. The
+    flag is still dropped before argv, so pyrefly is never run with it.
+    Selecting nothing is now reported as a finding (advisory here, since
+    typecheck is non-blocking by default) rather than passed as a skip.
     """
     ran: list[list[str]] = []
     monkeypatch.setattr(
@@ -2701,8 +2751,10 @@ def test_step_typecheck_drops_option_like_paths(
     )
     _write_pyproject(tmp_path, '[tool.forge.typecheck]\npaths = ["--output=x"]\n')
     result = precommit.step_typecheck(tmp_path)
-    assert result.skipped
-    assert result.passed
+    assert not result.skipped
+    assert not result.passed
+    assert result.non_blocking
+    assert "no files selected" in result.output
     assert ran == []  # pyrefly never invoked with the injected flag
 
 
@@ -2813,7 +2865,7 @@ def test_step_typecheck_diff_scope_skips_when_no_modified_files(
     result = precommit.step_typecheck(tmp_path)
     assert result.skipped
     assert result.passed
-    assert "(no modified files in scope — skipped)" in result.output
+    assert "no modified files" in result.output
 
 
 def test_step_typecheck_diff_scope_filters_deleted_files_from_disk(
@@ -2866,7 +2918,168 @@ def test_step_typecheck_diff_scope_skips_when_all_modified_files_deleted(
     result = precommit.step_typecheck(tmp_path)
     assert result.skipped
     assert result.passed
-    assert "(no modified files in scope — skipped)" in result.output
+    assert "no modified files" in result.output
+
+
+# ---------------------------------------------------------------------------
+# resolve_typecheck_selection — one answer for what the checker looks at
+# ---------------------------------------------------------------------------
+
+
+def test_selection_roots_resolving_to_nothing_is_a_finding(tmp_path: Path) -> None:
+    """A renamed or missing root is a finding naming the likely cause.
+
+    behavior class: behavior
+    Justification: this used to pass as a skip, so a renamed root disabled
+    the gate while the run stayed green.
+    """
+    _write_pyproject(tmp_path, '[tool.forge.typecheck]\npaths = ["nonexistent"]\n')
+    selection = precommit.resolve_typecheck_selection(tmp_path)
+    assert selection.paths == ()
+    assert selection.empty_is_finding
+    assert selection.empty_reason is not None
+    assert "source_dirs" in selection.empty_reason
+
+
+def test_step_typecheck_roots_resolving_to_nothing_fails_not_skips(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The step reports the empty-roots finding as a failure, before `require_cli`.
+
+    MOCK SETUP: pyrefly absent from PATH, proving the finding fires before the
+    CLI presence check.
+    """
+    _write_pyproject(tmp_path, '[tool.forge.typecheck]\npaths = ["nonexistent"]\n')
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert not result.skipped
+    assert "source_dirs" in result.output
+
+
+def test_selection_tracked_with_nothing_tracked_is_a_finding(tmp_path: Path) -> None:
+    """`file_set = "tracked"` with no tracked files under the roots is a finding."""
+    (tmp_path / "src").mkdir()
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck]\nfile_set = "tracked"\npaths = ["src"]\n',
+    )
+    init_git_repo(tmp_path)
+    commit_all(tmp_path, "Initial commit")
+    selection = precommit.resolve_typecheck_selection(tmp_path)
+    assert selection.paths == ()
+    assert selection.empty_is_finding
+    assert selection.empty_reason is not None
+    assert "exclude" in selection.empty_reason
+
+
+def test_selection_diff_with_nothing_modified_is_not_a_finding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A diff run touching no Python is an ordinary quiet run, not a fault."""
+    (tmp_path / "src").mkdir()
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.precommit]\nscope = "diff"\n\n'
+        '[tool.forge.typecheck]\npaths = ["src"]\n',
+    )
+    monkeypatch.setattr(config, "get_modified_files", lambda **_kw: [])
+    selection = precommit.resolve_typecheck_selection(tmp_path)
+    assert selection.paths == ()
+    assert not selection.empty_is_finding
+    assert selection.empty_reason is not None
+
+
+def test_selection_walks_dirs_only_in_roots_mode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Roots mode hands the checker directories; diff and tracked hand it files."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    base = '[tool.forge.typecheck]\npaths = ["src"]\n'
+    _write_pyproject(tmp_path, base)
+    roots = precommit.resolve_typecheck_selection(tmp_path)
+    assert roots.walks_dirs
+    assert "src" in roots.paths
+
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.precommit]\nscope = "diff"\n\n' + base,
+    )
+    monkeypatch.setattr(config, "get_modified_files", lambda **_kw: ["src/a.py"])
+    diff = precommit.resolve_typecheck_selection(tmp_path)
+    assert not diff.walks_dirs
+    assert diff.paths == ("src/a.py",)
+
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck]\nfile_set = "tracked"\npaths = ["src"]\n',
+    )
+    init_git_repo(tmp_path)
+    commit_all(tmp_path, "Initial commit")
+    tracked = precommit.resolve_typecheck_selection(tmp_path)
+    assert not tracked.walks_dirs
+    assert tracked.paths == ("src/a.py",)
+
+
+def test_file_set_for_step_typecheck_matches_the_selection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`_file_set_for_step` names exactly the paths the step hands pyrefly.
+
+    behavior class: behavior
+    Justification: the two were separate if/elif chains that had drifted.
+    """
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.precommit]\nscope = "diff"\n\n'
+        '[tool.forge.typecheck]\npaths = ["src"]\n',
+    )
+    monkeypatch.setattr(config, "get_modified_files", lambda **_kw: ["src/a.py"])
+    _present(monkeypatch)
+    ran: dict[str, list[str]] = {}
+
+    def _run(cmd: list[str], **_kw: object) -> tuple[bool, str]:
+        ran["cmd"] = cmd
+        return True, ""
+
+    monkeypatch.setattr(precommit, "_run", _run)
+    precommit.step_typecheck(tmp_path)
+    assert precommit._file_set_for_step(tmp_path, "typecheck") == ran["cmd"][3:]
+
+
+def test_file_set_for_step_other_steps_return_none(tmp_path: Path) -> None:
+    """Only typecheck has a file set; every other step name yields `None`."""
+    assert precommit._file_set_for_step(tmp_path, "ruff") is None
+
+
+def test_typecheck_diff_scope_applies_exclude_globs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A modified file matching `[tool.forge].exclude` is no longer checked.
+
+    behavior class: behavior
+    Justification: diff scope used to ignore the repo-wide exclude, so the
+    same file was checked in a diff run and skipped in a tracked run.
+    """
+    (tmp_path / "src" / "vendor").mkdir(parents=True)
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    (tmp_path / "src" / "vendor" / "b.py").write_text("x = 1\n", encoding="utf-8")
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge]\nexclude = ["src/vendor"]\n\n'
+        '[tool.forge.precommit]\nscope = "diff"\n\n'
+        '[tool.forge.typecheck]\npaths = ["src"]\n',
+    )
+    monkeypatch.setattr(
+        config,
+        "get_modified_files",
+        lambda **_kw: ["src/a.py", "src/vendor/b.py"],
+    )
+    selection = precommit.resolve_typecheck_selection(tmp_path)
+    assert selection.paths == ("src/a.py",)
 
 
 # ---------------------------------------------------------------------------
@@ -3212,10 +3425,6 @@ def test_typecheck_file_set_roots_default_unchanged(
 
     behavior class: behavior
     Justification: Baseline behaviour unchanged — roots are passed to pyrefly.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
@@ -3244,10 +3453,6 @@ def test_typecheck_file_set_tracked_mode_filters_gitignored_and_includes_dotdirs
 
     behavior class: behavior
     Justification: tracked mode selects git-tracked files, excluding gitignored.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     # Configure typecheck with file_set='tracked' first
     _write_pyproject(
@@ -3299,9 +3504,9 @@ def test_typecheck_file_set_unknown_value_fails_loudly(
 
     behavior class: behavior
     Justification: Unknown file_set must fail loudly, not silently fall back.
-
-    Args:
-        tmp_path: Temporary repo root.
+    With `blocking` unset the failure is advisory, as severe as the step and
+    no louder than a real type error. No source dir is declared, so the typo
+    must be reported even when the roots resolve to nothing.
     """
     _write_pyproject(
         tmp_path,
@@ -3311,7 +3516,118 @@ def test_typecheck_file_set_unknown_value_fails_loudly(
     result = precommit.step_typecheck(tmp_path)
 
     assert not result.passed
+    assert result.non_blocking
     assert "invalid [tool.forge.typecheck].file_set: 'invalid_value'" in result.output
+
+
+@pytest.mark.parametrize(
+    ("blocking_line", "expect_non_blocking"),
+    [("", True), ("blocking = false\n", True), ("blocking = true\n", False)],
+)
+def test_typecheck_file_set_typo_is_as_severe_as_the_step(
+    tmp_path: Path, blocking_line: str, *, expect_non_blocking: bool
+) -> None:
+    """A file_set typo fails, but only blocks when the step is configured to block.
+
+    behavior class: behavior
+    Justification: a typo in an advisory step used to hard-fail the commit.
+
+    Args:
+        blocking_line: TOML line setting `blocking`, or empty.
+        expect_non_blocking: Whether the failure is expected to be non-blocking.
+    """
+    _write_pyproject(
+        tmp_path,
+        f'[tool.forge.typecheck]\n{blocking_line}file_set = "invalid_value"\n',
+    )
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert result.non_blocking is expect_non_blocking
+
+
+def test_typecheck_unparseable_blocking_fails_closed(tmp_path: Path) -> None:
+    """A `blocking` value that cannot be parsed is a hard FAIL naming the key.
+
+    behavior class: behavior
+    Justification: guessing a severity the author did not write is worse than
+    refusing; read before the file_set guard so a second typo cannot soften it.
+    """
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck]\nblocking = "false"\nfile_set = "invalid_value"\n',
+    )
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert not result.non_blocking
+    assert "[tool.forge.typecheck].blocking" in result.output
+
+
+# ---------------------------------------------------------------------------
+# parse_blocking / _step_is_blocking
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("raw", [True, False])
+@pytest.mark.parametrize("default", [True, False])
+def test_parse_blocking_bool_passes_through(*, raw: bool, default: bool) -> None:
+    """A boolean is taken as written, whatever the default.
+
+    Args:
+        raw: Boolean value given for `blocking`.
+        default: The step's default severity.
+    """
+    assert precommit.parse_blocking(raw, default=default, where="tool.forge.x") is raw
+
+
+@pytest.mark.parametrize("default", [True, False])
+def test_parse_blocking_absent_takes_default(*, default: bool) -> None:
+    """An absent key (None) means the step's own default.
+
+    Args:
+        default: The step's default severity.
+    """
+    assert (
+        precommit.parse_blocking(None, default=default, where="tool.forge.x") is default
+    )
+
+
+@pytest.mark.parametrize("in_ci", [True, False])
+def test_parse_blocking_ci_follows_is_ci(
+    monkeypatch: pytest.MonkeyPatch, *, in_ci: bool
+) -> None:
+    """``"ci"`` blocks only where ``is_ci()`` says nobody is watching.
+
+    Args:
+        in_ci: Value the stubbed `is_ci()` returns.
+    """
+    monkeypatch.setattr(precommit, "is_ci", lambda: in_ci)
+    assert precommit.parse_blocking("ci", default=False, where="tool.forge.x") is in_ci
+
+
+@pytest.mark.parametrize("raw", ["false", "true", "CI", "", 1, ["ci"]])
+def test_parse_blocking_refuses_anything_else(raw: object) -> None:
+    """A string other than "ci" (or a non-bool) is refused, naming the key.
+
+    Args:
+        raw: Unusable value given for `blocking`.
+    """
+    with pytest.raises(ConfigValueError, match=r"\[tool\.forge\.doctest\]\.blocking"):
+        precommit.parse_blocking(raw, default=False, where="tool.forge.doctest")
+
+
+def test_step_is_blocking_reads_the_step_table(tmp_path: Path) -> None:
+    """`_step_is_blocking` reads the named step's `blocking`, else the default."""
+    _write_pyproject(tmp_path, "[tool.forge.doctest]\nblocking = true\n")
+    assert precommit._step_is_blocking(tmp_path, "doctest", default=False) is True
+    assert precommit._step_is_blocking(tmp_path, "pip_audit", default=False) is False
+    assert precommit._step_is_blocking(tmp_path, "pip_audit", default=True) is True
+
+
+def test_step_is_blocking_bad_value_raises(tmp_path: Path) -> None:
+    """A bad configured value surfaces as ConfigValueError, not a guess."""
+    _write_pyproject(tmp_path, '[tool.forge.doctest]\nblocking = "false"\n')
+    with pytest.raises(ConfigValueError, match=r"doctest"):
+        precommit._step_is_blocking(tmp_path, "doctest", default=False)
 
 
 # Typecheck include_tests option (#1116)
@@ -3319,11 +3635,7 @@ def test_typecheck_file_set_unknown_value_fails_loudly(
 
 
 def _make_src_and_tests(tmp_path: Path) -> None:
-    """Create a src/ and tests/ tree with one module in each.
-
-    Args:
-        tmp_path: Temporary repo root.
-    """
+    """Create a src/ and tests/ tree with one module in each."""
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
@@ -3340,10 +3652,6 @@ def test_typecheck_include_tests_default_scans_source_only(
 
     behavior class: behavior
     Justification: Baseline unchanged — include_tests defaults to false (#1116).
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(tmp_path, "[tool.forge.typecheck]\n")
@@ -3369,10 +3677,6 @@ def test_typecheck_include_tests_true_adds_test_dirs(
 
     behavior class: behavior
     Justification: The new option is the fix for #1116 — tests join the roots.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(tmp_path, "[tool.forge.typecheck]\ninclude_tests = true\n")
@@ -3398,10 +3702,6 @@ def test_typecheck_include_tests_tracked_mode_lists_test_files(
 
     behavior class: behavior
     Justification: tracked mode must select test files too when the option is on.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _write_pyproject(
         tmp_path,
@@ -3424,18 +3724,15 @@ def test_typecheck_include_tests_tracked_mode_lists_test_files(
     assert captured["cmd"][3:] == ["src/a.py", "tests/test_a.py"]
 
 
-def test_typecheck_include_tests_ignored_when_paths_set(
+def test_typecheck_include_tests_still_applies_when_paths_set(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Paths override is a full replacement: include_tests=true changes nothing.
+    """Paths adds to the layout, so include_tests=true still adds the tests tree.
 
     behavior class: behavior
-    Justification: paths wins over source_dirs/test_dirs; tests are the caller's.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
+    Justification: paths no longer replaces; the layout (src + tests) stays and
+    the already-covered ``src`` in paths is de-duplicated.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(
@@ -3453,7 +3750,7 @@ def test_typecheck_include_tests_ignored_when_paths_set(
     result = precommit.step_typecheck(tmp_path)
 
     assert result.passed
-    assert captured["cmd"][3:] == ["src"]
+    assert captured["cmd"][3:] == ["src", "tests"]
 
 
 def test_typecheck_list_files_respects_include_tests(tmp_path: Path) -> None:
@@ -3461,9 +3758,6 @@ def test_typecheck_list_files_respects_include_tests(tmp_path: Path) -> None:
 
     behavior class: behavior
     Justification: The inspectability half must show the same roots the step runs.
-
-    Args:
-        tmp_path: Temporary repo root.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(tmp_path, "[tool.forge.typecheck]\ninclude_tests = true\n")
@@ -3479,10 +3773,6 @@ def test_typecheck_list_files_prints_paths_and_respects_only(
 
     behavior class: behavior
     Justification: --list-files is read-only inspection; runs nothing, respects --only.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
@@ -3532,10 +3822,6 @@ def test_typecheck_diff_scope_unchanged_with_file_set_config(
 
     behavior class: behavior
     Justification: diff scope selects modified files first; file_set does not apply.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
@@ -9902,9 +10188,9 @@ def _real_selection(repo: Path, step: str, scope: str) -> set[str]:
     elif step == "test_naming_check":
         selected = verify_test_naming._resolve_test_files(repo, None, scope)
     elif step == "typecheck":
-        selected = config.select_diff_files(
-            repo, roots=config.resolve_tool_roots(repo, "typecheck")
-        )
+        # Derived from the step's own resolver, never re-implemented: a
+        # hand-rolled recipe goes stale together with the note it checks.
+        selected = list(precommit.resolve_typecheck_selection(repo).paths)
     elif step == "layering":
         # The audit weighs graph modules (walked from its roots) that the
         # diff touches.
@@ -9951,6 +10237,10 @@ def test_untracked_note_selects_what_the_step_selects_once_tracked(
     (tmp_path / "pyproject.toml").write_text(
         '[tool.forge]\nsource_dirs = ["src"]\ntest_dirs = ["tests"]\n'
         'exclude = ["src/vendor"]\n'
+        # Typecheck in diff scope, with test dirs in play: both are inputs to
+        # its selection, so the note must honour them.
+        '[tool.forge.precommit.scope_overrides]\ntypecheck = "diff"\n'
+        "[tool.forge.typecheck]\ninclude_tests = true\n"
     )
     # ruff's own exclusion: fix-forge-ruff still names the file to ruff,
     # which checks a named file anyway, so it must stay in both selections.
@@ -10007,6 +10297,327 @@ def test_per_step_line_says_not_counted_for_the_changelog_check() -> None:
     assert result.output.endswith(
         "NOTE: 1 untracked file(s) not counted by this step: `changelog.d/a.added.md`\n"
     )
+
+
+# ---------------------------------------------------------------------------
+# typecheck.overrides — per-subtree severity
+# ---------------------------------------------------------------------------
+
+_TWO_SUBTREE_OVERRIDES = (
+    "[tool.forge.typecheck]\n"
+    'paths = ["src"]\n'
+    "blocking = true\n"
+    '[tool.forge.typecheck.overrides."src/legacy"]\n'
+    "blocking = false\n"
+    '[tool.forge.typecheck.overrides."src/legacy/strict"]\n'
+    "blocking = true\n"
+)
+
+
+def test_validate_overrides_returns_effective_blocking_per_prefix(
+    tmp_path: Path,
+) -> None:
+    """Each prefix maps to its own blocking, falling back to the step's."""
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck.overrides."src/a"]\nblocking = false\n'
+        '[tool.forge.typecheck.overrides."src/b"]\n',
+    )
+    assert precommit._validate_overrides(tmp_path, blocking=True) == {
+        "src/a": False,
+        "src/b": True,
+    }
+
+
+def test_validate_overrides_empty_when_nothing_configured(tmp_path: Path) -> None:
+    """No overrides table means no per-prefix severities."""
+    _write_pyproject(tmp_path, "[tool.forge.typecheck]\n")
+    assert precommit._validate_overrides(tmp_path, blocking=True) == {}
+
+
+@pytest.mark.parametrize(
+    ("body", "fragment"),
+    [
+        ('[tool.forge.typecheck]\noverrides = "src/legacy"\n', "must be a table"),
+        (
+            '[tool.forge.typecheck.overrides]\n"src/legacy" = "loose"\n',
+            'overrides."src/legacy"',
+        ),
+        (
+            '[tool.forge.typecheck.overrides."src/legacy"]\nexclude = ["x"]\n',
+            "exclude",
+        ),
+        (
+            '[tool.forge.typecheck.overrides."src/legacy"]\nblocking = "nope"\n',
+            'overrides."src/legacy"',
+        ),
+    ],
+    ids=["non-table-overrides", "non-table-section", "unknown-key", "bad-blocking"],
+)
+def test_validate_overrides_refuses_unusable_shapes(
+    tmp_path: Path, body: str, fragment: str
+) -> None:
+    """A malformed override is refused, naming where it went wrong.
+
+    Args:
+        body: pyproject.toml text holding the malformed override.
+        fragment: Text the refusal message must contain.
+    """
+    _write_pyproject(tmp_path, body)
+    with pytest.raises(ConfigValueError) as exc:
+        precommit._validate_overrides(tmp_path, blocking=False)
+    assert fragment in str(exc.value)
+
+
+def test_validate_overrides_unknown_key_lists_the_allowed_one(
+    tmp_path: Path,
+) -> None:
+    """Only ``blocking`` may be overridden, and the refusal says so."""
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck.overrides."src/legacy"]\nexclude = ["x"]\n',
+    )
+    with pytest.raises(ConfigValueError, match=r"may set: blocking"):
+        precommit._validate_overrides(tmp_path, blocking=False)
+
+
+def test_step_typecheck_reports_bad_override_even_when_roots_resolve_to_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A bad override is reported before the empty-roots finding.
+
+    behavior class: behavior
+    Justification: regression pin — validating while selecting made the
+    empty selection report first, hiding the real mistake.
+
+    MOCK SETUP: pyrefly present; no roots exist so the selection is empty.
+    """
+    _present(monkeypatch)
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck]\npaths = ["nonexistent"]\n'
+        '[tool.forge.typecheck.overrides."src/legacy"]\nblocking = "nope"\n',
+    )
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert 'overrides."src/legacy"' in result.output
+    assert "no files selected" not in result.output
+
+
+def test_override_groups_longest_prefix_wins_without_cascade(
+    tmp_path: Path,
+) -> None:
+    """Each file takes its longest matching prefix; unmatched take the step's."""
+    _write_pyproject(tmp_path, _TWO_SUBTREE_OVERRIDES)
+    groups = dict(
+        precommit._override_groups(
+            tmp_path,
+            (
+                "src/core.py",
+                "src/legacy/old.py",
+                "src/legacy/strict/new.py",
+            ),
+            blocking=True,
+            warn_unused=False,
+        )
+    )
+    assert groups[False] == ("src/legacy/old.py",)
+    assert groups[True] == ("src/core.py", "src/legacy/strict/new.py")
+
+
+def test_override_groups_without_overrides_is_one_group(tmp_path: Path) -> None:
+    """No overrides means one checker pass over every file at the step's severity."""
+    _write_pyproject(tmp_path, "[tool.forge.typecheck]\n")
+    assert precommit._override_groups(
+        tmp_path, ("a.py", "b.py"), blocking=False, warn_unused=True
+    ) == ((False, ("a.py", "b.py")),)
+
+
+def test_override_groups_prefix_is_a_directory_not_a_name_prefix(
+    tmp_path: Path,
+) -> None:
+    """``src/leg`` does not capture ``src/legacy/x.py``."""
+    _write_pyproject(
+        tmp_path, '[tool.forge.typecheck.overrides."src/leg"]\nblocking = false\n'
+    )
+    assert precommit._override_groups(
+        tmp_path, ("src/legacy/x.py",), blocking=True, warn_unused=False
+    ) == ((True, ("src/legacy/x.py",)),)
+
+
+def test_override_groups_warns_about_unused_prefix_only_when_asked(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``warn_unused`` names a prefix that matched nothing; off, it stays silent."""
+    _write_pyproject(
+        tmp_path, '[tool.forge.typecheck.overrides."src/ghost"]\nblocking = false\n'
+    )
+    with caplog.at_level("WARNING", logger="forge.precommit"):
+        precommit._override_groups(
+            tmp_path, ("src/a.py",), blocking=True, warn_unused=False
+        )
+    assert not caplog.records
+    with caplog.at_level("WARNING", logger="forge.precommit"):
+        precommit._override_groups(
+            tmp_path, ("src/a.py",), blocking=True, warn_unused=True
+        )
+    assert any("src/ghost" in r.getMessage() for r in caplog.records)
+
+
+def _stub_pyrefly_runs(
+    monkeypatch: pytest.MonkeyPatch, failing: set[str]
+) -> list[list[str]]:
+    """Stub ``_run``, recording each argv; a pass fails if it names a *failing* file.
+
+    Args:
+        failing: Files whose presence in an argv makes that run fail.
+
+    Returns:
+        The list that records each argv `_run` receives.
+    """
+    runs: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kw: object) -> tuple[bool, str]:
+        runs.append(cmd)
+        bad = failing & set(cmd)
+        return (not bad, f"error in {sorted(bad)}" if bad else "0 errors")
+
+    monkeypatch.setattr(precommit, "_run", _fake_run)
+    return runs
+
+
+def _diff_repo_with_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, step_blocking: bool
+) -> None:
+    """Write a diff-scope repo with one lax subtree touched alongside core code.
+
+    Args:
+        step_blocking: Step-level `blocking`; the lax subtree gets the opposite.
+    """
+    for rel in ("src/core.py", "src/legacy/old.py"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text("x = 1\n", encoding="utf-8")
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.precommit]\nscope = "diff"\n'
+        '[tool.forge.typecheck]\npaths = ["src"]\n'
+        f"blocking = {str(step_blocking).lower()}\n"
+        '[tool.forge.typecheck.overrides."src/legacy"]\n'
+        f"blocking = {str(not step_blocking).lower()}\n",
+    )
+    _present(monkeypatch)
+    monkeypatch.setattr(
+        config,
+        "get_modified_files",
+        lambda **_kw: ["src/core.py", "src/legacy/old.py"],
+    )
+
+
+def test_step_typecheck_runs_one_pass_per_severity_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Files of differing severity are checked in separate pyrefly runs.
+
+    MOCK SETUP: diff scope, ``get_modified_files`` stubbed to two files in
+    different subtrees; ``_run`` records argv and always passes.
+    """
+    _diff_repo_with_overrides(tmp_path, monkeypatch, step_blocking=True)
+    runs = _stub_pyrefly_runs(monkeypatch, failing=set())
+    result = precommit.step_typecheck(tmp_path)
+    assert result.passed
+    assert sorted(runs) == [
+        ["pyrefly", "check", "--", "src/core.py"],
+        ["pyrefly", "check", "--", "src/legacy/old.py"],
+    ]
+
+
+def test_step_typecheck_blocking_group_failure_blocks_even_with_advisory_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failure in a blocking group fails the commit though another only advises."""
+    _diff_repo_with_overrides(tmp_path, monkeypatch, step_blocking=True)
+    _stub_pyrefly_runs(monkeypatch, failing={"src/core.py", "src/legacy/old.py"})
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert not result.non_blocking
+    assert "src/core.py" in result.output
+    assert "src/legacy/old.py" in result.output
+
+
+def test_step_typecheck_advisory_only_failure_stays_non_blocking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When only the advisory group fails, the result fails but does not block."""
+    _diff_repo_with_overrides(tmp_path, monkeypatch, step_blocking=True)
+    _stub_pyrefly_runs(monkeypatch, failing={"src/legacy/old.py"})
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert result.non_blocking
+
+
+def test_step_typecheck_refuses_overrides_when_walking_directories(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Overrides with directory walking are refused, not silently ignored.
+
+    MOCK SETUP: pyrefly present; ``_run`` records calls so the test proves
+    the checker never starts.
+    """
+    (tmp_path / "src").mkdir()
+    _write_pyproject(
+        tmp_path,
+        '[tool.forge.typecheck]\npaths = ["src"]\n'
+        '[tool.forge.typecheck.overrides."src/legacy"]\nblocking = false\n',
+    )
+    _present(monkeypatch)
+    runs = _stub_pyrefly_runs(monkeypatch, failing=set())
+    result = precommit.step_typecheck(tmp_path)
+    assert not result.passed
+    assert "overrides" in result.output
+    assert 'file_set = "tracked"' in result.output
+    assert runs == []
+
+
+def test_step_typecheck_unused_override_warns_in_whole_tree_run_not_in_diff(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An unmatched prefix is named when every file is in view, never in a diff.
+
+    behavior class: behavior
+    Justification: in a diff run an untouched override is the normal case,
+    so warning there would fire on nearly every commit.
+    """
+    init_git_repo(tmp_path)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+    body = (
+        '[tool.forge.typecheck]\nfile_set = "tracked"\npaths = ["src"]\n'
+        '[tool.forge.typecheck.overrides."src/ghost"]\nblocking = false\n'
+    )
+    _write_pyproject(tmp_path, body)
+    commit_all(tmp_path, "seed")
+    _present(monkeypatch)
+    _stub_pyrefly_runs(monkeypatch, failing=set())
+
+    with caplog.at_level("WARNING", logger="forge.precommit"):
+        assert precommit.resolve_typecheck_selection(tmp_path).is_diff is False
+        precommit.step_typecheck(tmp_path)
+    assert any("src/ghost" in r.getMessage() for r in caplog.records)
+
+    caplog.clear()
+    _write_pyproject(tmp_path, '[tool.forge.precommit]\nscope = "diff"\n' + body)
+    monkeypatch.setattr(config, "get_modified_files", lambda **_kw: ["src/a.py"])
+    with caplog.at_level("WARNING", logger="forge.precommit"):
+        assert precommit.resolve_typecheck_selection(tmp_path).is_diff is True
+        precommit.step_typecheck(tmp_path)
+    assert not [r for r in caplog.records if "src/ghost" in r.getMessage()]
+
+
+# ---------------------------------------------------------------------------
+# _resolve_argv — env-first CLI resolution
+# ---------------------------------------------------------------------------
 
 
 def test_resolve_argv_launches_forge_scripts_via_running_interpreter() -> None:

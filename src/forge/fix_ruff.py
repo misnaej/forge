@@ -4,9 +4,9 @@ Owns the **ruff phase** of the forge pre-commit sequence (FOUNDATION §13,
 single responsibility):
 
 1. Resolve scan roots via :func:`forge.config.resolve_tool_roots` —
-   granular ``[tool.forge.ruff].paths`` → repo-wide
-   ``[tool.forge].source_dirs + test_dirs`` → smart auto-detect (the same
-   roots every layout-aware forge tool uses).
+   repo-wide ``[tool.forge].source_dirs + test_dirs`` (or smart
+   auto-detect), plus whatever ``[tool.forge.ruff].paths``
+   adds (the same roots every layout-aware forge tool uses).
 2. Run ``ruff format`` in-place.
 3. Run ``ruff check --fix --unsafe-fixes``. Unsafe fixes are on by
    default; forge always applies them.

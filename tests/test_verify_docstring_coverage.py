@@ -266,7 +266,11 @@ def test_scan_paths_defaults_to_repo_layout(tmp_path: Path) -> None:
 
 
 def test_scan_paths_per_tool_override_wins(tmp_path: Path) -> None:
-    """``[tool.forge.docstring_coverage].paths`` overrides the repo layout."""
+    """``[tool.forge.docstring_coverage].paths`` adds to the repo layout.
+
+    Pins that ``paths`` is additive for every layout-aware tool, not only
+    typecheck: the declared root stays scanned and the extra follows it.
+    """
     (tmp_path / "src").mkdir()
     (tmp_path / "only").mkdir()
     _write_forge_toml(
@@ -274,11 +278,18 @@ def test_scan_paths_per_tool_override_wins(tmp_path: Path) -> None:
         'source_dirs = ["src"]\n[tool.forge.docstring_coverage]\npaths = ["only"]',
     )
     result = verify_docstring_coverage._scan_paths(tmp_path)
-    assert result == [str((tmp_path / "only").resolve())]
+    assert result == [
+        str((tmp_path / "src").resolve()),
+        str((tmp_path / "only").resolve()),
+    ]
 
 
 def test_scan_paths_honors_configured_paths(tmp_path: Path) -> None:
-    """``[tool.forge.docstring_coverage].paths`` overrides the default roots."""
+    """``[tool.forge.docstring_coverage].paths`` adds to the auto-detected roots.
+
+    Detected ``src`` comes first; ``projects`` is appended, and ``src`` named
+    again in ``paths`` is de-duplicated rather than scanned twice.
+    """
     (tmp_path / "projects").mkdir()
     (tmp_path / "src").mkdir()
     _write_forge_toml(
@@ -286,8 +297,8 @@ def test_scan_paths_honors_configured_paths(tmp_path: Path) -> None:
     )
     result = verify_docstring_coverage._scan_paths(tmp_path)
     assert result == [
-        str((tmp_path / "projects").resolve()),
         str((tmp_path / "src").resolve()),
+        str((tmp_path / "projects").resolve()),
     ]
 
 

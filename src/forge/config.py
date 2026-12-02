@@ -673,25 +673,99 @@ def load_config(repo_root: Path) -> ForgeConfig:
     """
     section = read_tool_forge_section(repo_root)
     source_dirs = (
-        list(section["source_dirs"])
+        str_list(section, "source_dirs", where="tool.forge")
         if "source_dirs" in section
         else detect_source_dirs(repo_root)
     )
     test_dirs = (
-        list(section["test_dirs"])
+        str_list(section, "test_dirs", where="tool.forge")
         if "test_dirs" in section
         else detect_test_dirs(repo_root)
     )
-    raw_exclude = section.get("exclude", [])
-    # Guard the common footgun: ``exclude = "vendor"`` (a bare string, brackets
-    # forgotten) would otherwise iterate into ``["v", "e", ...]``. Only a list
-    # of globs is meaningful; anything else degrades to no excludes.
-    exclude = [str(p) for p in raw_exclude] if isinstance(raw_exclude, list) else []
+    exclude = str_list(section, "exclude", where="tool.forge")
     return ForgeConfig(
         base_branch=section.get("base_branch", DEFAULT_BASE_BRANCH),
         source_dirs=source_dirs,
         test_dirs=test_dirs,
         exclude=exclude,
+    )
+
+
+class ConfigValueError(ValueError):
+    """A ``[tool.forge]`` value has a shape it cannot be used with.
+
+    Raised rather than degraded, because the degradation is what hides the
+    mistake: a bare string where a list belongs iterates into its own
+    characters, every character drops as a missing path, and a gate reading
+    the result reports nothing to do. The reader turns this into its own
+    loud failure (a step into a failing result, a CLI into a non-zero exit).
+    """
+
+
+def str_list(section: dict, key: str, *, where: str) -> list[str]:
+    """Read *key* from *section* as a list of strings, refusing other shapes.
+
+    The one place a configured path list is read, so the bare-string footgun
+    (``source_dirs = "src"``, brackets forgotten) is caught the same way
+    wherever it appears instead of each caller degrading it differently.
+
+    Args:
+        section: The TOML table to read from.
+        key: Key within *section*; absent means an empty list, which is a
+            legitimate "nothing configured", unlike a malformed value.
+        where: Dotted table name for the message, e.g. ``"tool.forge"``.
+
+    Returns:
+        The values as strings, in declared order; empty when *key* is absent.
+
+    Raises:
+        ConfigValueError: When the value is present but not a list, or holds
+            an entry that is not a string.
+    """
+    if key not in section:
+        return []
+    raw = section[key]
+    if isinstance(raw, str) or not isinstance(raw, list):
+        shown = raw if isinstance(raw, str) else type(raw).__name__
+        msg = (
+            f"[{where}].{key} must be a list of paths, not {shown!r}. "
+            f"Write {key} = [{raw!r}] rather than {key} = {raw!r}."
+            if isinstance(raw, str)
+            else f"[{where}].{key} must be a list of paths, not {shown}."
+        )
+        raise ConfigValueError(msg)
+    bad = [entry for entry in raw if not isinstance(entry, str)]
+    if bad:
+        msg = (
+            f"[{where}].{key} must hold paths as strings; found "
+            f"{', '.join(repr(entry) for entry in bad)}."
+        )
+        raise ConfigValueError(msg)
+    return [str(entry) for entry in raw]
+
+
+#: Roots already reported this process, so a root dropped once is named
+#: once. Every layout-aware tool resolves roots, and the resolver runs more
+#: than once per commit, so warning per call would print the same line a
+#: dozen times and train the reader to skip it.
+_WARNED_ROOTS: set[tuple[str, str]] = set()
+
+
+def _warn_dropped_root(root: str, reason: str) -> None:
+    """Warn once that *root* was dropped from a scan, with *reason*.
+
+    Args:
+        root: The configured path that will not be scanned.
+        reason: Why it was dropped, in words the author can act on.
+    """
+    if (root, reason) in _WARNED_ROOTS:
+        return
+    _WARNED_ROOTS.add((root, reason))
+    logger.warning(
+        "scan root %r is %s — it will not be scanned. A renamed or deleted "
+        "root silently shrinks what every layout-aware check looks at.",
+        root,
+        reason,
     )
 
 
@@ -714,13 +788,93 @@ def _existing_dirs(repo_root: Path, dirs: list[str]) -> list[str]:
     out: list[str] = []
     for d in dict.fromkeys(dirs):
         if not d.strip() or d.lstrip().startswith("-"):
-            logger.debug("dropping scan root %r — blank or option-like", d)
+            _warn_dropped_root(d, "blank or option-like")
             continue
         resolved = (repo_root / d).resolve()
         if not (resolved.is_relative_to(root) and resolved.exists()):
-            logger.debug("dropping scan root %r — outside repo or missing", d)
+            _warn_dropped_root(d, "outside the repo or missing")
             continue
         out.append(d)
+    return out
+
+
+#: Tools already told that ``paths`` adds rather than replaces, so the
+#: notice lands once per tool per process instead of once per resolution.
+_WARNED_PATHS: set[str] = set()
+
+
+def _warn_paths_additive(tool: str) -> None:
+    """Warn once that *tool*'s ``paths`` now adds to the declared roots.
+
+    Args:
+        tool: Config section name the key was read from.
+    """
+    if tool in _WARNED_PATHS:
+        return
+    _WARNED_PATHS.add(tool)
+    logger.warning(
+        "[tool.forge.%s].paths adds to the declared roots; it no longer "
+        "replaces them. To scan only part of the tree, declare that part "
+        "under [tool.forge.parts] and select it with parts = [...].",
+        tool,
+    )
+
+
+def _part_dirs(
+    repo_root: Path, forge: dict, selected: list[str], *, where: str
+) -> list[str]:
+    """Resolve named layout *selected* parts to their declared directories.
+
+    ``source`` and ``tests`` are implicit parts naming the layout already
+    declared, so selecting a part is one mechanism rather than a third
+    naming concept beside ``source_dirs`` and ``test_dirs``.
+
+    Args:
+        repo_root: Git repo root.
+        forge: The ``[tool.forge]`` table.
+        selected: Part names the tool asked for, in order.
+        where: Dotted table name of the selecting tool, for messages.
+
+    Returns:
+        The directories the named parts resolve to, in selection order.
+
+    Raises:
+        ConfigValueError: When a name is neither implicit nor declared under
+            ``[tool.forge.parts]``, or a declared part reuses an implicit
+            name — either way the tool would scan something other than what
+            the author named.
+    """
+    table = forge.get("parts") if isinstance(forge.get("parts"), dict) else {}
+    if clashes := sorted(set(table) & {"source", "tests"}):
+        msg = (
+            f"[tool.forge.parts] redefines the built-in part(s) "
+            f"{', '.join(clashes)}; rename them. 'source' and 'tests' always "
+            "mean source_dirs and test_dirs."
+        )
+        raise ConfigValueError(msg)
+    implicit = {
+        "source": lambda: (
+            str_list(forge, "source_dirs", where="tool.forge")
+            or detect_source_dirs(repo_root)
+        ),
+        "tests": lambda: (
+            str_list(forge, "test_dirs", where="tool.forge")
+            or detect_test_dirs(repo_root)
+        ),
+    }
+    out: list[str] = []
+    for name in selected:
+        if name in implicit:
+            out += implicit[name]()
+        elif name in table:
+            out += str_list(table, name, where="tool.forge.parts")
+        else:
+            known = ", ".join(sorted({*implicit, *table})) or "none declared"
+            msg = (
+                f"[{where}].parts names {name!r}, which is not a declared "
+                f"part. Known parts: {known}."
+            )
+            raise ConfigValueError(msg)
     return out
 
 
@@ -734,14 +888,22 @@ def resolve_tool_roots(
 
     The single resolution every path-scanning forge tool shares (ruff,
     api-digest, docstring-coverage, doctest, typecheck), so "where is the
-    code" is answered in one place. Precedence, highest first:
+    code" is answered in one place. The result is a base plus additions, in
+    this order:
 
-    1. ``[tool.forge.<tool>].paths`` — the tool's own granular override
-       (a full replacement; tests are the caller's to include in it).
-    2. ``[tool.forge].source_dirs`` (plus ``test_dirs`` when *include_tests*)
-       — the repo-wide definition every tool shares.
-    3. Smart auto-detect (:func:`detect_source_dirs` / :func:`detect_test_dirs`)
-       — used only when neither of the above is set.
+    1. Base, first match wins:
+
+       - ``[tool.forge.<tool>].parts`` — named groups from
+         ``[tool.forge.parts]`` (``source`` and ``tests`` are implicit);
+         *include_tests* does not apply, the named parts are the roots.
+       - ``[tool.forge].source_dirs`` (plus ``test_dirs`` when
+         *include_tests*) — the repo-wide definition every tool shares.
+       - Smart auto-detect (:func:`detect_source_dirs` /
+         :func:`detect_test_dirs`) — when neither of the above is set.
+
+    2. Additions: ``[tool.forge.<tool>].paths`` adds to the base and never
+       replaces it; it logs a one-time notice per tool, because it used to
+       replace.
 
     Explicit CLI arguments (e.g. ``--roots``, ruff's positional dirs) are a
     higher override still and are handled by each CLI before calling this.
@@ -756,21 +918,32 @@ def resolve_tool_roots(
     Returns:
         Existing in-repo directory paths to scan, de-duplicated. ``[]`` when
         nothing resolves (the caller decides whether that is a skip).
+
+    Raises:
+        ConfigValueError: When ``parts`` or ``paths`` is not a list of
+            strings, or ``parts`` names an unknown part.
     """
     forge = read_tool_forge_section(repo_root)
-    tool_section = forge.get(tool)
-    if isinstance(tool_section, dict):
-        granular = tool_section.get("paths")
-        if isinstance(granular, list):
-            return _existing_dirs(repo_root, [str(p) for p in granular])
+    raw_section = forge.get(tool)
+    tool_section = raw_section if isinstance(raw_section, dict) else {}
+    where = f"tool.forge.{tool}"
 
-    declared = declared_layout_dirs(repo_root, include_tests=include_tests)
-    if declared is not None:
-        return declared
-    roots = detect_source_dirs(repo_root)
-    if include_tests:
-        roots += detect_test_dirs(repo_root)
-    return _existing_dirs(repo_root, roots)
+    selected = str_list(tool_section, "parts", where=where)
+    if selected:
+        base = _part_dirs(repo_root, forge, selected, where=where)
+    else:
+        declared = declared_layout_dirs(repo_root, include_tests=include_tests)
+        if declared is None:
+            base = detect_source_dirs(repo_root)
+            if include_tests:
+                base += detect_test_dirs(repo_root)
+        else:
+            base = declared
+
+    extra = str_list(tool_section, "paths", where=where)
+    if extra:
+        _warn_paths_additive(tool)
+    return _existing_dirs(repo_root, [*base, *extra])
 
 
 def declared_layout_dirs(
@@ -798,10 +971,10 @@ def declared_layout_dirs(
     forge = read_tool_forge_section(repo_root)
     if "source_dirs" not in forge:
         return None
-    roots = [str(p) for p in forge["source_dirs"]]
+    roots = str_list(forge, "source_dirs", where="tool.forge")
     if include_tests:
         if "test_dirs" in forge:
-            roots += [str(p) for p in forge["test_dirs"]]
+            roots += str_list(forge, "test_dirs", where="tool.forge")
         else:
             roots += detect_test_dirs(repo_root)
     return _existing_dirs(repo_root, roots)
@@ -810,9 +983,10 @@ def declared_layout_dirs(
 def resolve_test_naming_roots(repo_root: Path) -> list[str]:
     """Resolve the *test-only* roots the test-naming check scans.
 
-    Mirrors :func:`resolve_tool_roots`'s precedence but for the test tree
-    alone: a ``[tool.forge.test_naming_check].paths`` override wins, else
-    the repo-wide ``[tool.forge].test_dirs``. Test naming scans tests only,
+    Mirrors :func:`resolve_tool_roots`'s rule but for the test tree alone:
+    the repo-wide ``[tool.forge].test_dirs``, plus whatever
+    ``[tool.forge.test_naming_check].paths`` adds (it does not replace
+    ``test_dirs``). Test naming scans tests only,
     so it must not pull in source roots the way
     ``resolve_tool_roots(include_tests=True)`` would. Shared by the check
     itself and by pre-commit's untracked-file note, which must name the
@@ -823,11 +997,22 @@ def resolve_test_naming_roots(repo_root: Path) -> list[str]:
 
     Returns:
         Repo-relative test-directory roots.
+
+    Raises:
+        ConfigValueError: When ``paths`` is not a list of strings.
     """
-    tool = read_tool_forge_section(repo_root).get("test_naming_check")
-    if isinstance(tool, dict) and isinstance(tool.get("paths"), list):
-        return [str(p) for p in tool["paths"]]
-    return load_config(repo_root).test_dirs
+    forge = read_tool_forge_section(repo_root)
+    tool = forge.get("test_naming_check")
+    section = tool if isinstance(tool, dict) else {}
+    where = "tool.forge.test_naming_check"
+    extra = str_list(section, "paths", where=where)
+    if extra:
+        _warn_paths_additive("test_naming_check")
+    # Not routed through `resolve_tool_roots`: this check scans test roots
+    # only, where that resolver answers source-or-source-plus-tests. The
+    # `paths` rule is the shared one either way, so it is read the same way
+    # here rather than kept as a second meaning of one key.
+    return [*load_config(repo_root).test_dirs, *extra]
 
 
 def filter_under_roots(files: list[str], roots: list[str]) -> list[str]:
@@ -958,9 +1143,9 @@ def select_diff_files(
     here instead of each hand-rolling a ``get_modified_files`` recipe. The
     knobs stay per-step *by design*, not accident: root-restriction and
     exclude-globbing legitimately differ (test-naming only wants test dirs;
-    ``[tool.forge].exclude`` is scoped to the two whole-tree steps, while
-    ruff/typecheck own their exclusions via ``ruff.toml`` / pyrefly's
-    ``project_excludes``). ``drop_deleted`` is the one behavior every step
+    ``[tool.forge].exclude`` is applied by the two whole-tree steps and by
+    typecheck, while ruff owns its exclusions via ``ruff.toml``).
+    ``drop_deleted`` is the one behavior every step
     shares: a path deleted in the diff still appears in
     ``git diff --name-only`` but errors when handed to a tool that opens it.
 
@@ -975,8 +1160,8 @@ def select_diff_files(
         roots: When given, restrict the diff to files under these roots
             (each becomes a path prefix). A root of ``"."`` — or ``None`` —
             means no restriction (the whole diff).
-        apply_exclude: Apply the ``[tool.forge].exclude`` globs. Only the
-            two whole-tree steps set this; ruff/typecheck leave it off.
+        apply_exclude: Apply the ``[tool.forge].exclude`` globs. The two
+            whole-tree steps and typecheck set this; ruff leaves it off.
         drop_deleted: Drop paths that no longer exist on disk (deletions in
             the diff). Default on — a deleted file has nothing to check.
         suffix: File suffix filter, forwarded to ``get_modified_files``.

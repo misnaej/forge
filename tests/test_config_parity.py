@@ -72,6 +72,9 @@ _NONLITERAL_SECTIONS: dict[tuple[str, str], str] = {
     ("precommit.py", "config.read_tool_forge_section(repo_root, step)"): (
         "_forge_step_config forwards its `step` parameter; callers pass literals"
     ),
+    ("precommit.py", "_forge_step_config(repo_root, step)"): (
+        "_step_is_blocking forwards its `step` parameter; callers pass literals"
+    ),
 }
 
 
@@ -305,6 +308,16 @@ def _call_reads(tree: ast.AST) -> set[tuple[str, str]]:
             tool = _str_arg(node, 1)
             if tool is not None:
                 reads.add((tool, "paths"))
+                # The resolver also reads parts for every tool, but only the
+                # tools the registry documents it for are modelled: modelling
+                # it everywhere would demand a registry row per tool.
+                if (tool, "parts") in _declared_reads():
+                    reads.add((tool, "parts"))
+        elif name == "_step_is_blocking":
+            # Reads [tool.forge.<step>].blocking through the shared parser.
+            step = _str_arg(node, 1)
+            if step is not None:
+                reads.add((step, "blocking"))
         elif name == "resolve_test_naming_roots":
             reads.add(("test_naming_check", "paths"))
     return reads
@@ -473,6 +486,13 @@ def test_nonliteral_section_calls_are_reported_with_their_line() -> None:
     assert _nonliteral_section_calls(source) == [
         (3, "_forge_step_config(root, name)"),
     ]
+
+
+def test_step_is_blocking_call_implies_a_blocking_read() -> None:
+    """``_step_is_blocking(root, 'x', ...)`` reads ``[tool.forge.x].blocking``."""
+    assert _scan_source("_step_is_blocking(root, 'doctest', default=False)\n") == {
+        ("doctest", "blocking"),
+    }
 
 
 def test_stale_entries_names_allowlist_keys_matching_no_read() -> None:

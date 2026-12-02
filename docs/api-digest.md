@@ -586,7 +586,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_model_file_in_repo(repo_root: Path, relative: str) -> Path | None` _(internal)_ — Resolve a model-file path, refusing one that leaves the repository.
 - `resolve_model_section(repo_root: Path) -> dict | None` — Resolve the C4 model table — a model file overlaid with inline keys.
 - `load_config(repo_root: Path) -> ForgeConfig` — Read ``[tool.forge]`` from *repo_root*'s ``pyproject.toml``.
+- `class ConfigValueError` — A ``[tool.forge]`` value has a shape it cannot be used with.
+- `str_list(section: dict, key: str, *, where: str) -> list[str]` — Read *key* from *section* as a list of strings, refusing other shapes.
+- `_warn_dropped_root(root: str, reason: str) -> None` _(internal)_ — Warn once that *root* was dropped from a scan, with *reason*.
 - `_existing_dirs(repo_root: Path, dirs: list[str]) -> list[str]` _(internal)_ — Filter *dirs* to existing in-repo paths, de-duplicated, order-preserving.
+- `_warn_paths_additive(tool: str) -> None` _(internal)_ — Warn once that *tool*'s ``paths`` now adds to the declared roots.
+- `_part_dirs(repo_root: Path, forge: dict, selected: list[str], *, where: str) -> list[str]` _(internal)_ — Resolve named layout *selected* parts to their declared directories.
 - `resolve_tool_roots(repo_root: Path, tool: str, *, include_tests: bool = False) -> list[str]` — Resolve the scan roots a layout-consuming *tool* should use.
 - `declared_layout_dirs(repo_root: Path, *, include_tests: bool = True) -> list[str] | None` — Return the explicitly declared layout dirs, or ``None`` if undeclared.
 - `resolve_test_naming_roots(repo_root: Path) -> list[str]` — Resolve the *test-only* roots the test-naming check scans.
@@ -2052,6 +2057,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_color(code: str) -> str` _(internal)_ — Return *code* if stdout is a TTY, else an empty string.
 - `class StepResult` — Outcome of a single pre-commit step.
 - `class StepDef` — A registry entry: a step's name, function, default state, and content class.
+- `parse_blocking(raw: object, *, default: bool, where: str) -> bool` — Resolve a ``blocking`` setting to whether the step fails the commit.
+- `_step_is_blocking(repo_root: Path, step: str, *, default: bool) -> bool` _(internal)_ — Return whether *step* must fail the commit, per its config.
 - `_forge_step_config(repo_root: Path, step: str) -> dict[str, object]` _(internal)_ — Return the ``[tool.forge.<step>]`` table, or ``{}`` when absent.
 - `_resolve_scope(repo_root: Path, step: str) -> str` _(internal)_ — Resolve a step's file-selection scope: per-step override → global → ``"all"``.
 - `_resolve_argv(cmd: list[str]) -> list[str]` _(internal)_ — Resolve *cmd*'s executable from the running install/env first.
@@ -2097,6 +2104,10 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_doctest(repo_root: Path) -> StepResult` — Run ``pytest --doctest-modules`` over docstring examples (opt-in).
 - `_typecheck_file_set(repo_root: Path) -> str` _(internal)_ — Return the configured ``[tool.forge.typecheck].file_set`` mode.
 - `_typecheck_include_tests(repo_root: Path) -> bool` _(internal)_ — Return whether typecheck scans test dirs alongside source dirs.
+- `_validate_overrides(repo_root: Path, *, blocking: bool) -> dict[str, bool]` _(internal)_ — Check every subtree override's shape, before anything is selected.
+- `_override_groups(repo_root: Path, files: tuple[str, ...], *, blocking: bool, warn_unused: bool) -> tuple[tuple[bool, tuple[str, ...]], ...]` _(internal)_ — Group *files* by the effective blocking their subtree override sets.
+- `class TypecheckSelection` — What the type checker will look at, and why it might be nothing.
+- `resolve_typecheck_selection(repo_root: Path) -> TypecheckSelection` — Resolve what the type checker checks, as one linear narrowing.
 - `_file_set_for_step(repo_root: Path, step: str) -> list[str] | None` _(internal)_ — Return the exact paths *step* would hand its tool, or ``None``.
 - `step_typecheck(repo_root: Path) -> StepResult` — Run pyrefly over the resolved scope (opt-in).
 - `step_doc_consistency(repo_root: Path) -> StepResult` — Run ``verify-forge-doc-consistency`` — doc claims vs repo state (opt-in).
@@ -2138,7 +2149,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_split_csv(values: Sequence[str]) -> list[str]` _(internal)_ — Flatten repeatable / comma-separated CLI values into a clean name list.
 - `_capped(output: str) -> str` _(internal)_ — Return *output* trimmed to the shared evidence cap.
 - `_echo_ci_output_enabled(repo_root: Path) -> bool` _(internal)_ — Return ``[tool.forge.precommit].echo_ci_output``, defaulting to ``True``.
-- `_emit_human_summary(results: list[StepResult], blocking_failures: list[StepResult], non_blocking_warnings: list[StepResult], *, untracked: Sequence[tuple[str, tuple[str, ...]]] = (), echo_ci_output: bool = True) -> None` _(internal)_ — Print the human-readable pre-commit summary (non-JSON mode).
+- `_emit_human_summary(results: list[StepResult], *, untracked: Sequence[tuple[str, tuple[str, ...]]] = (), echo_ci_output: bool = True, timing_log: str = 'precommit_timing') -> None` _(internal)_ — Print the human-readable pre-commit summary (non-JSON mode).
 - `_forced_steps(only: list[str]) -> Iterator[None]` _(internal)_ — Force explicitly named steps to run, then restore the environment.
 - `_log_has_producer(stem: str, step_names: frozenset[str]) -> bool` _(internal)_ — Return whether something forge runs still writes ``<stem>.log``.
 - `freshness_verdicts(root: Path) -> dict[str, str]` — Return each ``code_health/`` log's freshness verdict against the working tree.

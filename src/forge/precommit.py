@@ -83,7 +83,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from importlib import resources
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from forge import config, intake, pip_audit_json
 from forge.audit.common import select_like_audit
@@ -102,7 +102,11 @@ from forge.changelog_fragments import (
 )
 from forge.changelog_fragments import check_pending as check_pending_fragments
 from forge.changelog_fragments import check_staged as check_staged_fragments
-from forge.config import installed_console_scripts, resolve_model_section
+from forge.config import (
+    ConfigValueError,
+    installed_console_scripts,
+    resolve_model_section,
+)
 from forge.continuation_state import write_state
 from forge.emergency_state import active_state
 from forge.gen_common import CONFIG_DOC, CONFIG_DOC_START, HELP_UNAVAILABLE_MARKER
@@ -247,6 +251,68 @@ class StepDef:
     default_on: bool = True
     checks_files: bool = True
     reads_index: bool = False
+
+
+#: The value that makes a step block only where a human will never see a
+#: warning scroll past.
+BLOCKING_IN_CI: Final[str] = "ci"
+
+
+def parse_blocking(raw: object, *, default: bool, where: str) -> bool:
+    """Resolve a ``blocking`` setting to whether the step fails the commit.
+
+    One reader for every step's gate, because ``bool()`` on a configured
+    value accepts anything: ``blocking = "false"`` and ``blocking = "ci"``
+    both read as true, so a typo silently makes an advisory step mandatory
+    or a mandatory one unenforceable. Only a boolean or ``"ci"`` means
+    anything here, and anything else is the author's mistake rather than a
+    value to guess at.
+
+    Args:
+        raw: The configured value, or ``None`` when the key is absent.
+        default: What an absent key means for this step.
+        where: Dotted table name for the message, e.g. ``"tool.forge.doctest"``.
+
+    Returns:
+        ``True`` when the step must fail the commit. ``"ci"`` resolves
+        through :func:`forge.run_context.is_ci`, so the same tree warns at a
+        workstation and fails where nobody is watching the output.
+
+    Raises:
+        ConfigValueError: When the value is neither a boolean nor ``"ci"``.
+    """
+    if raw is None:
+        return default
+    if isinstance(raw, bool):
+        return raw
+    if raw == BLOCKING_IN_CI:
+        return is_ci()
+    msg = (
+        f"[{where}].blocking must be true, false or {BLOCKING_IN_CI!r}, "
+        f"not {raw!r}. {BLOCKING_IN_CI!r} blocks in CI and advises locally."
+    )
+    raise ConfigValueError(msg)
+
+
+def _step_is_blocking(repo_root: Path, step: str, *, default: bool) -> bool:
+    """Return whether *step* must fail the commit, per its config.
+
+    Args:
+        repo_root: Git repo root.
+        step: Step name, naming its ``[tool.forge.<step>]`` table.
+        default: What an absent key means for this step.
+
+    Returns:
+        Whether a finding from this step fails the commit.
+
+    Raises:
+        ConfigValueError: When the configured value is unusable.
+    """
+    return parse_blocking(
+        _forge_step_config(repo_root, step).get("blocking"),
+        default=default,
+        where=f"tool.forge.{step}",
+    )
 
 
 def _forge_step_config(repo_root: Path, step: str) -> dict[str, object]:
@@ -756,9 +822,7 @@ def step_env_sync(repo_root: Path) -> StepResult:
 
         # Blocking entry-point freshness takes priority over the pin advisory.
         if missing:
-            blocking = bool(
-                _forge_step_config(repo_root, "env_sync").get("blocking", True)
-            )
+            blocking = bool(_step_is_blocking(repo_root, "env_sync", default=True))
             return StepResult(
                 name="env_sync",
                 passed=False,
@@ -1116,7 +1180,9 @@ def step_c4(repo_root: Path) -> StepResult:
             output="(no [tool.forge.c4] model — skipped)",
             skipped=True,
         )
-    blocking = bool(model.get("blocking", True))
+    blocking = parse_blocking(
+        model.get("blocking"), default=True, where="tool.forge.c4"
+    )
     passed, output = _run_gen_check(repo_root, "docs/architecture.dsl")
     return StepResult(
         name="c4",
@@ -1518,7 +1584,7 @@ def step_pip_audit(repo_root: Path) -> StepResult:
         ``[tool.forge.pip_audit].blocking`` for CVE findings, always
         ``True`` when the binary is missing.
     """
-    blocking = bool(_forge_step_config(repo_root, "pip_audit").get("blocking", False))
+    blocking = _step_is_blocking(repo_root, "pip_audit", default=False)
     reused = _reused_pip_audit(repo_root, blocking=blocking)
     if reused is not None:
         return reused
@@ -1830,9 +1896,9 @@ def step_doctest(repo_root: Path) -> StepResult:
     rot silently — forge already enforces docstring presence (ruff D),
     Args/Returns accuracy (``verify_docstrings``), and coverage
     (``docstring_coverage``), but not example *execution*. Scans the roots
-    from :func:`forge.config.resolve_tool_roots` (granular
-    ``[tool.forge.doctest].paths`` → ``[tool.forge].source_dirs`` → smart
-    auto-detect), skipping when none resolve. Non-blocking unless
+    from :func:`forge.config.resolve_tool_roots` (``[tool.forge.doctest].parts``
+    or ``[tool.forge].source_dirs`` or smart auto-detect, plus ``paths`` /
+    additions), skipping when none resolve. Non-blocking unless
     ``blocking = true``: pytest is slow and a false failure that refuses a
     commit trains ``--no-verify``.
 
@@ -1851,7 +1917,7 @@ def step_doctest(repo_root: Path) -> StepResult:
     Raises:
         SystemExit: If ``pytest`` is not on PATH.
     """
-    blocking = bool(_forge_step_config(repo_root, "doctest").get("blocking", False))
+    blocking = _step_is_blocking(repo_root, "doctest", default=False)
     paths = config.resolve_tool_roots(repo_root, "doctest")
     if not paths:
         return StepResult(
@@ -1903,8 +1969,8 @@ def _typecheck_include_tests(repo_root: Path) -> bool:
     Reads ``[tool.forge.typecheck].include_tests`` (default ``False``) and
     feeds :func:`forge.config.resolve_tool_roots`'s ``include_tests``, so
     ``source_dirs`` + ``test_dirs`` become the scan roots. Moot when
-    ``[tool.forge.typecheck].paths`` is set — ``paths`` is a full
-    replacement and tests are the caller's to include in it.
+    ``[tool.forge.typecheck].parts`` is set — the named parts are then the
+    roots; ``paths`` adds to either way.
 
     Args:
         repo_root: Git repo root.
@@ -1913,6 +1979,234 @@ def _typecheck_include_tests(repo_root: Path) -> bool:
         ``True`` when test dirs join the typecheck roots.
     """
     return bool(_forge_step_config(repo_root, "typecheck").get("include_tests", False))
+
+
+#: What a per-subtree override may set. Anything else is the author's
+#: mistake rather than a key to ignore: a misspelled override that silently
+#: does nothing is the failure this issue is about — which is also why this
+#: holds only what is actually applied, rather than everything that might
+#: one day be useful.
+OVERRIDE_KEYS: Final[frozenset[str]] = frozenset({"blocking"})
+
+
+def _validate_overrides(repo_root: Path, *, blocking: bool) -> dict[str, bool]:
+    """Check every subtree override's shape, before anything is selected.
+
+    Separate from grouping so a malformed override is reported whatever else
+    is wrong: validating while grouping means an empty selection reports
+    first and the author meets the real mistake only after fixing something
+    unrelated.
+
+    Args:
+        repo_root: Git repo root.
+        blocking: The step's own blocking, the default each override's own
+            value falls back to.
+
+    Returns:
+        The effective blocking per path prefix, empty when no override is
+        configured.
+
+    Raises:
+        ConfigValueError: When the table, one of its sections, or a
+            section's ``blocking`` is unusable.
+    """
+    table = _forge_step_config(repo_root, "typecheck").get("overrides")
+    if table is None:
+        return {}
+    if not isinstance(table, dict):
+        msg = (
+            "[tool.forge.typecheck.overrides] must be a table keyed by path "
+            'prefix, e.g. [tool.forge.typecheck.overrides."src/legacy"].'
+        )
+        raise ConfigValueError(msg)
+    resolved: dict[str, bool] = {}
+    for prefix, section in table.items():
+        where = f'tool.forge.typecheck.overrides."{prefix}"'
+        if any(ch in prefix for ch in "\r\n"):
+            # The prefix is echoed into failure text that names the table to
+            # fix. A line break in it would let the key forge a second line
+            # of output, and no real path prefix contains one.
+            msg = (
+                f"[tool.forge.typecheck.overrides] has a prefix containing a "
+                f"line break ({prefix!r}); a path prefix cannot contain one."
+            )
+            raise ConfigValueError(msg)
+        if not isinstance(section, dict):
+            msg = f"[{where}] must be a table of settings."
+            raise ConfigValueError(msg)
+        if unknown := sorted(set(section) - OVERRIDE_KEYS):
+            msg = (
+                f"[{where}] sets {', '.join(unknown)}, which an override "
+                f"cannot change. An override may set: "
+                f"{', '.join(sorted(OVERRIDE_KEYS))}."
+            )
+            raise ConfigValueError(msg)
+        resolved[prefix] = parse_blocking(
+            section.get("blocking"), default=blocking, where=where
+        )
+    return resolved
+
+
+def _override_groups(
+    repo_root: Path,
+    files: tuple[str, ...],
+    *,
+    blocking: bool,
+    warn_unused: bool,
+) -> tuple[tuple[bool, tuple[str, ...]], ...]:
+    """Group *files* by the effective blocking their subtree override sets.
+
+    The checker reports one exit code per run, so files whose severity
+    differs cannot share a run. Grouping by effective blocking keeps the
+    number of runs to the number of distinct severities — one, unless an
+    override actually changes it.
+
+    Longest matching prefix wins and there is no cascade, so a file's
+    severity is decided by exactly one override and can be read off the
+    config without composing several.
+
+    Args:
+        repo_root: Git repo root.
+        files: The selected files, repo-relative.
+        blocking: The step's own blocking, used where no override matches.
+        warn_unused: Whether to name a prefix that matched nothing. Only
+            true where *files* is every candidate: in a diff run most
+            overrides are untouched by the commit, so warning there would
+            fire on nearly every commit and say nothing.
+
+    Returns:
+        One pair per distinct effective blocking: whether it blocks, and the
+        files under it. A single pair when no override applies.
+
+    Raises:
+        ConfigValueError: When an override sets an unsupported key, or its
+            blocking value is unusable.
+    """
+    table = _forge_step_config(repo_root, "typecheck").get("overrides")
+    if not isinstance(table, dict) or not table:
+        return ((blocking, files),)
+    groups: dict[bool, list[str]] = {}
+    matched: set[str] = set()
+    for path in files:
+        prefixes: list[str] = [
+            pre for pre in table if path.startswith(pre.rstrip("/") + "/")
+        ]
+        best = max(prefixes, key=len) if prefixes else None
+        effective = blocking
+        if best is not None:
+            matched.add(best)
+            section = table[best]
+            effective = parse_blocking(
+                section.get("blocking"),
+                default=blocking,
+                where=f'tool.forge.typecheck.overrides."{best}"',
+            )
+        groups.setdefault(effective, []).append(path)
+    if warn_unused:
+        for unused in sorted(set(table) - matched):
+            logger.warning(
+                "[tool.forge.typecheck.overrides] prefix %r matched none of "
+                "the files checked — it may be misspelled or outside the "
+                "scan roots.",
+                unused,
+            )
+    return tuple((block, tuple(paths)) for block, paths in sorted(groups.items()))
+
+
+@dataclass(frozen=True)
+class TypecheckSelection:
+    """What the type checker will look at, and why it might be nothing.
+
+    One answer for both callers that need the selection: the step that runs
+    the checker and the ``--list-files`` reporter. Deriving it twice from
+    the same knobs let a knob mean one thing to the step and another to the
+    report of it.
+
+    Attributes:
+        paths: Files to check, or directories when *walks_dirs* is true.
+        walks_dirs: Whether the checker walks directories itself. It decides
+            the argv, and only explicit files can carry per-file exclusions.
+        empty_reason: Why nothing was selected, in words the author can act
+            on, or ``None`` when something was.
+        empty_is_finding: Whether selecting nothing is a problem rather than
+            an ordinary quiet run. Nothing to check because the roots
+            resolved away is a configuration fault; nothing to check because
+            this commit touched no Python is not.
+        is_diff: Whether the selection is one commit's changes rather than
+            every candidate file. A reader of the selection cannot otherwise
+            tell the difference, and some warnings only make sense when
+            everything was in view.
+    """
+
+    paths: tuple[str, ...]
+    walks_dirs: bool
+    empty_reason: str | None = None
+    empty_is_finding: bool = False
+    is_diff: bool = False
+
+
+def resolve_typecheck_selection(repo_root: Path) -> TypecheckSelection:
+    """Resolve what the type checker checks, as one linear narrowing.
+
+    Each stage narrows the previous stage's output and reads only its own
+    setting, so the knobs compose instead of cancelling: the roots come from
+    the layout and its parts, the scope narrows them to a diff, and the file
+    set decides whether the checker is handed files or directories. A diff
+    always hands files, so ``file_set`` only matters in ``all`` scope.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        The selection, including why it is empty when it is.
+
+    Raises:
+        ValueError: When ``file_set`` is not ``"roots"`` or ``"tracked"``.
+        ConfigValueError: When a path setting or part name it reads is
+            unusable.
+    """
+    # Every setting this reads is validated before anything is computed from
+    # them, so a malformed value is reported whatever else is also wrong.
+    # Resolving first would mask a typo behind an empty-roots finding, and
+    # the author would meet the typo only after fixing something else.
+    file_set = _typecheck_file_set(repo_root)
+    roots = config.resolve_tool_roots(
+        repo_root, "typecheck", include_tests=_typecheck_include_tests(repo_root)
+    )
+    if not roots:
+        return TypecheckSelection(
+            paths=(),
+            walks_dirs=True,
+            empty_reason=(
+                "the declared roots resolved to nothing — a root may be "
+                "renamed, deleted, or outside the repo. Check "
+                "[tool.forge].source_dirs and any parts or paths under "
+                "[tool.forge.typecheck]"
+            ),
+            empty_is_finding=True,
+        )
+    if _resolve_scope(repo_root, "typecheck") == SCOPE_DIFF:
+        # Excludes apply here as they already do to the tracked set: a path
+        # the repo excludes is excluded however the step arrived at it.
+        files = config.select_diff_files(repo_root, roots=roots, apply_exclude=True)
+        return TypecheckSelection(
+            paths=tuple(files),
+            walks_dirs=False,
+            empty_reason="no modified files under the roots",
+            is_diff=True,
+        )
+    if file_set == "tracked":
+        files = config.tracked_files_under_roots(repo_root, roots)
+        return TypecheckSelection(
+            paths=tuple(files),
+            walks_dirs=False,
+            empty_reason=(
+                "no tracked Python files under the roots — they may all be "
+                "excluded by [tool.forge].exclude"
+            ),
+            empty_is_finding=True,
+        )
+    return TypecheckSelection(paths=tuple(roots), walks_dirs=True)
 
 
 def _file_set_for_step(repo_root: Path, step: str) -> list[str] | None:
@@ -1934,14 +2228,7 @@ def _file_set_for_step(repo_root: Path, step: str) -> list[str] | None:
     """
     if step != "typecheck":
         return None
-    roots = config.resolve_tool_roots(
-        repo_root, "typecheck", include_tests=_typecheck_include_tests(repo_root)
-    )
-    if _resolve_scope(repo_root, "typecheck") == SCOPE_DIFF:
-        return config.select_diff_files(repo_root, roots=roots)
-    if _typecheck_file_set(repo_root) == "tracked":
-        return config.tracked_files_under_roots(repo_root, roots)
-    return roots
+    return list(resolve_typecheck_selection(repo_root).paths)
 
 
 def step_typecheck(repo_root: Path) -> StepResult:
@@ -1951,29 +2238,34 @@ def step_typecheck(repo_root: Path) -> StepResult:
     Rust binary, pyproject-native, reads/migrates ``[tool.mypy]`` config),
     so it slots into forge's existing toolchain with no Node runtime.
     Scope is ``all`` by default — the roots from
-    :func:`forge.config.resolve_tool_roots` (granular
-    ``[tool.forge.typecheck].paths`` → ``[tool.forge].source_dirs`` → smart
-    auto-detect, plus ``[tool.forge].test_dirs`` when
-    ``[tool.forge.typecheck].include_tests`` is true) — and switchable to
+    :func:`forge.config.resolve_tool_roots` (``[tool.forge.typecheck].parts``
+    or ``[tool.forge].source_dirs`` or smart auto-detect, plus
+    ``[tool.forge].test_dirs`` when ``include_tests`` is true and ``parts``
+    is unset, plus ``paths``) — and switchable to
     ``diff`` per ``[tool.forge.precommit]``,
     see :func:`_resolve_scope`. ``diff`` checks only the modified files
     *under those same roots* (unlike the sibling diff steps, which take the
     whole diff), so it always selects a subset of what ``all`` would check.
+    The selection itself is :func:`resolve_typecheck_selection`.
 
     In ``all`` scope the file set is chosen by
     ``[tool.forge.typecheck].file_set``: ``"roots"`` (default) hands pyrefly
-    the root *directories* and pyrefly walks them itself — gitignore and
-    dot-directory handling is then pyrefly's walk, not forge's.
-    ``"tracked"`` makes forge select the git-tracked files under the roots
+    the root *directories* and pyrefly walks them itself — gitignore,
+    dot-directory handling and ``project_excludes`` are then pyrefly's, and
+    forge's ``[tool.forge].exclude`` is not applied. ``"tracked"`` makes
+    forge select the git-tracked files under the roots
     (:func:`forge.config.tracked_files_under_roots`) and pass them
     explicitly — gitignored paths are never selected and tracked files in
-    dot-directories are included. In explicit-file mode pyrefly ignores
-    ``project_excludes`` from ``pyrefly.toml``; in both modes forge's
-    ``[tool.forge].exclude`` applies in ``tracked`` mode, so consumers
-    relying on pyrefly's own excludes should stay on ``"roots"``.
-    Non-blocking unless ``blocking = true``: a type-checker false positive
-    that refuses a commit trains ``--no-verify``, so the gate is advisory
-    by default.
+    dot-directories are included. Whenever pyrefly is handed explicit files
+    (``tracked`` mode and ``diff`` scope) it ignores ``project_excludes``
+    from ``pyrefly.toml``, and forge's ``[tool.forge].exclude`` applies
+    instead.
+
+    Files are checked in one pyrefly run per distinct effective ``blocking``
+    (:func:`_override_groups`): a subtree override may change it, and a run
+    reports one exit code. Non-blocking unless ``blocking = true`` (or
+    ``"ci"`` in CI): a type-checker false positive that refuses a commit
+    trains ``--no-verify``, so the gate is advisory by default.
 
     Opt-in only — runs when listed in ``[tool.forge.precommit] enable``.
     When opted in but ``pyrefly`` is absent, fails loudly (the consumer
@@ -1983,52 +2275,97 @@ def step_typecheck(repo_root: Path) -> StepResult:
         repo_root: Git repo root.
 
     Returns:
-        ``StepResult`` mirroring pyrefly's exit code; ``non_blocking`` is
-        the inverse of ``blocking``. Skipped (passing) when no source dirs
-        resolve, or when the selected file set is empty (``diff`` scope with
-        no modified files under the roots, ``tracked`` mode with no tracked
-        files under them).
+        ``StepResult`` mirroring pyrefly's exit codes; ``non_blocking`` is
+        the inverse of ``blocking``, or, when subtree overrides split the
+        run, false if any failing group blocks. Skipped (passing) only when
+        ``diff`` scope selected no modified files under the roots. A failing
+        result with no pyrefly output reports a selection or configuration
+        fault: roots that resolved to nothing, ``tracked`` mode with no
+        tracked files left, an invalid ``file_set``, ``blocking``, part name
+        or override, or overrides combined with ``file_set = "roots"``.
 
     Raises:
         SystemExit: If ``pyrefly`` is not on PATH.
     """
-    blocking = bool(_forge_step_config(repo_root, "typecheck").get("blocking", False))
+    # Read before anything else, and outside the guard below: a gate whose
+    # own severity cannot be parsed fails closed, because the alternative is
+    # choosing a severity the author did not write.
     try:
-        file_set = _typecheck_file_set(repo_root)
-    except ValueError as exc:
+        blocking = _step_is_blocking(repo_root, "typecheck", default=False)
+    except ConfigValueError as exc:
         return StepResult(name="typecheck", passed=False, output=str(exc))
-    paths = config.resolve_tool_roots(
-        repo_root, "typecheck", include_tests=_typecheck_include_tests(repo_root)
-    )
-    if not paths:
+    try:
+        _validate_overrides(repo_root, blocking=blocking)
+        selection = resolve_typecheck_selection(repo_root)
+    except ValueError as exc:
+        # A malformed value is the author's to fix, but it is still only as
+        # severe as the step they configured: an advisory gate stays advisory.
         return StepResult(
             name="typecheck",
-            passed=True,
-            output="(no source dirs detected — skipped)",
-            skipped=True,
+            passed=False,
+            output=str(exc),
+            non_blocking=not blocking,
         )
-    if _resolve_scope(repo_root, "typecheck") == SCOPE_DIFF:
-        paths = config.select_diff_files(repo_root, roots=paths)
-        if not paths:
+    if not selection.paths:
+        # Selecting nothing used to read as a pass whatever the cause, so a
+        # renamed root disabled the gate and the run stayed green. Only a
+        # commit that touched nothing in scope is genuinely a quiet run.
+        if not selection.empty_is_finding:
             return StepResult(
                 name="typecheck",
                 passed=True,
-                output="(no modified files in scope — skipped)",
+                output=f"({selection.empty_reason} — skipped)",
                 skipped=True,
             )
-    elif file_set == "tracked":
-        paths = config.tracked_files_under_roots(repo_root, paths)
-        if not paths:
-            return StepResult(
-                name="typecheck",
-                passed=True,
-                output="(no tracked files in scope — skipped)",
-                skipped=True,
-            )
+        return StepResult(
+            name="typecheck",
+            passed=False,
+            output=f"no files selected to check: {selection.empty_reason}.",
+            non_blocking=not blocking,
+        )
     require_cli("pyrefly", caller="forge-precommit", extra="typecheck")
-    passed, output = _run(["pyrefly", "check", "--", *paths], cwd=repo_root)
+    if selection.walks_dirs:
+        # The checker walks the directories itself, so forge never sees which
+        # file sits under which subtree and an override could not be applied.
+        # Refused rather than ignored: silently dropping the override is the
+        # failure mode this issue is about.
+        if _forge_step_config(repo_root, "typecheck").get("overrides"):
+            return StepResult(
+                name="typecheck",
+                passed=False,
+                output=(
+                    "[tool.forge.typecheck.overrides] needs the checker to be "
+                    'handed files, not directories. Set file_set = "tracked" '
+                    "or use diff scope."
+                ),
+                non_blocking=not blocking,
+            )
+        groups = ((blocking, selection.paths),)
+    else:
+        groups = _override_groups(
+            repo_root,
+            selection.paths,
+            blocking=blocking,
+            warn_unused=not selection.is_diff,
+        )
+    outputs: list[str] = []
+    failed_blocking = False
+    for group_blocking, group_paths in groups:
+        ok, group_output = _run(["pyrefly", "check", "--", *group_paths], cwd=repo_root)
+        if not ok:
+            label = "blocking" if group_blocking else "advisory"
+            outputs.append(
+                f"[{label}]\n{group_output}" if len(groups) > 1 else group_output
+            )
+            failed_blocking = failed_blocking or group_blocking
+    # One result carries one severity, so it reports the worst: a failure in
+    # a blocking subtree fails the commit even when another subtree's failure
+    # would only have advised.
     return StepResult(
-        name="typecheck", passed=passed, output=output, non_blocking=not blocking
+        name="typecheck",
+        passed=not outputs,
+        output="\n".join(outputs),
+        non_blocking=not failed_blocking,
     )
 
 
@@ -2513,7 +2850,7 @@ def _changelog_blocking(repo_root: Path) -> bool:
         strings warn too. Assembly and tagging still refuse a fragment
         that cannot be read, so nothing reaches a release on a warning.
     """
-    return bool(_forge_step_config(repo_root, "changelog").get("blocking", True))
+    return _step_is_blocking(repo_root, "changelog", default=True)
 
 
 def _tag_only_on_base(repo_root: Path, tag: str, base_branch: str) -> bool:
@@ -3412,9 +3749,10 @@ def _untracked_in_reach(
         roots = config.resolve_test_naming_roots(repo_root)
         return config.filter_excluded(config.filter_under_roots(py, roots), exclude)
     if step == "typecheck":
-        return config.filter_under_roots(
-            py, config.resolve_tool_roots(repo_root, "typecheck")
+        roots = config.resolve_tool_roots(
+            repo_root, "typecheck", include_tests=_typecheck_include_tests(repo_root)
         )
+        return config.filter_excluded(config.filter_under_roots(py, roots), exclude)
     # ruff in diff scope: fix-forge-ruff hands ruff every modified .py by
     # name, with no [tool.forge].exclude filter, and ruff checks a file
     # named on its command line even when its own `exclude` matches it.
@@ -3671,24 +4009,30 @@ def _echo_ci_output_enabled(repo_root: Path) -> bool:
 
 def _emit_human_summary(
     results: list[StepResult],
-    blocking_failures: list[StepResult],
-    non_blocking_warnings: list[StepResult],
     *,
     untracked: Sequence[tuple[str, tuple[str, ...]]] = (),
     echo_ci_output: bool = True,
+    timing_log: str = "precommit_timing",
 ) -> None:
     """Print the human-readable pre-commit summary (non-JSON mode).
 
+    The blocking and non-blocking sets are filters of ``results``, so the
+    summary derives them here rather than taking them as parameters a
+    caller could pass out of step with the results it prints.
+
     Args:
         results: All step results.
-        blocking_failures: Steps that failed and blocked the pre-commit.
-        non_blocking_warnings: Steps that failed but did not block.
         untracked: :func:`relevant_untracked_files` for the run; when
             non-empty, one line names them so a pass is never read as
             covering them.
         echo_ci_output: In CI, print each blocking failure's own output
             after its log pointer (:func:`_echo_ci_output_enabled`).
+        timing_log: Stem of the timing log this run wrote. A partial run
+            leaves the full-run log untouched, so naming that one would
+            send the reader to a file describing a different run.
     """
+    blocking_failures = [r for r in results if not r.passed and not r.non_blocking]
+    non_blocking_warnings = [r for r in results if not r.passed and r.non_blocking]
     emit("")
     if blocking_failures:
         emit(f"{RED}Pre-commit checks failed:{NC}")
@@ -3721,7 +4065,7 @@ def _emit_human_summary(
     if note:
         emit(f"{YELLOW}{note}.{NC}")
     total_elapsed = sum(r.elapsed_s for r in results)
-    emit(f"total {total_elapsed:.1f}s (per-step: code_health/precommit_timing.log)")
+    emit(f"total {total_elapsed:.1f}s (per-step: code_health/{timing_log}.log)")
 
 
 @contextmanager
@@ -4333,16 +4677,18 @@ def main() -> int:
             _write_continuation_panel(outcome or "interrupted")
 
     blocking_failures = [r for r in results if not r.passed and not r.non_blocking]
-    non_blocking_warnings = [r for r in results if not r.passed and r.non_blocking]
     if args.json:
         emit(json.dumps([asdict(r) for r in results], indent=2))
     else:
         _emit_human_summary(
             results,
-            blocking_failures,
-            non_blocking_warnings,
             untracked=untracked,
             echo_ci_output=_echo_ci_output_enabled(root),
+            timing_log=(
+                "precommit_only_timing"
+                if (args.only or args.skip)
+                else "precommit_timing"
+            ),
         )
 
     return 1 if blocking_failures else 0
