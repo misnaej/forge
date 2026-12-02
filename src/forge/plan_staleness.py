@@ -119,6 +119,13 @@ NEEDS_DISCUSSION: Final[str] = "needs-discussion"
 #: still to decide. A ranking that offered one as the next task would send
 #: somebody at work that is gated, so these gate it exactly as ``blocked``
 #: does.
+#:
+#: This is a ranking filter, never a trust boundary. ``needs-endorsement``
+#: gates an issue only once triage has applied it; the authorship check
+#: itself is the ``collaborators/<login>/permission`` call and the
+#: ``[endorsed]`` marker that ``/forge-plan-issue`` makes. An unlabelled
+#: outside issue still ranks, so nothing may treat this set as the gate on
+#: who may have work planned.
 GATED_LABELS: Final[frozenset[str]] = frozenset(
     {NEEDS_ENDORSEMENT, WAITING_UPSTREAM, NEEDS_DISCUSSION}
 )

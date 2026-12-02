@@ -184,7 +184,7 @@ FOUNDATION §14's blocking state labels (`needs-endorsement`,
 printed as an `in-flight:` line, never ranked — a gate, not a rank. Each
 says the work cannot start for a reason no ordering resolves, so ranking
 it would send somebody at gated work; the line names the first such
-reason, not all of them. `plan-ready` members are surfaced on both line
+reason (label name alphabetical, then lowest member number), not all of them. `plan-ready` members are surfaced on both line
 kinds, since they form the sentinel's execution queue.
 
 The shipped default is only a default — a repo re-weights it in

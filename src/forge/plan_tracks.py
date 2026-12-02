@@ -1356,8 +1356,9 @@ def _in_flight_reason(
     member means execution is gated or underway; ranking it would
     mislead. The gate is the same for a track and for a lone issue —
     only the wording differs, since naming the member of a one-issue
-    subject repeats its own line. Only the first gated label is named:
-    the line says why the subject is not rankable, not every reason.
+    subject repeats its own line. Only the first gated label is named
+    (alphabetical, then lowest member number): the line says why the
+    subject is not rankable, not every reason.
 
     Args:
         members: The track's open issues, or the one untracked issue.
