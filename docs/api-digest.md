@@ -2149,7 +2149,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_split_csv(values: Sequence[str]) -> list[str]` _(internal)_ — Flatten repeatable / comma-separated CLI values into a clean name list.
 - `_capped(output: str) -> str` _(internal)_ — Return *output* trimmed to the shared evidence cap.
 - `_echo_ci_output_enabled(repo_root: Path) -> bool` _(internal)_ — Return ``[tool.forge.precommit].echo_ci_output``, defaulting to ``True``.
-- `_emit_human_summary(results: list[StepResult], blocking_failures: list[StepResult], non_blocking_warnings: list[StepResult], *, untracked: Sequence[tuple[str, tuple[str, ...]]] = (), echo_ci_output: bool = True) -> None` _(internal)_ — Print the human-readable pre-commit summary (non-JSON mode).
+- `_emit_human_summary(results: list[StepResult], *, untracked: Sequence[tuple[str, tuple[str, ...]]] = (), echo_ci_output: bool = True, timing_log: str = 'precommit_timing') -> None` _(internal)_ — Print the human-readable pre-commit summary (non-JSON mode).
 - `_forced_steps(only: list[str]) -> Iterator[None]` _(internal)_ — Force explicitly named steps to run, then restore the environment.
 - `_log_has_producer(stem: str, step_names: frozenset[str]) -> bool` _(internal)_ — Return whether something forge runs still writes ``<stem>.log``.
 - `freshness_verdicts(root: Path) -> dict[str, str]` — Return each ``code_health/`` log's freshness verdict against the working tree.

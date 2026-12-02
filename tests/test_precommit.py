@@ -939,7 +939,7 @@ def test_main_prints_per_step_elapsed_and_total_line(
     assert len(per_step) == 2
 
     total_match = re.search(
-        r"^total (\d+\.\d)s \(per-step: code_health/precommit_timing\.log\)$",
+        r"^total (\d+\.\d)s \(per-step: code_health/precommit_only_timing\.log\)$",
         out,
         re.MULTILINE,
     )
@@ -2207,7 +2207,7 @@ def test_emit_human_summary_echo_ci_output_gates_step_output_in_ci(
     monkeypatch.setattr(precommit, "is_ci", lambda: True)
     failing = precommit.StepResult(name="ruff", passed=False, output="SECRET-DETAIL")
 
-    precommit._emit_human_summary([failing], [failing], [], echo_ci_output=echo)
+    precommit._emit_human_summary([failing], echo_ci_output=echo)
 
     out = capsys.readouterr().out
     assert "ruff: see code_health/ruff.log" in out
@@ -2244,6 +2244,54 @@ def test_main_config_echo_ci_output_false_keeps_only_the_pointer_in_ci(
     assert rc == 1
     assert "docstring_verification: see code_health/docstring_verification.log" in out
     assert "(simulated error)" not in out
+
+
+@pytest.mark.parametrize(
+    ("flags", "named"),
+    [
+        ([], "precommit_timing.log"),
+        (["--only", "docstring_verification"], "precommit_only_timing.log"),
+        (["--skip", "docstring_verification"], "precommit_only_timing.log"),
+    ],
+)
+def test_main_summary_footer_names_the_timing_log_this_run_wrote(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    flags: list[str],
+    named: str,
+) -> None:
+    """The summary footer points at the timing log the run actually wrote.
+
+    BEHAVIOR: a partial run (`--only` / `--skip`) leaves the full-run log
+    untouched, so the footer must name the partial log; a full run names the
+    full one. Asserted on the printed footer, which is what the reader sees.
+    MOCK SETUP: ``main`` with the stubs of the neighbouring ``main`` tests and
+    one passing stub step.
+
+    Args:
+        flags: Extra argv selecting a full or partial run.
+        named: Timing log file the footer must end with, so a full run
+            never names the partial log nor the reverse.
+    """
+    monkeypatch.setattr(precommit, "get_repo_root", lambda: tmp_path)
+    _write_pyproject(tmp_path, "")
+    _stub_repo_structure_passing(monkeypatch)
+    _stub_pip_audit_skipped(monkeypatch)
+    _stub_docstring_coverage_skipped(monkeypatch)
+    monkeypatch.setattr(
+        precommit,
+        "step_docstrings",
+        lambda _root: precommit.StepResult(
+            name="docstring_verification", passed=True, output=""
+        ),
+    )
+    with patch.object(precommit.sys, "argv", ["forge-precommit", *flags]):
+        precommit.main()
+    footer = next(
+        line for line in capsys.readouterr().out.splitlines() if "per-step:" in line
+    )
+    assert footer.endswith(f"(per-step: code_health/{named})")
 
 
 def test_main_does_not_echo_blocking_step_output_locally(
@@ -3377,10 +3425,6 @@ def test_typecheck_file_set_roots_default_unchanged(
 
     behavior class: behavior
     Justification: Baseline behaviour unchanged — roots are passed to pyrefly.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
@@ -3409,10 +3453,6 @@ def test_typecheck_file_set_tracked_mode_filters_gitignored_and_includes_dotdirs
 
     behavior class: behavior
     Justification: tracked mode selects git-tracked files, excluding gitignored.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     # Configure typecheck with file_set='tracked' first
     _write_pyproject(
@@ -3467,9 +3507,6 @@ def test_typecheck_file_set_unknown_value_fails_loudly(
     With `blocking` unset the failure is advisory, as severe as the step and
     no louder than a real type error. No source dir is declared, so the typo
     must be reported even when the roots resolve to nothing.
-
-    Args:
-        tmp_path: Temporary repo root.
     """
     _write_pyproject(
         tmp_path,
@@ -3598,11 +3635,7 @@ def test_step_is_blocking_bad_value_raises(tmp_path: Path) -> None:
 
 
 def _make_src_and_tests(tmp_path: Path) -> None:
-    """Create a src/ and tests/ tree with one module in each.
-
-    Args:
-        tmp_path: Temporary repo root.
-    """
+    """Create a src/ and tests/ tree with one module in each."""
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
     (tmp_path / "tests").mkdir()
@@ -3619,10 +3652,6 @@ def test_typecheck_include_tests_default_scans_source_only(
 
     behavior class: behavior
     Justification: Baseline unchanged — include_tests defaults to false (#1116).
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(tmp_path, "[tool.forge.typecheck]\n")
@@ -3648,10 +3677,6 @@ def test_typecheck_include_tests_true_adds_test_dirs(
 
     behavior class: behavior
     Justification: The new option is the fix for #1116 — tests join the roots.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(tmp_path, "[tool.forge.typecheck]\ninclude_tests = true\n")
@@ -3677,10 +3702,6 @@ def test_typecheck_include_tests_tracked_mode_lists_test_files(
 
     behavior class: behavior
     Justification: tracked mode must select test files too when the option is on.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _write_pyproject(
         tmp_path,
@@ -3712,10 +3733,6 @@ def test_typecheck_include_tests_still_applies_when_paths_set(
     behavior class: behavior
     Justification: paths no longer replaces; the layout (src + tests) stays and
     the already-covered ``src`` in paths is de-duplicated.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(
@@ -3741,9 +3758,6 @@ def test_typecheck_list_files_respects_include_tests(tmp_path: Path) -> None:
 
     behavior class: behavior
     Justification: The inspectability half must show the same roots the step runs.
-
-    Args:
-        tmp_path: Temporary repo root.
     """
     _make_src_and_tests(tmp_path)
     _write_pyproject(tmp_path, "[tool.forge.typecheck]\ninclude_tests = true\n")
@@ -3759,10 +3773,6 @@ def test_typecheck_list_files_prints_paths_and_respects_only(
 
     behavior class: behavior
     Justification: --list-files is read-only inspection; runs nothing, respects --only.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
@@ -3812,10 +3822,6 @@ def test_typecheck_diff_scope_unchanged_with_file_set_config(
 
     behavior class: behavior
     Justification: diff scope selects modified files first; file_set does not apply.
-
-    Args:
-        tmp_path: Temporary repo root.
-        monkeypatch: Pytest fixture for mocking.
     """
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")

@@ -4009,24 +4009,30 @@ def _echo_ci_output_enabled(repo_root: Path) -> bool:
 
 def _emit_human_summary(
     results: list[StepResult],
-    blocking_failures: list[StepResult],
-    non_blocking_warnings: list[StepResult],
     *,
     untracked: Sequence[tuple[str, tuple[str, ...]]] = (),
     echo_ci_output: bool = True,
+    timing_log: str = "precommit_timing",
 ) -> None:
     """Print the human-readable pre-commit summary (non-JSON mode).
 
+    The blocking and non-blocking sets are filters of ``results``, so the
+    summary derives them here rather than taking them as parameters a
+    caller could pass out of step with the results it prints.
+
     Args:
         results: All step results.
-        blocking_failures: Steps that failed and blocked the pre-commit.
-        non_blocking_warnings: Steps that failed but did not block.
         untracked: :func:`relevant_untracked_files` for the run; when
             non-empty, one line names them so a pass is never read as
             covering them.
         echo_ci_output: In CI, print each blocking failure's own output
             after its log pointer (:func:`_echo_ci_output_enabled`).
+        timing_log: Stem of the timing log this run wrote. A partial run
+            leaves the full-run log untouched, so naming that one would
+            send the reader to a file describing a different run.
     """
+    blocking_failures = [r for r in results if not r.passed and not r.non_blocking]
+    non_blocking_warnings = [r for r in results if not r.passed and r.non_blocking]
     emit("")
     if blocking_failures:
         emit(f"{RED}Pre-commit checks failed:{NC}")
@@ -4059,7 +4065,7 @@ def _emit_human_summary(
     if note:
         emit(f"{YELLOW}{note}.{NC}")
     total_elapsed = sum(r.elapsed_s for r in results)
-    emit(f"total {total_elapsed:.1f}s (per-step: code_health/precommit_timing.log)")
+    emit(f"total {total_elapsed:.1f}s (per-step: code_health/{timing_log}.log)")
 
 
 @contextmanager
@@ -4671,16 +4677,18 @@ def main() -> int:
             _write_continuation_panel(outcome or "interrupted")
 
     blocking_failures = [r for r in results if not r.passed and not r.non_blocking]
-    non_blocking_warnings = [r for r in results if not r.passed and r.non_blocking]
     if args.json:
         emit(json.dumps([asdict(r) for r in results], indent=2))
     else:
         _emit_human_summary(
             results,
-            blocking_failures,
-            non_blocking_warnings,
             untracked=untracked,
             echo_ci_output=_echo_ci_output_enabled(root),
+            timing_log=(
+                "precommit_only_timing"
+                if (args.only or args.skip)
+                else "precommit_timing"
+            ),
         )
 
     return 1 if blocking_failures else 0

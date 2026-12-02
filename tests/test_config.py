@@ -623,7 +623,7 @@ def test_str_list_refuses_non_list_non_string() -> None:
 
 
 @pytest.mark.parametrize("key", ["source_dirs", "test_dirs"])
-def test_load_config_bare_string_dirs_raise(tmp_path: Path, key: str) -> None:
+def test_load_config_bare_string_dirs_raises(tmp_path: Path, key: str) -> None:
     """``source_dirs = "src"`` raises instead of becoming ``["s", "r", "c"]``.
 
     Headline bug: the characters each dropped as a missing path and the
@@ -637,7 +637,7 @@ def test_load_config_bare_string_dirs_raise(tmp_path: Path, key: str) -> None:
         load_config(tmp_path)
 
 
-def test_resolve_tool_roots_bare_string_paths_raise(tmp_path: Path) -> None:
+def test_resolve_tool_roots_bare_string_paths_raises(tmp_path: Path) -> None:
     """A bare-string per-tool ``paths`` is refused by the resolver."""
     (tmp_path / "src").mkdir()
     _forge_toml(tmp_path, '[tool.forge.ruff]\npaths = "src"')
