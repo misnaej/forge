@@ -848,3 +848,135 @@ def test_track_order_only_filters_and_refuses_bad_names() -> None:
     report = pt.check_track_order(gh, only=["Bad_Name"])
     assert report.exit_code == ps.EXIT_UNKNOWN
     assert report_lines(report, "refused:")
+
+
+def test_track_order_only_refuses_a_name_shaped_like_an_issue_reference() -> None:
+    """Behavior: `#7` is no track name, so `only` refuses it rather than ranking it."""
+    gh = FakeGitHub(
+        open_listing=[_track_issue(50, "alpha", ("tier-2-high", "bug"))],
+        open_prs=[],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    report = pt.check_track_order(gh, only=["#7"], with_untracked=True)
+
+    assert report.exit_code == ps.EXIT_UNKNOWN
+    assert report_lines(report, "refused:")
+
+
+@pytest.fixture
+def mixed_listing() -> FakeGitHub:
+    """Listing with one track, five real untracked issues and the Backlog Index.
+
+    Returns:
+        A fake: track:alpha (#1, tier-2 bug); untracked #60 (tier-1 bug),
+        #61 (blocked), #62 (closed by open PR #100), #63 (tier-3 docs,
+        plan-ready), #64 (blocked and plan-ready); #70 titled as the Index.
+    """
+    index = replace(
+        make_open_issue(70, "src/x/a.py", labels=("tier-1-critical",)),
+        title=ps.INDEX_TITLE,
+    )
+    return FakeGitHub(
+        open_listing=[
+            _track_issue(1, "alpha", ("tier-2-high", "bug")),
+            make_open_issue(60, "src/x/a.py", labels=("tier-1-critical", "bug")),
+            make_open_issue(61, "src/x/a.py", labels=("tier-2-high", "blocked")),
+            make_open_issue(62, "src/x/a.py", labels=("tier-2-high", "bug")),
+            make_open_issue(
+                63, "src/x/a.py", labels=("tier-3-standard", "docs", ps.PLAN_READY)
+            ),
+            make_open_issue(
+                64, "src/x/a.py", labels=("tier-2-high", "blocked", ps.PLAN_READY)
+            ),
+            index,
+        ],
+        open_prs=[make_open_pr(100, "a.py", closes=(62,))],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+
+def test_track_order_with_untracked_ranks_a_lone_issue_among_tracks(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: with the flag an untracked issue ranks beside the tracks."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    assert report.exit_code == ps.EXIT_CLEAN
+    assert report_lines(report, "order:") == [
+        "order: 1 #60 — tier tier-1-critical, class bug, untracked",
+        "order: 2 track:alpha — tier tier-2-high, class bug, 1 member(s) (#1)",
+        "order: 3 #63 — tier tier-3-standard, class docs, untracked; plan-ready",
+    ]
+
+
+def test_track_order_with_untracked_gates_blocked_and_pr_closed_issues(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: an untracked issue that is blocked or has a closing PR is in-flight."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    in_flight = report_lines(report, "in-flight:")
+    assert "in-flight: #61 — blocked" in in_flight
+    assert "in-flight: #62 — open PR(s) #100 close it" in in_flight
+    ranked = " ".join(report_lines(report, "order:"))
+    assert "#61" not in ranked
+    assert "#62" not in ranked
+
+
+def test_track_order_with_untracked_skips_the_backlog_index(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: the Backlog Index is neither ranked nor in-flight."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    listed = report_lines(report, "order:") + report_lines(report, "in-flight:")
+    assert not any("#70" in line for line in listed)
+
+
+def test_track_order_with_untracked_note_counts_covered_issues(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: the note says how many untracked issues the ranking covered.
+
+    Six issues carry no track label; the Index is skipped, so five are covered.
+    """
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    (note,) = report_lines(report, "track-order:")
+    assert note.endswith("6 untracked (5 covered)")
+
+
+def test_track_order_with_untracked_plan_ready_is_bare_in_both_forms(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: a lone plan-ready issue says `plan-ready` with no repeated number."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    assert "in-flight: #64 — blocked; plan-ready" in report_lines(report, "in-flight:")
+    assert report_lines(report, "order:")[2].endswith("untracked; plan-ready")
+    assert not any("plan-ready:" in ln for ln in report.lines)
+
+
+def test_track_order_default_leaves_untracked_issues_unranked(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: without the flag no untracked issue lists; note stays unsuffixed."""
+    report = pt.check_track_order(mixed_listing)
+
+    assert report_lines(report, "order:") == [
+        "order: 1 track:alpha — tier tier-2-high, class bug, 1 member(s) (#1)"
+    ]
+    assert report_lines(report, "in-flight:") == []
+    (note,) = report_lines(report, "track-order:")
+    assert note.endswith("6 untracked")
+
+
+def test_track_order_with_untracked_is_ignored_alongside_only(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: `only` names tracks, so the flag adds nothing when both are given."""
+    plain = pt.check_track_order(mixed_listing, only=["alpha"])
+    flagged = pt.check_track_order(mixed_listing, only=["alpha"], with_untracked=True)
+
+    assert flagged.lines == plain.lines

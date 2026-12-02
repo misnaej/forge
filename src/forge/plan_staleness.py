@@ -103,6 +103,22 @@ REGENERATED_WORD: Final[str] = " regenerated "
 PLAN_READY: Final[str] = "plan-ready"
 BLOCKED: Final[str] = "blocked"
 
+#: The one pinned issue whose body the triage agent owns (FOUNDATION §14).
+#: Shared because readers on both sides need it: the renderer must exclude
+#: the Index from its own body, and a ranking must never offer it as work.
+INDEX_TITLE: Final[str] = "\U0001f4cb Backlog Index"
+
+#: The canonical tier labels, most urgent first. FOUNDATION §14 fixes this
+#: order, so every reader that ranks or groups by tier derives it from here
+#: rather than restating it: two copies can disagree, and the one a reader
+#: happens to load would silently decide the backlog's order.
+TIER_LABELS: Final[tuple[str, ...]] = (
+    "tier-1-critical",
+    "tier-2-high",
+    "tier-3-standard",
+    "tier-4-low",
+)
+
 EXIT_CLEAN: Final[int] = 0
 EXIT_FINDING: Final[int] = 1
 EXIT_UNKNOWN: Final[int] = 2

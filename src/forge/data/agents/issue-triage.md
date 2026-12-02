@@ -82,15 +82,15 @@ Regenerate the Backlog Index (below).
 ### `recommend-next`
 
 ```bash
-gh issue list --state open --label tier-1-critical --limit 1000 --json number,title,labels,createdAt,assignees
-gh issue list --state open --label tier-2-high --limit 1000 --json number,title,labels,createdAt,assignees
+forge-plan-check track-order --with-untracked
 ```
 
-Inspect open PRs and branch names for already-underway work. Weight
-by: blocking, no PR / no assignee, newest `createdAt` (FOUNDATION §14),
-`quick-win`. Ask a focus area via `AskUserQuestion` if none given.
-Return top 3
-with linked number + title, labels + tier, rationale, scope estimate.
+**The order is the CLI's — never re-derive one.** Ranks tracks and
+untracked issues together, gating blocked or PR-covered work; keys in
+`forge-docs/backlog-tracks.md`. Read what its top lines name, break
+CLI-equal ties with `quick-win` and no assignee, ask a focus area via
+`AskUserQuestion` if none given. Return top 3: linked number + title,
+labels + tier, rationale, scope.
 
 ### `post-pr`
 

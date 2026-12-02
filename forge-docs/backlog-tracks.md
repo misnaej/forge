@@ -197,3 +197,26 @@ Only those three weights are configurable; malformed values fall back to
 the default with a warning. The command prints one `order:` line per
 ranked track and exits 0 (2 when a listing cannot be read); ordering is
 informational, so in-flight tracks are notes, never findings.
+
+### Ranking the untracked part of the backlog
+
+Most backlogs are mostly untracked, and a ranking that covers only the
+grouped part answers "which track next", never "what next". With
+`--with-untracked`, every open issue carrying no `track:` label joins the
+ranking as a group of one, printed as `order: N #123 — tier …, class …,
+untracked`. The keys are unchanged, because each one — tier, category,
+creation time — is a property of the issue; so is the in-flight gate, so
+an untracked issue that is blocked or already has an open PR closing it
+is listed in-flight rather than offered as work. The Backlog Index issue
+is skipped: it is a generated artifact, not a task.
+
+It is opt-in, for two reasons. It changes what a numbered line stands
+for, so an existing caller's output stays byte-stable without the flag.
+And a one-member group sorts behind a larger track of the same tier and
+category, since the default `count = "desc"` prefers the track that
+retires more backlog per PR — re-weight `count` if a repo would rather
+see single issues first. The flag is ignored when track names are given,
+since those name tracks.
+
+`recommend-next` (the triage agent's mode that answers "what next") runs
+this form and reports its order rather than deriving one of its own.

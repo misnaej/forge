@@ -43,7 +43,9 @@ which order open PRs should merge so one does not invalidate another.
     member or an open PR closing one is in-flight, listed separately and
     never ranked. The weights are a shipped default a repo overrides via
     ``[tool.forge.plan_check].track_order``; this module only receives
-    them as a :class:`TrackOrderCfg`.
+    them as a :class:`TrackOrderCfg`. With ``--with-untracked`` every
+    open issue carrying no track label is ranked too, as a group of one,
+    so the order covers a whole backlog instead of its tracked part.
 
 Output and exit codes follow :mod:`forge.plan_staleness`: plain lines,
 GitHub-derived text limited to numbers and validated paths, 0 clean,
@@ -61,9 +63,11 @@ from typing import TYPE_CHECKING, Final
 
 from forge.git_utils import fetch_quietly, merge_tree_clean
 from forge.plan_staleness import (
+    INDEX_TITLE,
     PLAN_MARKERS,
     PLAN_READY,
     REGENERATED_WORD,
+    TIER_LABELS,
     WEAK_PREFIX,
     Report,
     WriterCheck,
@@ -1012,14 +1016,6 @@ def fetch_pr_heads(root: Path, prs: Sequence[OpenPR], report: Report) -> list[Op
 # track-order
 # --------------------------------------------------------------------------
 
-#: Tier labels in priority order. The canonical label schema (FOUNDATION
-#: §14) fixes this order, so unlike the other weights it is not configurable.
-TIER_LABELS: Final[tuple[str, ...]] = (
-    "tier-1-critical",
-    "tier-2-high",
-    "tier-3-standard",
-    "tier-4-low",
-)
 #: The labels that classify an issue's category.
 CATEGORY_LABELS: Final[tuple[str, ...]] = ("security", "bug", "docs", "feature")
 #: The fallback category: tech-debt, refactor, or no classifying label.
@@ -1167,7 +1163,13 @@ def track_order_cfg_from_table(
 
 @dataclass(frozen=True)
 class TrackEntry:
-    """One open track reduced to what ordering needs."""
+    """One ranking subject reduced to what ordering needs.
+
+    A subject is an open track, or — when untracked issues are ranked
+    too — a single issue standing alone. The ordering keys are identical
+    either way, which is why one entry type carries both; ``tracked``
+    only decides how the subject is named in the report.
+    """
 
     name: str
     members: tuple[int, ...]
@@ -1175,6 +1177,7 @@ class TrackEntry:
     category: str
     newest: str
     plan_ready: tuple[int, ...]
+    tracked: bool = True
 
 
 def _tier_rank(labels: tuple[str, ...]) -> int:
@@ -1208,16 +1211,21 @@ def _issue_category(labels: tuple[str, ...], cfg: TrackOrderCfg) -> str:
     return min(present, key=cfg.category_rank)
 
 
-def _track_entry(name: str, members: Sequence[Issue], cfg: TrackOrderCfg) -> TrackEntry:
+def _track_entry(
+    name: str, members: Sequence[Issue], cfg: TrackOrderCfg, *, tracked: bool = True
+) -> TrackEntry:
     """Reduce one track's members to an orderable entry.
 
     The category is judged among the top-tier members only: lower tiers
     are already ordered behind by the tier rank.
 
     Args:
-        name: Track name, without the ``track:`` prefix.
-        members: The track's open issues.
+        name: Track name, without the ``track:`` prefix; for an untracked
+            single issue, ``#<number>`` — a form no track name can take,
+            so the two never collide on the final tie-break.
+        members: The track's open issues, or the one untracked issue.
         cfg: The weights.
+        tracked: False for a single untracked issue.
 
     Returns:
         The entry.
@@ -1232,7 +1240,47 @@ def _track_entry(name: str, members: Sequence[Issue], cfg: TrackOrderCfg) -> Tra
         category,
         max(m.created_at for m in members),
         tuple(sorted(m.number for m in members if PLAN_READY in m.labels)),
+        tracked=tracked,
     )
+
+
+def _rank_untracked(
+    untracked: Sequence[Issue], prs: Sequence[OpenPR], cfg: TrackOrderCfg
+) -> tuple[list[TrackEntry], list[tuple[TrackEntry, str]]]:
+    """Classify each untracked issue as rankable or in-flight.
+
+    An issue carrying no ``track:`` label is ranked as a group of one:
+    every key the ranking reads — tier, category, creation time — is a
+    property of the issue, so nothing about the keys changes. The
+    in-flight gate is the same one tracks pass, or an untracked issue
+    that is blocked or already has a PR would rank as plannable.
+
+    The Backlog Index issue is skipped: it is a generated artifact, not
+    work.
+
+    Args:
+        untracked: The open issues carrying no well-formed track label.
+        prs: Open PRs.
+        cfg: The weights.
+
+    Returns:
+        The rankable entries, and the gated ones each with its reason.
+    """
+    rankable: list[TrackEntry] = []
+    gated: list[tuple[TrackEntry, str]] = []
+    for issue in untracked:
+        # The Backlog Index is the agent's own generated artifact, not work
+        # anyone picks up; offering it would put a chore at the top of a
+        # ranking whose whole purpose is to name the next real task.
+        if issue.title == INDEX_TITLE:
+            continue
+        entry = _track_entry(f"#{issue.number}", [issue], cfg, tracked=False)
+        reason = _in_flight_reason([issue], prs, single=True)
+        if reason is None:
+            rankable.append(entry)
+        else:
+            gated.append((entry, reason))
+    return rankable, gated
 
 
 def sort_track_entries(
@@ -1262,7 +1310,7 @@ def sort_track_entries(
 
 def _group_tracks(
     issues: Sequence[Issue], report: Report
-) -> tuple[dict[str, list[Issue]], int]:
+) -> tuple[dict[str, list[Issue]], list[Issue]]:
     """Group open issues by well-formed ``track:`` label.
 
     Args:
@@ -1270,40 +1318,50 @@ def _group_tracks(
         report: Report that receives the malformed-label notes.
 
     Returns:
-        The groups keyed by track name, and the count of untracked issues.
+        The groups keyed by track name, and the untracked issues — the
+        issues themselves, not a count, because ranking covers them too.
     """
     groups: dict[str, list[Issue]] = {}
-    untracked = 0
+    untracked: list[Issue] = []
     for issue in issues:
         labels = _track_labels(issue, report)
         if not labels:
-            untracked += 1
+            untracked.append(issue)
             continue
         for label in labels:
             groups.setdefault(label[len(TRACK_PREFIX) :], []).append(issue)
     return groups, untracked
 
 
-def _in_flight_reason(members: Sequence[Issue], prs: Sequence[OpenPR]) -> str | None:
-    """Return why the track is in-flight, or None when it is plannable.
+def _in_flight_reason(
+    members: Sequence[Issue], prs: Sequence[OpenPR], *, single: bool = False
+) -> str | None:
+    """Return why the subject is in-flight, or None when it is plannable.
 
     A ``blocked`` member or an open PR closing a member means execution
-    is gated or underway; ranking it would mislead.
+    is gated or underway; ranking it would mislead. The gate is the same
+    for a track and for a lone issue — only the wording differs, since
+    naming the member of a one-issue subject repeats its own line.
 
     Args:
-        members: The track's open issues.
+        members: The track's open issues, or the one untracked issue.
         prs: Open PRs.
+        single: True when *members* is one untracked issue.
 
     Returns:
         The reason, or None.
     """
     blocked = sorted(m.number for m in members if BLOCKED_LABEL in m.labels)
     if blocked:
+        if single:
+            return "blocked"
         return f"blocked member(s): {' '.join(f'#{n}' for n in blocked)}"
     numbers = {m.number for m in members}
     closing = sorted(pr.number for pr in prs if numbers & set(pr.closes))
     if closing:
         closed = sorted(numbers & {n for pr in prs for n in pr.closes})
+        if single:
+            return f"open PR(s) {' '.join(f'#{n}' for n in closing)} close it"
         return (
             f"open PR(s) {' '.join(f'#{n}' for n in closing)} close member(s) "
             f"{' '.join(f'#{n}' for n in closed)}"
@@ -1350,31 +1408,66 @@ def _tier_name(tier_rank: int) -> str:
     return "untriaged"
 
 
+def _subject(entry: TrackEntry) -> tuple[str, str]:
+    """Return how *entry* is named in a report line, and its extent.
+
+    Args:
+        entry: A ranked or in-flight entry.
+
+    Returns:
+        The subject (``track:<name>`` or ``#<number>``) and the extent
+        clause: the member list for a track, ``untracked`` for an issue
+        that stands alone, whose own number is already the subject.
+    """
+    if not entry.tracked:
+        return f"#{entry.members[0]}", "untracked"
+    members = " ".join(f"#{n}" for n in entry.members)
+    return (
+        f"{TRACK_PREFIX}{entry.name}",
+        f"{len(entry.members)} member(s) ({members})",
+    )
+
+
+def _plan_ready_suffix(entry: TrackEntry) -> str:
+    """Return the ``plan-ready`` clause for *entry*, empty when none is.
+
+    Args:
+        entry: A ranked or in-flight entry.
+
+    Returns:
+        The clause. A lone issue gets the bare word: listing the number
+        would only repeat the subject.
+    """
+    if not entry.plan_ready:
+        return ""
+    if not entry.tracked:
+        return "; plan-ready"
+    return f"; plan-ready: {' '.join(f'#{n}' for n in entry.plan_ready)}"
+
+
 def _order_line(position: int, entry: TrackEntry) -> str:
     """Return the ``order:`` report line for *entry* at *position*.
 
     Args:
         position: The one-based rank.
-        entry: The ranked track.
+        entry: The ranked track, or untracked issue.
 
     Returns:
         The report line, with plan-ready members appended when present.
     """
-    tier = _tier_name(entry.tier_rank)
-    members = " ".join(f"#{n}" for n in entry.members)
-    line = (
-        f"order: {position} {TRACK_PREFIX}{entry.name} — tier {tier}, "
-        f"class {entry.category}, {len(entry.members)} member(s) ({members})"
+    subject, extent = _subject(entry)
+    return (
+        f"order: {position} {subject} — tier {_tier_name(entry.tier_rank)}, "
+        f"class {entry.category}, {extent}{_plan_ready_suffix(entry)}"
     )
-    if entry.plan_ready:
-        line += f"; plan-ready: {' '.join(f'#{n}' for n in entry.plan_ready)}"
-    return line
 
 
 def check_track_order(
     source: GitHubSource,
     cfg: TrackOrderCfg | None = None,
     only: Sequence[str] = (),
+    *,
+    with_untracked: bool = False,
 ) -> Report:
     """Rank the open ``track:`` groups by tier, category, count and newest member.
 
@@ -1384,14 +1477,21 @@ def check_track_order(
     listed separately and never ranked. Ordering is informational: the
     report is clean unless a read failed.
 
+    With *with_untracked*, every open issue carrying no ``track:`` label
+    is ranked too, as a group of one, so the order covers the whole
+    backlog rather than its tracked part. It is opt-in because it
+    changes what a numbered line stands for, and it is ignored
+    alongside *only*, which names tracks.
+
     Args:
         source: GitHub reads.
         cfg: The weights; None uses the shipped default.
         only: Track names to rank; empty for every open track.
+        with_untracked: Rank untracked issues alongside the tracks.
 
     Returns:
-        The report: one ``order:`` note per ranked track, one
-        ``in-flight:`` note per gated track, unknown when a listing fails.
+        The report: one ``order:`` note per ranked subject, one
+        ``in-flight:`` note per gated one, unknown when a listing fails.
     """
     report = Report()
     weights = cfg or TrackOrderCfg()
@@ -1412,15 +1512,21 @@ def check_track_order(
             ranked.append(entry)
         else:
             in_flight.append((entry, reason))
+    covered = ""
+    if with_untracked and not only:
+        singles, gated_singles = _rank_untracked(untracked, prs, weights)
+        ranked.extend(singles)
+        in_flight.extend(gated_singles)
+        # Says how many of the untracked issues the ranking actually
+        # covers, which is not their count: the Index is skipped.
+        covered = f" ({len(singles) + len(gated_singles)} covered)"
     report.note(
         f"track-order: {len(ranked)} ranked, {len(in_flight)} in-flight; "
-        f"{len(issues)} open issues, {untracked} untracked"
+        f"{len(issues)} open issues, {len(untracked)} untracked{covered}"
     )
     for position, entry in enumerate(sort_track_entries(ranked, weights), 1):
         report.note(_order_line(position, entry))
     for entry, reason in in_flight:
-        line = f"in-flight: {TRACK_PREFIX}{entry.name} — {reason}"
-        if entry.plan_ready:
-            line += f"; plan-ready: {' '.join(f'#{n}' for n in entry.plan_ready)}"
-        report.note(line)
+        subject, _ = _subject(entry)
+        report.note(f"in-flight: {subject} — {reason}{_plan_ready_suffix(entry)}")
     return report
