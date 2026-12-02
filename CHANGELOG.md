@@ -20,6 +20,24 @@ fragment type (**Features / Changes / Fixes / Removed / Docs**).
 Follows [Keep a Changelog](https://keepachangelog.com/) in spirit;
 versions follow forge's rolling-next convention.
 
+## v20.1.1 — 2026-12-01
+
+### Fixes
+- `resolve_cli` resolves tools from the running env, never a foreign PATH copy
+- `fix-forge-ruff` pin guard and pre-commit step argvs use the resolved binary
+
+## v20.1.0 — 2026-12-01
+
+### Features
+- New `forge-plan-check track-order` ranks open `track:` groups by tier, category, size, newest member
+- Default weights overridable via `[tool.forge.plan_check].track_order` in the repo's pyproject.toml
+
+### Changes
+- A squash bullet past 15 words is named, never refused
+- The terse-bullet rule prints every run, not only a dry one
+- FOUNDATION, the PR skill and the agent state limits, not targets
+- They had said nothing checked it, and not to rewrite
+
 ## v20.0.2 — 2026-12-01
 
 ### Fixes
