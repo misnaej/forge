@@ -20,8 +20,11 @@ keystroke (FOUNDATION §2, §6):
      and the branch side is right. A stacked branch meets this after
      every parent squash-merge: the squash commit shares no ancestry with
      the parent branch, so git cannot tell the child already holds it;
+   - **added by one side** — no common ancestor and only one side has
+     the file, so that side's content is staged;
    - **generated artifacts** — regenerated from the merged tree, once
      nothing else conflicts (:func:`forge.resync.regenerate_artifact`);
+     while a source conflict remains they are deferred, not listed;
 
 6. Anything left stops the run: the paths are listed, an intake lesson
    records the stop, and the next step is named — ``forge-merge-resolver``
@@ -35,8 +38,9 @@ keystroke (FOUNDATION §2, §6):
 
 ``--continue`` needs no saved state: the conflicted set and both sides
 are recomputed from ``HEAD`` and ``MERGE_HEAD``. It refuses unless the
-merge in progress is of the base, nothing is unresolved, and the staged
-result differs from git's own automatic merge only at conflicted paths.
+merge in progress is of the base, nothing is unresolved, no conflicted
+path is staged with conflict markers, and the staged result differs from
+git's own automatic merge only at conflicted paths.
 
 Exit codes:
     0  merged and committed locally, fast-forwarded, or already up to date
@@ -70,6 +74,7 @@ from forge.git_utils import (
     create_commit,
     fetch_quietly,
     git_env_overrides_removed,
+    has_conflict_markers,
     is_ancestor,
     merge_in_progress,
     repo_root,
@@ -99,10 +104,9 @@ _LS_FILES_U_RE: Final = re.compile(r"^(\d+) ([0-9a-f]+) ([123])\t(.+)$")
 _RAW_FIELDS: Final = 4
 _TREE_RE: Final = re.compile(r"^[0-9a-f]{40,64}$")
 #: Index stages of an unmerged path.
+_BASE: Final = 1
 _OURS: Final = 2
 _THEIRS: Final = 3
-#: Line openings git writes into a conflicted text file.
-_MARKERS: Final = ("<<<<<<< ", ">>>>>>> ", "||||||| ")
 #: Characters an intake record never takes from a file name.
 _UNSAFE_NAME_RE: Final = re.compile(r"[`\x00-\x1f\x7f]")
 
@@ -116,13 +120,24 @@ class Resolution:
     """What one resolve pass did, and what it left."""
 
     seen: list[str] = field(default_factory=list)
+    #: Paths only one side had, taken from that side. Kept apart from
+    #: *seen* because the merge message says why each path was resolved,
+    #: and "already in the branch's history" is false of these: the content
+    #: can be the base side's, and often is — git reports one when the
+    #: other side's directory rename relocated it.
+    added: list[str] = field(default_factory=list)
     generated: list[str] = field(default_factory=list)
     remaining: list[str] = field(default_factory=list)
+    #: Generated artifacts left unmerged because a source conflict remains.
+    #: Not judgment: a later pass regenerates them from the settled tree, so
+    #: reporting them beside the sources would invite someone to merge, as
+    #: text, a file whose only correct content the generator decides.
+    deferred: list[str] = field(default_factory=list)
 
     @property
     def automatic(self) -> list[str]:
         """Every path this pass resolved, in report order."""
-        return [*self.seen, *self.generated]
+        return [*self.seen, *self.added, *self.generated]
 
 
 def _stage_blobs(root: Path, path: str) -> dict[int, str]:
@@ -193,8 +208,123 @@ def _take_ours(root: Path, path: str) -> None:
     run_git("add", "--", path, cwd=root)
 
 
+#: A conflict's opening marker, at least as long as git's default seven so
+#: a path whose ``conflict-marker-size`` attribute raises it is still seen.
+#: Only the opener: a lone ``=======`` is a setext heading far more often
+#: than a leftover, which is why ``diff --check`` is too broad here.
+_OPEN_MARKER_RE: Final = r"^<{7,}( |$)"
+
+
+def _staged_with_markers(root: Path, paths: set[str]) -> list[str]:
+    """Return which of *paths* are staged with conflict markers still in them.
+
+    Matched by git over the staged bytes rather than by reading the content
+    here, which got three things wrong: a marker longer than seven went
+    unseen, a latin-1 file failed to decode and was treated as having
+    nothing to scan, and a path named ``0:x`` read as an index-stage lookup
+    and quietly returned nothing. A pathspec takes paths literally and git
+    greps bytes, so none of the three arises.
+
+    The index, not the working tree, because the index is what a merge
+    commit records: a path can be staged resolved while the file on disk
+    still differs.
+
+    Args:
+        root: Repo root.
+        paths: Repo-relative paths to ask about.
+
+    Returns:
+        The subset holding markers, sorted. Empty when *paths* is empty.
+    """
+    if not paths:
+        return []
+    out = run_git(
+        "grep",
+        "--cached",
+        "-l",
+        "-E",
+        _OPEN_MARKER_RE,
+        "--",
+        *sorted(paths),
+        cwd=root,
+        check=False,
+        log_errors=False,
+    )
+    return sorted({line for line in out.splitlines() if line})
+
+
+def _added_by_one_side(blobs: dict[int, str]) -> bool:
+    """Return whether only one side added the path, with no common ancestor.
+
+    Stage shape only, so it stays a pure predicate. It is necessary but not
+    sufficient: see :func:`_is_df_artifact`, which rules out the one case
+    with this same shape that must not be resolved.
+
+    Args:
+        blobs: Index stage blobs, as :func:`_stage_blobs` returns them.
+
+    Returns:
+        ``True`` when there is no base stage and exactly one side has
+        content.
+    """
+    sides = [stage for stage in (_OURS, _THEIRS) if stage in blobs]
+    return _BASE not in blobs and len(sides) == 1
+
+
+def _is_df_artifact(root: Path, path: str) -> bool:
+    """Return whether *path* is the name git invents for a file/dir clash.
+
+    A directory/file conflict — one side adds the file ``x``, the other a
+    directory ``x/y`` — leaves a single side and no base, the same stage
+    shape as a clean add, under a synthetic name (``x~HEAD``, ``x~main``).
+    Staging that would record the artifact as the resolution and lose the
+    real path, so it stays judgment.
+
+    Tree membership cannot tell the two apart: a genuine one-side add is
+    often git relocating a file across the *other* side's directory rename
+    (ours renames ``a/`` to ``b/``, theirs adds ``a/n``, and ``b/n``
+    conflicts), and no tree holds that name either. What is left is the
+    suffix — and requiring the stripped name to exist, so a file genuinely
+    called ``foo~bar`` is not mistaken for one.
+
+    Args:
+        root: Repo root, mid-merge.
+        path: Repo-relative file path.
+
+    Returns:
+        ``True`` when *path* ends in ``~<label>`` and the name without that
+        suffix exists on either side.
+    """
+    stripped, sep, label = path.rpartition("~")
+    if not sep or not stripped or not label:
+        return False
+    return any(
+        _blob(root, side, stripped) is not None for side in ("HEAD", "MERGE_HEAD")
+    )
+
+
+def _take_added_side(root: Path, path: str, blobs: dict[int, str]) -> None:
+    """Stage the one side that added *path*.
+
+    Taken from the index stage rather than the working tree, so the result
+    is that side's content whatever a previous pass left on disk.
+
+    Args:
+        root: Repo root, mid-merge.
+        path: Repo-relative file path.
+        blobs: Index stage blobs for *path*.
+    """
+    side = "--ours" if _OURS in blobs else "--theirs"
+    run_git("checkout", side, "--", path, cwd=root)
+    run_git("add", "--", path, cwd=root)
+
+
 def _has_markers(path: Path) -> bool:
     """Return whether *path* still holds a git conflict marker line.
+
+    Wraps :func:`forge.git_utils.has_conflict_markers` to keep one marker
+    rule in the repo, and adds the fail-closed read this caller needs: a
+    file it cannot read is treated as unresolved rather than as clean.
 
     Args:
         path: Working-tree file.
@@ -203,10 +333,10 @@ def _has_markers(path: Path) -> bool:
         ``True`` when a line opens with a marker, or the file is unreadable.
     """
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
         return True
-    return any(line.startswith(_MARKERS) for line in lines)
+    return has_conflict_markers(text)
 
 
 def stage_hand_resolved(root: Path) -> list[str]:
@@ -236,13 +366,18 @@ def resolve(root: Path) -> Resolution:
 
     Order matters: already-seen paths first; generated artifacts only once
     no source conflicts remain, since they are regenerated from the
-    merged tree rather than merged textually.
+    merged tree rather than merged textually. While sources remain they
+    are *deferred* rather than reported as needing judgment — nobody
+    should merge a generated file as text, and regenerating it from a tree
+    whose sources still hold markers would feed the generator those
+    markers. ``--continue`` resolves them once the sources are settled.
 
     Args:
         root: Repo root, mid-merge.
 
     Returns:
-        What was resolved, and the paths that need judgment.
+        What was resolved, what needs judgment, and what is deferred to a
+        later pass.
 
     Raises:
         UpdateRefusedError: When a generator fails.
@@ -254,11 +389,20 @@ def resolve(root: Path) -> Resolution:
         if theirs and ours and theirs in _branch_blobs(root, path):
             _take_ours(root, path)
             done.seen.append(path)
+        elif _added_by_one_side(blobs) and not _is_df_artifact(root, path):
+            # Reported as unmerged because `--diff-filter=U` includes it, yet
+            # there is nothing to merge: no common ancestor and only one side
+            # has the file, so that side's content is the whole answer. With
+            # a base blob it would be modify/delete or a rename, which is
+            # judgment and stays in the list.
+            _take_added_side(root, path, blobs)
+            done.added.append(path)
     commands = regen_commands(root)
     left = unmerged_paths(root)
     sources = [p for p in left if p not in commands]
     if sources:
-        done.remaining = left
+        done.remaining = sources
+        done.deferred = [p for p in left if p in commands]
         return done
     for path in [p for p in left if p in commands]:
         if not regenerate_artifact(root, path, commands[path]):
@@ -387,6 +531,9 @@ def _message(base_ref: str, branch: str, done: Resolution) -> str:
         f"Kept the branch side (already in its history): {_listed(done.seen)}"
         if done.seen
         else "",
+        f"Taken from the only side that had it: {_listed(done.added)}"
+        if done.added
+        else "",
         f"Regenerated: {_listed(done.generated)}" if done.generated else "",
     ]
     body = [line for line in body if line]
@@ -471,10 +618,31 @@ def _check_resolution(root: Path, done: Resolution) -> list[str]:
         Conflicted paths whose staged content matches neither side.
 
     Raises:
-        UpdateRefusedError: When a path outside the conflicted set differs
-            from git's automatic merge.
+        UpdateRefusedError: When a conflicted path is staged with conflict
+            markers still in it, or when a path outside the conflicted set
+            differs from git's automatic merge.
     """
     conflicted, automerge = _conflicted_and_automerge(root)
+    if unresolved := _staged_with_markers(root, conflicted):
+        # Markers in the staged content mean nothing resolved this path. A
+        # generator can reach here reporting success: forge's own
+        # FOUNDATION.md is built from a packaged copy that links back to it,
+        # so regenerating it mid-merge rewrites the conflicted file with
+        # itself and exits 0.
+        #
+        # Comparing the staged blob against `merge-tree`'s instead cannot
+        # work, and fails in both directions: it labels markers
+        # `HEAD`/`MERGE_HEAD` while a real merge writes the base ref's name,
+        # so the blobs never match and nothing is ever caught — and for
+        # modify/delete it writes no markers at all, so a deliberate keep
+        # that has none would be refused.
+        msg = (
+            f"still unresolved, with conflict markers staged: {unresolved}. "
+            "Resolve each one and stage it, then rerun `--continue`. A "
+            "generated artifact here means its generator reads the file it "
+            "writes, so it cannot settle a conflict in that file."
+        )
+        raise UpdateRefusedError(msg)
     for path in sorted(conflicted - set(done.automatic)):
         theirs = _blob(root, "MERGE_HEAD", path)
         if _blob(root, "", path) == _blob(
@@ -655,6 +823,14 @@ def _stop(root: Path, base_ref: str, done: Resolution) -> int:
     """
     if done.automatic:
         logger.info("forge-update-branch: resolved %s", ", ".join(done.automatic))
+    if done.deferred:
+        # Named so nobody hand-merges one: its content is the generator's to
+        # decide, and `--continue` regenerates it from the settled tree.
+        logger.info(
+            "forge-update-branch: deferred %s — regenerated by `--continue`, "
+            "do not edit",
+            ", ".join(done.deferred),
+        )
     record = _record_stop(root, base_ref, done)
     logger.warning(
         "forge-update-branch: stopped — these conflicts need judgment: %s.\n"
@@ -764,23 +940,28 @@ def start(root: Path, base: str | None) -> int:
     if _dirty(root):
         checkpoint(root, f"wip-sync: before updating from {base_ref}")
     # Exit 1 on conflicts is expected; whether the merge started is read
-    # from MERGE_HEAD, not from the exit status.
-    run_git(
-        "merge",
-        "--no-commit",
-        "--no-ff",
-        "--no-edit",
-        "--end-of-options",
-        base_ref,
-        cwd=root,
-        check=False,
-        log_errors=False,
-    )
-    if not merge_in_progress(root):
-        msg = (
-            f"git merge of {base_ref} did not start (an untracked file in the way?); "
-            "see `git status`, then rerun."
+    # from MERGE_HEAD, not from the exit status. Logged rather than
+    # discarded, because a merge that will not start has many causes — a
+    # missing committer identity, a hook, permissions — and git names the
+    # one that applies. Guessing printed a single cause and sent the reader
+    # to a status output that was empty.
+    reason = ""
+    try:
+        run_git(
+            "merge",
+            "--no-commit",
+            "--no-ff",
+            "--no-edit",
+            "--end-of-options",
+            base_ref,
+            cwd=root,
+            log_errors=False,
         )
+    except subprocess.CalledProcessError as exc:
+        reason = (exc.stderr or "").strip()
+    if not merge_in_progress(root):
+        detail = f"\n{reason}" if reason else ""
+        msg = f"git merge of {base_ref} did not start.{detail}"
         raise UpdateRefusedError(msg)
     done = resolve(root)
     if done.remaining:
