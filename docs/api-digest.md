@@ -984,6 +984,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `list_marker_comments(pr_number: int, marker: str, *, anchored: bool = False) -> list[dict[str, object]] | None` — Return this identity's comments on *pr_number* carrying *marker*, oldest first.
 - `list_review_comments(pr_number: int) -> list[dict[str, object]] | None` — Return every review comment on *pr_number*, from every page, oldest first.
 - `post_new_comment(pr_number: int, body: str) -> int` — Post *body* as a new comment on PR ``pr_number``.
+- `post_issue_comment(number: int, body: str) -> str | None` — Post *body* as a new comment on issue *number*; return its URL.
 - `delete_comment(comment_id: int) -> bool` — Delete one issue comment by id.
 - `patch_comment(comment_id: int, body: str) -> bool` — Replace one issue comment's body in place.
 
@@ -1415,6 +1416,9 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_run_drift(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Resolve and refresh the base ref, then run the drift check.
 - `_run_current(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Resolve and refresh the base ref, then run the set currency check.
 - `_run_merge_order(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — List open PRs on the base, fetch their heads, then probe and order them.
+- `_claim_body(branch: str) -> str` _(internal)_ — Return the frozen claim marker body for *branch*.
+- `_claim_post_refusal(args: argparse.Namespace, source: GitHubSource) -> str | None` _(internal)_ — Return the refusal reason for a claim post, or None when it may proceed.
+- `_run_claim(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Run the claim check, posting the frozen marker when ``--post`` is given.
 - `main(argv: list[str] | None = None, source: GitHubSource | None = None) -> int` — Run one ``forge-plan-check`` subcommand and print its report.
 
 ## `forge.plan_staleness`
@@ -1460,6 +1464,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_requires_texts(issue: Issue, plan: Comment | None) -> list[str]` _(internal)_ — Return the texts whose ``Requires:`` lines count: body, then plan.
 - `_statuses(source: GitHubSource, refs: Iterable[int], report: Report) -> dict[int, RefStatus]` _(internal)_ — Look up each prerequisite, recording an unknown line per failure.
 - `check_prerequisites(source: GitHubSource, number: int) -> Report` — Check that every prerequisite of issue *number* has landed.
+- `check_claim(source: GitHubSource, number: int) -> Report` — Read issue *number*'s claim state: is it free for a session to take?
 - `_recheck_start(issue: Issue, plan_time: datetime, is_writer: Callable[[str], bool | None], report: Report) -> datetime | None` _(internal)_ — Return the drift window's start: the plan, or a newer recheck clearance.
 - `_drift_window(issue: Issue, plan: Comment | None, since: datetime | None, report: Report, is_writer: Callable[[str], bool | None]) -> tuple[list[str], datetime] | None` _(internal)_ — Return the paths and cut-off drift checks, or None after a refusal.
 - `_report_classified(merge: Merge, head: str, classify: Callable[[str], PathClass], report: Report) -> None` _(internal)_ — Record one merge by the kind of files it changed.
