@@ -205,6 +205,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_iter_agent_files(repo_root_path: Path, roots: list[Path] | None = None) -> list[Path]` _(internal)_ — Return every public agent markdown file under the scan roots.
 - `_split_excluded(repo_root_path: Path, paths: list[Path], exclude: list[str]) -> tuple[list[Path], list[str]]` _(internal)_ — Separate the agent files an *exclude* pattern drops from those kept.
 - `_render_excluded(excluded: list[str]) -> str` _(internal)_ — Render the excluded-files block appended to the log summary.
+- `_split_generated(repo_root_path: Path, paths: list[Path]) -> tuple[list[Path], list[str]]` _(internal)_ — Drop forge-generated copies of already-scanned sources from *paths*.
+- `_render_generated(skipped: list[str]) -> str` _(internal)_ — Render the generated-copy block appended to the log summary.
 - `_exclude_patterns(repo_root_path: Path) -> list[str]` _(internal)_ — Return the ``[tool.forge.audit_agents].exclude`` patterns.
 - `_effective_reporter_sets(repo_root_path: Path) -> tuple[frozenset[str], frozenset[str]]` _(internal)_ — Return the effective reporter / reporter-with-artifact name sets.
 - `_per_agent_findings(agent: AgentDoc, foundation_ngrams: set[str], reporters: frozenset[str], artifact_reporters: frozenset[str]) -> list[Finding]` _(internal)_ — Run every per-agent check and return the combined finding list.

@@ -168,10 +168,12 @@ precommit_fixer = ["block_fixer_recon", "require_fixer_verdict"]
 # Forge dogfoods its own opt-in steps: typecheck (see [tool.forge.typecheck]),
 # c4 (architecture-diagram drift guard — keeps docs/architecture.dsl + the
 # C4 block in docs/architecture.md in sync with the import graph; self-skips without
-# [tool.forge.c4]), and layering (see [tool.forge.layering]).
+# [tool.forge.c4]), layering (see [tool.forge.layering]), and
+# cli_reference_check (a stale generated docs/cli-reference.md fails here
+# and in CI instead of passing silently).
 # changelog_version is the fragment gate: structure, one fragment per PR,
 # and the per-bullet word ceiling.
-enable = ["typecheck", "c4", "layering", "changelog_version"]
+enable = ["typecheck", "c4", "layering", "changelog_version", "cli_reference_check"]
 
 # Forge dogfoods its own layering gate. Two contracts: every audit script
 # composes the shared audit seam (audit.common — the log format / scope /

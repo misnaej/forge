@@ -40,6 +40,7 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         pre_commit_dispatcher -> doc_generators "runs --check drift steps"
         installers -> doc_generators "bootstrap runs generators"
         audit_suite -> config_shared "imports"
+        audit_suite -> harness_integration "imports"
         backlog_planning_2 -> config_shared "imports"
         backlog_planning_2 -> pr_workflow "imports"
         backlog_planning_2 -> release_tooling "imports"

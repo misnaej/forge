@@ -14,8 +14,11 @@ Works in **two contexts**:
 Audits every ``*.md`` under the scan roots (skipping ``_TEMPLATE.md``,
 other underscore-prefixed files, a frontmatter-less folder ``README.md``,
 and anything matching ``[tool.forge.audit_agents].exclude`` — each
-excluded path is named in the log) against the structural
-and length policy documented in ``agents/_TEMPLATE.md``. Text between
+excluded path is named in the log). Forge-generated copies of scanned
+sources (per the ``.claude/.gitignore`` ownership ledger) are skipped and
+named too, so every document is measured exactly once. The audit runs
+against the structural and length policy documented in
+``agents/_TEMPLATE.md``. Text between
 matching generated-block markers (``<!-- ns:name start -->`` …
 ``<!-- ns:name end -->``) is ignored by the cross-agent copied-text
 check only. Writes
@@ -69,6 +72,7 @@ from forge.config import (
     read_tool_forge_section,
 )
 from forge.git_utils import configure_cli_logging, repo_root
+from forge.install_claude import previously_generated
 from forge.text_clip import truncate
 
 
@@ -823,6 +827,71 @@ def _render_excluded(excluded: list[str]) -> str:
     return "\n".join(lines)
 
 
+def _split_generated(
+    repo_root_path: Path, paths: list[Path]
+) -> tuple[list[Path], list[str]]:
+    """Drop forge-generated copies of already-scanned sources from *paths*.
+
+    The ``.claude/.gitignore`` ownership ledger (via
+    :func:`forge.install_claude.previously_generated`) is the only sound
+    source for "what forge generated": its entries are relative to
+    ``.claude/``, so each path's repo-relative form is matched against
+    the prefix-restored entry — exact match for file entries, prefix
+    match for trailing-slash directory entries (skill dirs). Applies
+    with ``--roots`` too: a generated copy is never a source. A missing
+    or unreadable ledger yields nothing, so nothing is skipped — the
+    fail-open direction, like :func:`_split_excluded`.
+
+    Args:
+        repo_root_path: Repo root the ledger is read from.
+        paths: Discovered files from :func:`_iter_agent_files` or
+            :func:`_iter_skill_files`.
+
+    Returns:
+        ``(kept, skipped)``: the kept absolute paths in input order, and
+        the sorted repo-relative paths skipped as generated copies.
+    """
+    ledger = previously_generated(repo_root_path)
+    if not ledger:
+        return paths, []
+    owned = {f".claude/{entry}" for entry in ledger}
+    kept: list[Path] = []
+    skipped: list[str] = []
+    for p in paths:
+        try:
+            rel = p.relative_to(repo_root_path).as_posix()
+        except ValueError:
+            kept.append(p)
+            continue
+        if rel in owned or any(rel.startswith(e) for e in owned):
+            skipped.append(rel)
+        else:
+            kept.append(p)
+    return kept, sorted(skipped)
+
+
+def _render_generated(skipped: list[str]) -> str:
+    """Render the generated-copy block appended to the log summary.
+
+    Args:
+        skipped: Repo-relative paths dropped by the ownership ledger.
+
+    Returns:
+        A count line plus one ``generated:`` line per path (repr-quoted
+        and length-capped, as the path is consumer-controlled), or
+        ``""`` when nothing was skipped.
+    """
+    if not skipped:
+        return ""
+    lines = [f"generated copies skipped: {len(skipped)} file(s) not audited"]
+    lines.extend(
+        f"generated: {_sanitize_fragment(rel, _EXCLUDED_PATH_LIMIT)} "
+        "(.claude/.gitignore ownership ledger)"
+        for rel in skipped
+    )
+    return "\n".join(lines)
+
+
 def _exclude_patterns(repo_root_path: Path) -> list[str]:
     """Return the ``[tool.forge.audit_agents].exclude`` patterns.
 
@@ -1003,9 +1072,10 @@ def _skill_findings(root: Path) -> tuple[list[Finding], str]:
         ``(findings, summary_block)``; the block is empty when no skill
         file exists, so a repo with none reads no differently than before.
     """
-    paths = _iter_skill_files(root)
+    paths, generated = _split_generated(root, _iter_skill_files(root))
+    generated_block = _render_generated(generated)
     if not paths:
-        return [], ""
+        return [], generated_block
     findings: list[Finding] = []
     rows: list[str] = []
     for p in paths:
@@ -1022,7 +1092,8 @@ def _skill_findings(root: Path) -> tuple[list[Finding], str]:
         "| skill                           | words |"
         "\n|---------------------------------|-------|"
     )
-    return findings, header + "\n" + "\n".join(rows)
+    table = header + "\n" + "\n".join(rows)
+    return findings, "\n\n".join(filter(None, [generated_block, table]))
 
 
 def _render_summary(agents: list[AgentDoc], findings: list[Finding]) -> str:
@@ -1117,7 +1188,10 @@ def run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int:
     agent_paths, excluded = _split_excluded(
         root, _iter_agent_files(root, roots), _exclude_patterns(root)
     )
-    excluded_block = _render_excluded(excluded)
+    agent_paths, generated = _split_generated(root, agent_paths)
+    excluded_block = "\n\n".join(
+        filter(None, [_render_excluded(excluded), _render_generated(generated)])
+    )
     if not agent_paths:
         scanned = (
             ", ".join(str(r) for r in roots)

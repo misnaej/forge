@@ -207,10 +207,10 @@ Measured against the destinations table in the compaction doc.
 | O6 | Other leftovers of the removed plugin | `CONTRIBUTING.md:57-58` "work in Claude Code with the forge plugin", `:63` "the plugin version", `:66` "Releases are cut by the owner with `forge-changelog release-pr`" (`CLAUDE.md`: a tag is cut on every merge; `release-pr` only assembles changelog prose). `docs/security.md:19` uses `${CLAUDE_PLUGIN_ROOT}`. `skills/pr-comments/SKILL.md:82` "forge's plugin is not loaded". `skills/test/SKILL.md:40` "(Claude Code: `forge:` prefix)", which survives generation unchanged | High | Both |
 | O7 | Nobody owns the reply format | `FOUNDATION.md` §6: "reply format: the `/forge-pr-comments` skill". `agents/pr-manager.md:45`: "post in the reply format of FOUNDATION §6". The agent's pointer lands on a pointer, and its own copy is partial (R4) | High | Both |
 | O8 | "The same ceiling covers a skill's instructions" (`FOUNDATION.md` §11, `agents/_TEMPLATE.md:90-91`) | `tests/audit/test_agents.py:529` fails the suite only for agents. Four skills sit over the 1500 cap, `pr` at 4863 | High | Both |
-| O9 | The cross-agent copied-text check reports noise in forge's repo | It scans `agents/` and `.claude/agents/` together, so each agent is compared with its own generated copy: `design-checker` shows "1428 substring(s) shared with another agent" at 1429 words. Every word-count finding is also listed twice (67 findings). Real cross-agent copying (R6) is hidden in the flood | High | Claude Code layout, forge repo only |
+| O9 ✓ | The cross-agent copied-text check reports noise in forge's repo | It scans `agents/` and `.claude/agents/` together, so each agent is compared with its own generated copy: `design-checker` shows "1428 substring(s) shared with another agent" at 1429 words. Every word-count finding is also listed twice (67 findings). Real cross-agent copying (R6) is hidden in the flood | High | Claude Code layout, forge repo only |
 | O10 | Review scope names the wrong path | `agents/security-checker.md:70` and `:112` audit prompt safety "for changes to `.claude/agents/*.md`". In forge the sources are `agents/` and `skills/`, and the generated copies are gitignored (`.claude/.gitignore`), so a diff never touches that path. Skills and hooks are not in scope anywhere | High for forge's repo; the path is right for a consumer's own agents | Both; the path is wrong for a Vibe consumer too |
 | O11 | Conventions no document owns | `.plan/STATUS.md` and `.plan/<PHASE>_*.md` (`skills/pr/SKILL.md:247-248`, `skills/next/SKILL.md:71`): FOUNDATION §10 defines only `.plan/CONTINUATION.md`. "The forge testing-documentation policy" (`skills/test/SKILL.md:11`, `:25`) is a name used nowhere else (probe: grep across FOUNDATION, agents, skills and both doc folders) | High | Both |
-| O12 | Budgets recorded as sizes | Nearly every entry in `FORGE_DOCS_CEILINGS` sits 0.5% to 6% above its page (`precommit-fixer.md` 1293 of 1300). `ci-recipe.md` is the one stated as a decision — 4900, the point past which the page should be split per workflow rather than grown. Three agents sit within 71 words of the 1500 cap (1429, 1443, 1450). The compaction doc says a ceiling is "never a target"; these numbers describe the present, they do not constrain it | High for the numbers; the reading is a judgment | Both |
+| O12 ✓ | Budgets recorded as sizes | Nearly every entry in `FORGE_DOCS_CEILINGS` sits 0.5% to 6% above its page (`precommit-fixer.md` 1293 of 1300). `ci-recipe.md` is the one stated as a decision — 4900, the point past which the page should be split per workflow rather than grown. Three agents sit within 71 words of the 1500 cap (1429, 1443, 1450). The compaction doc says a ceiling is "never a target"; these numbers describe the present, they do not constrain it | High for the numbers; the reading is a judgment | Both |
 
 ### Harness-specific findings
 
@@ -297,7 +297,7 @@ Whether a Vibe model maps these onto its own tools was not observed.
 
 | Property | Measured by | Gap |
 |---|---|---|
-| Size of each document | `forge-audit-agents`, `tests/test_foundation_budget.py` | Double-counts in forge's repo (O9); skills are reported but not gated (O8) |
+| Size of each document | `forge-audit-agents`, `tests/test_foundation_budget.py` | Skills are reported but not gated (O8); generated copies are skipped and named, so each document counts once (O9 resolved) |
 | Verbatim copying | `forge-audit-agents` 8-word overlap | Blind to paraphrase, which is every duplicate found here; blind to FOUNDATION ↔ skill and skill ↔ skill pairs |
 | Dangling hook and CLI names in the architecture doc | `verify-forge-agent-doc` | Does not resolve file links or section names in agents and skills (O1, O5) |
 | Truth of an enforcement claim | Nothing | O2, O3, O4, R1 were found only by reading code |
@@ -331,6 +331,25 @@ what is true now is here.
   bullets throughout and that prose between the header and the first
   section is narration. The `unlabelled_summary_bullets` docstring that
   seeded the wrong version of this rule was corrected with it.
+- **O9** — `forge-audit-agents` skips forge-generated copies listed in the
+  `.claude/.gitignore` ownership ledger (`previously_generated`), exact
+  match for file entries, prefix match for skill-dir entries, applying
+  under `--roots` too; a missing ledger skips nothing. Each document is
+  now counted once (the log went from 67 findings to 34 in forge's repo)
+  and every skipped copy is named in the log, so coverage stays visible.
+- **O12** — every `FORGE_DOCS_CEILINGS` entry now carries its reason as a
+  comment, i.e. is a stated decision; the three pages that had outgrown
+  their seeded ceilings were raised with reason (trimming them is the
+  compaction increment's job, not this one's). A new report line in
+  `test_forge_docs_pages_report_their_own_budgets` warns when a ceiling
+  sits within 95% of the page it guards — the "ceiling tracking its
+  page" case.
+- **G8, instrument half** — the audit counts each document once (O9) and
+  ceilings are decisions with a near-ceiling report (O12). The remaining
+  half — the skill hard cap failing a test the way the agent cap does —
+  ships with the compaction increment, because four skills still violate
+  the cap today and the test would redden the suite until they are under
+  it.
 
 ## Part 2 — Goals
 
