@@ -9,6 +9,37 @@ convention and where tracks sit in the plan-readiness pipeline):
 [FOUNDATION §14](../FOUNDATION.md#14-issue-tracking--triage). This page
 holds the working details every skill and agent points to.
 
+## Label schema
+
+The single enumeration of the canonical labels (policy: FOUNDATION §14
+"Canonical label schema"). Foundation declares these;
+`install-forge-labels` creates missing ones and owns their **colors**
+(`src/forge/install_labels.py` `CANONICAL_LABELS`).
+
+- **Tier** — `tier-1-critical` (blocks other work / breaks CI / security
+  urgent), `tier-2-high` (important + high ROI), `tier-3-standard` (normal
+  features / refactors), `tier-4-low` (nice-to-have / research),
+  `needs-triage` (awaiting tier).
+- **State** (workflow gates, blocking and enabling) — `blocked` (waiting on
+  dependency), `needs-discussion` (team input), `waiting-upstream` (external
+  release), `stale` (no activity > 180 days), `needs-endorsement` (opened by
+  non-collaborator, not yet endorsed — see FOUNDATION §14 "Plan-readiness
+  pipeline"), `plan-ready` (validated plan attached as `plan-validated`
+  comment; cleared for autonomous execution; never alongside `blocked`),
+  `needs-recheck` (a merge changed a file its plan names; the session picking
+  the issue up reads the diff before proceeding — clears it when the planned
+  logic is untouched, else drops `plan-ready` for re-planning; a new plan
+  clears it).
+- **Type** — `bug`, `feature`, `refactor` (no behavior change), `docs`,
+  `tech-debt` (cleanup / consolidation), `security`, `research` (spike).
+- **Surface** — `quick-win` (easy + isolated + low-risk), `architecture`
+  (cross-cutting design), `performance`, `ci-testing` (CI / test infra),
+  `breaking-change` (API break).
+
+Consumers may add domain labels (e.g. `frontend`, `data-pipeline`).
+Grouping labels (`track:<name>`) never join the canonical set — see "Names"
+below.
+
 ## The life of a track
 
 1. **Group** — `/forge-plan-batch` proposes tracks from the overlap evidence

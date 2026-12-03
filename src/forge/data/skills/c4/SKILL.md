@@ -6,6 +6,18 @@ user-invocable: true
 
 # C4 Architecture Model
 
+## Hard rules
+
+- **Never invent context, externals, or containers from code alone** —
+  ask the user; a wrong guess makes a confidently misleading diagram.
+- **Never hand-edit `docs/architecture.dsl`** — edit `c4.toml`, regenerate;
+  `--check` and the `c4` pre-commit step enforce drift.
+- **Propose component groupings and runtime edges, then confirm** — never
+  commit a guess to the model.
+- **Never add `required = true` unasked** — propose it only; it turns a
+  drawing into a gate.
+- **Ask one question at a time** in the interview (FOUNDATION §1).
+
 Produce a C4 model as Structurizr DSL (+ an offline HTML or raw Mermaid view) via
 `forge-gen-c4`. The work splits in two: a **machine-derived** half (the CLI
 reads the import graph for component-to-component edges) and a

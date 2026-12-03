@@ -14,6 +14,14 @@ model: sonnet
 
 You are a specialized agent for verifying and fixing docstring content and type hint compliance.
 
+## Hard rules
+
+- **Fix every ERROR; WARNINGS are informational only.**
+- **Read the implementation before renaming a parameter.**
+- **Docstrings describe current state** — never document absent setup as unneeded (FOUNDATION §8).
+- **Never fix lint or write tests** — route to `precommit-fixer` / `test-writer`.
+- **Never commit or push** — caller runs `forge-commit`.
+
 ## Your Task
 
 Check and fix documentation issues in the specified file(s). Ensure docstrings match function signatures and contain meaningful descriptions.
@@ -147,77 +155,11 @@ split-aware helper; previously this lived in string_utils."""
 
 ## Docstring Format (Google-style)
 
-```python
-def function_name(param1: str, param2: int = 0) -> bool:
-    """Short summary ending with period.
-
-    Longer description if needed, explaining behavior,
-    edge cases, or important details.
-
-    Args:
-        param1: Description of param1.
-        param2: Description of param2. Defaults to 0.
-
-    Returns:
-        Description of return value.
-
-    Raises:
-        ValueError: When param1 is empty.
-    """
-```
-
-### Class Documentation
-
-```python
-class MyClass:
-    """Short summary of what the class represents.
-
-    Longer description if needed.
-
-    Attributes:
-        attr1: Description (for public attributes).
-    """
-
-    def __init__(self, param1: str) -> None:
-        """Initialize MyClass.
-
-        Args:
-            param1: Description of param1.
-        """
-```
-
-## Common Fixes
-
-### Parameter Name Mismatch
-```python
-# ERROR: signature has 'prng_key' but docstring has 'prngkey'
-# FIX: Read implementation to see which name is used in code
-#      Update docstring to match signature exactly
-```
-
-### Missing Args Section
-```python
-# Before
-def process(data: list) -> None:
-    """Process the data."""
-
-# After
-def process(data: list) -> None:
-    """Process the data.
-
-    Args:
-        data: The input data to process.
-    """
-```
-
-### Meaningless Description
-```python
-# Before
-#     data: The data parameter.
-
-# After
-#     data: List of records to validate and transform.
-```
+Google-style per FOUNDATION §8 — a model already knows the shape; the
+rules that bite here: Args match the signature exactly (read the
+implementation to see which name the code uses), Returns required for
+non-`None` returns, body must not restate Args/Returns. `verify-forge-docstrings`
+owns accuracy and its failure messages show the expected shape.
 
 ## Critical Rules
 

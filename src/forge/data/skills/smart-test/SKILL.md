@@ -6,6 +6,13 @@ user-invocable: true
 
 # /forge:smart-test — change-scoped test run
 
+## Hard rules
+
+- **Fail-fast** — a lower depth must pass before a higher one runs.
+- **Never escalate past a failing depth** — fix and rerun first.
+- **`full` is the only no-false-negatives tier** — force it for broad refactors.
+- **Selection is approximate** — never report it as a coverage guarantee.
+
 Run the tests affected by the current change set at a chosen import depth,
 via the `forge-smart-test` CLI. Depth grows the blast radius: `0` runs only
 tests that import a changed module directly, `1` adds one import hop, `2`

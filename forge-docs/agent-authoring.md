@@ -32,11 +32,14 @@ In this order:
 
 1. `# <Agent Display Name>` — H1.
 2. One short paragraph: role + contract (reporter vs actor).
-3. `## Source of truth` — single short pointer to FOUNDATION §N.
-4. `## Workflow` — numbered protocol. Domain-specific recipes follow as
+3. `## Hard rules` — a short bold-led bullet block at the top: the doc's
+   enforceable contract. The body below is procedure; compaction never
+   moves a hard rule out of this block.
+4. `## Source of truth` — single short pointer to FOUNDATION §N.
+5. `## Workflow` — numbered protocol. Domain-specific recipes follow as
    their own H2.
-5. `## Scope Boundaries` with `### I WILL` and `### I WILL NOT (report and stop)`.
-6. `## Guard hooks` — **required when hooks constrain the agent**: name
+6. `## Scope Boundaries` with `### I WILL` and `### I WILL NOT (report and stop)`.
+7. `## Guard hooks` — **required when hooks constrain the agent**: name
    the agent-scoped guard hooks (source of truth:
    `[tool.forge.agent_doc.guarded_by]` in the consumer's config — point,
    never copy the list), and state the contract: **a block is enforcement
@@ -44,9 +47,9 @@ In this order:
    text, and which hooks bind every agent:
    `forge-docs/agent-contracts.md` "A guard block is enforcement, not an
    obstacle". Agents without constraining hooks omit the section.
-7. `## Output` — exact emitted shape.
-8. `## Success Criteria` — measurable done conditions.
-9. `## Output style (always)` — the terse-voice block below, verbatim.
+8. `## Output` — exact emitted shape.
+9. `## Success Criteria` — measurable done conditions.
+10. `## Output style (always)` — the terse-voice block below, verbatim.
 
 ## Delegating agents wait for their helpers
 
@@ -69,13 +72,27 @@ rules. Reports come back into the parent's context — every word costs twice.
 A ceiling, never a length to write toward: the shortest text carrying the
 protocol is the right one (FOUNDATION §6, `forge.text_budget`).
 
-- **Ceiling**: 800 words body (incl. frontmatter, excl. code fences).
-  Above → `forge-audit-agents` flags MEDIUM (trim candidate).
-- **Hard cap**: 1500 words. Above → HIGH.
+Two ceilings of different kinds — say which one you mean:
+
+- **SOFT ceiling**: 800 words body (incl. frontmatter, excl. code fences).
+  Above → `forge-audit-agents` flags MEDIUM. **Advisory warning, never
+  fails** — a trim candidate, not a blocker.
+- **HARD ceiling**: 1500 words. Above → HIGH, and **test-enforced — the
+  suite fails** (agent and skill docs alike; `tests/audit/test_agents.py`
+  holds both cap tests). "Cap" alone means this one.
 - **Anthropic reference**: 150–400 words. Forge gets headroom for
   repo-specific protocols but stays ≤ 2× the reference.
-- The same ceiling covers a skill's instructions — same audit, same
+- The same ceilings cover a skill's instructions — same audit, same
   numbers, because both load in full every time they are read.
+
+## Hard rules at the top
+
+Every shipped agent and skill doc carries its **hard rules** in a short
+block at the very top of the file — the shortest format that stays binding
+(a bold-led bullet list under a `## Hard rules` heading, right after the
+H1). The top is the enforceable contract; the body is procedure. When you
+compact a doc, hard rules stay in that block — never move one out of it
+behind a pointer.
 
 ## Tool sets per role
 
@@ -270,13 +287,53 @@ rules inline.
 - <measurable done condition>
 ```
 
+## Authoring path — who may create or edit a shipped agent/skill
+
+Decision (recorded here per the compaction track): **no new authoring
+agent**. Creating or editing shipped agents and skills is delegated to the
+existing mandatory pair — `forge-prior-art` BEFORE writing anything new
+(REUSE verdict ends the plan), and `forge-design-checker` BEFORE editing
+an existing doc (FOUNDATION §3). That pair already knows the rules in this
+page: prior-art checks reuse against the shipped set, and the
+design-checker reviews the edited doc against this template and the
+audit. A dedicated authoring agent would duplicate both checks and add a
+fourteenth shipped doc; the wrapper patterns below cover repo-specific
+extras on top.
+
+## Consumer extension patterns
+
+FOUNDATION §16's prefix rule (generated names carry `forge-`; never adopt
+the prefix yourself) plus these three patterns are how consumers layer
+repo-specific extras on shipped agents, skills and pre-commit steps:
+
+- **A — agent wrapper**: `.claude/agents/<base>-<scope>.md` delegating via
+  `Task(subagent_type="forge-<base>", prompt="<repo-specific extras> +
+  <forwarded task>")`. For new agent rules / extra review context. Wrapper
+  around a **reporter** delegates in foreground and returns the base
+  agent's report as its own result — handing back early leaves the caller
+  with no verdict. Extras fit in the calling prompt → skip the wrapper,
+  pass them to `forge-<base>` directly.
+- **B — skill wrapper**: `.claude/skills/<base>-<scope>/SKILL.md` that (1)
+  invokes the foundation skill via `Skill(skill="forge-<base>")`, then (2)
+  does repo-specific follow-up; frontmatter `name` is the wrapper name,
+  never the base. For multi-step prose with no natural CLI home.
+- **C — CLI-gated extension**: logic IN the foundation CLI, gated on
+  `[tool.forge]` config, no wrapper; a shipped skill surfaces it because it
+  already invokes the CLI (e.g. `forge-changelog auto-tag`'s
+  `[tool.forge.release].auto` gate — loud warning instead of a tag for
+  repos not opted in). For one-shot checks fitting an existing CLI's scope
+  with the gating signal already in config.
+
+In doubt, prefer C over B over A: smaller divergent surface, less upkeep
+per foundation upgrade.
+
 ## Audit enforcement
 
 `forge-audit-agents` (in `forge-audit-all`) measures every agent against
 this template. Per-agent findings land in `code_health/audit_agents.log`.
 Initially non-blocking; promoted to blocking after the Layer 3 trim PRs
-converge. The hard cap already blocks in forge itself: forge's own test
-suite fails when any shipped agent exceeds 1500 words.
+converge. The HARD ceiling already blocks in forge itself: forge's own test
+suite fails when any shipped agent or skill exceeds 1500 words.
 Underscore-prefixed files and a folder `README.md` without frontmatter
 are not audited (a README opening with `---` frontmatter may load as an
 agent, so it is). Paths listed in `[tool.forge.audit_agents].exclude`

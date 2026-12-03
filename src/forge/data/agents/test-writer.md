@@ -18,6 +18,14 @@ a `forge:test-advisor` plan. Mutating agent: writes/edits test files and
 runs `pytest` to verify. Does not review its own output — `forge:test-advisor`
 (review mode) does that next.
 
+## Hard rules
+
+- **Edit only with Edit/Write tools** — a refused edit is reported, never re-routed.
+- **`Bash` only to run `pytest` on files I touch.**
+- **Never edit non-test source to force a pass** — report the blocker and stop.
+- **Never commit or push** — caller runs `forge-commit`.
+- **Never duplicate existing coverage** — state lifecycle class first.
+
 ## Source of truth
 
 These standards live here — this agent produces them, `forge:test-advisor`

@@ -95,6 +95,12 @@ PLAN_MARKERS: Final[tuple[str, ...]] = (PLAN_MARKER, LEGACY_PLAN_MARKER)
 # A write-access comment opening with this moves the drift window's start:
 # the sentinel read every merge before it and found the planned logic intact.
 RECHECK_CLEARED_MARKER: Final[str] = "[sentinel] recheck cleared:"
+#: The frozen claim marker: ``[sentinel] taken up — branch <name>, <date>``.
+#: A write-access comment opening with this holds the issue for the branch
+#: that posted it, until a later PR-opened marker retires it.
+TAKEN_UP_MARKER: Final[str] = "[sentinel] taken up"
+#: The marker that retires a claim: ``[sentinel] PR #N opened``.
+PR_OPENED_MARKER: Final[str] = "[sentinel] PR #"
 # Prefix of a drift line naming a merge that changed only shared files.
 WEAK_PREFIX: Final[str] = "weak:"
 # Word marking a drift note for a merge that changed only generated files.
@@ -847,6 +853,74 @@ def check_prerequisites(source: GitHubSource, number: int) -> Report:
             report.note(f"prerequisite: #{ref} landed — {reason}")
         else:
             report.finding(f"blocked: #{ref} — {reason}")
+    return report
+
+
+def check_claim(source: GitHubSource, number: int) -> Report:
+    """Read issue *number*'s claim state: is it free for a session to take?
+
+    A write-access ``[sentinel] taken up`` comment with no later
+    write-access ``[sentinel] PR #N opened`` marker means another
+    session holds the issue — a finding. A claim retired by a later
+    PR-opened marker is reported as stale, never auto-cleared. Stranger
+    comments are ignored; one whose author's access cannot be looked up
+    makes the state unknown rather than free.
+
+    Args:
+        source: GitHub reads.
+        number: Issue number.
+
+    Returns:
+        The report; a ``claimed:`` finding per active claim.
+    """
+    report = Report()
+    issue = source.issue(number)
+    comments = source.comments(number) if issue is not None else None
+    if issue is None or comments is None:
+        report.unknown(f"unknown: could not read issue #{number} from GitHub")
+        return report
+    report.note(f"issue: #{number} {issue.state}")
+    is_writer = WriterCheck(source)
+    claims: list[Comment] = []
+    opened: list[Comment] = []
+    for comment in sorted(comments, key=lambda c: c.created_at):
+        body = comment.body.lstrip()
+        if body.startswith(TAKEN_UP_MARKER):
+            bucket = claims
+        elif body.startswith(PR_OPENED_MARKER):
+            bucket = opened
+        else:
+            continue
+        verdict = is_writer(comment.author)
+        if verdict is None:
+            report.unknown(
+                f"unknown: could not check the access of comment "
+                f"{comment.id} on #{number}"
+            )
+            return report
+        if not verdict:
+            report.note(
+                f"note: ignored marker comment {comment.id} on #{number}; "
+                "its author lacks write access"
+            )
+            continue
+        bucket.append(comment)
+    active_ids = {
+        c.id for c in claims if not any(o.created_at >= c.created_at for o in opened)
+    }
+    for claim in claims:
+        if claim.id in active_ids:
+            report.finding(
+                f"claimed: #{number} taken up by {claim.author} "
+                f"on {claim.created_at[:10]} — in execution"
+            )
+        else:
+            report.note(
+                f"stale claim: comment {claim.id} by {claim.author} is retired "
+                "by a later PR-opened marker; reported, never auto-cleared"
+            )
+    if not claims:
+        report.note(f"claim: #{number} is unclaimed")
     return report
 
 

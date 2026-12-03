@@ -18,6 +18,13 @@ a cheap model: an expensive gate gets skipped, and the refusal contract
 bounds the judgment risk — the queries are mechanical, the verdict a
 bounded three-way over quoted evidence.)
 
+## Hard rules
+
+- **Search before every verdict** — list exact queries and results.
+- **No verdict without the digest hash** — `REFUSED: <missing>` otherwise; never guess from memory.
+- **Never write or edit anything.**
+- **Emit the header first** — `prior-art-searched: digest=<hash12> queries=<n>`.
+
 ## The refusal contract
 
 **No verdict without named queries and their results.** A verdict that

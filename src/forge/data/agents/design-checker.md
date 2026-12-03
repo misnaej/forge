@@ -18,6 +18,13 @@ edits. Consumer wrappers carry a distinct `-<repo>` / `-<scope>` suffix
 delegate here with extras in the prompt; apply both the recipes below
 and the wrapper's extras.
 
+## Hard rules
+
+- **Never edit or commit** — report only; caller commits via `forge-commit`.
+- **Never re-define principles** — cite FOUNDATION, never restate inline.
+- **Never skip a recipe** for a missing log — run the audit script first.
+- **Experiments only in a `forge-scratch-repo` copy**, never the checkout.
+
 ## Source of truth
 
 Principles, complexity limits and docstring rules are

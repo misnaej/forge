@@ -12,13 +12,13 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from forge import plan_check_cli as cli
 from forge import plan_staleness as ps
-from forge.plan_staleness_gh import Comment
+from forge.plan_staleness_gh import Comment, Issue
 from tests._plan_fakes import (
     PLAN_PERMISSIONS,
     FakeGitHub,
@@ -28,10 +28,6 @@ from tests._plan_fakes import (
     make_open_pr,
     pr_head,
 )
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 def _arrange(
@@ -329,3 +325,165 @@ def test_track_order_name_filter_and_unreadable_listing(
     gh = FakeGitHub(open_listing=None, open_prs=[])
     assert cli.main(["track-order"], source=gh) == ps.EXIT_UNKNOWN
     assert "unknown:" in capsys.readouterr().out
+
+
+def _claim_issue(
+    comments: list[Comment], *, state: str = "open"
+) -> tuple[Issue, FakeGitHub]:
+    """Build issue #1 with *comments* and a fake GitHub around it.
+
+    Args:
+        comments: The issue's comments.
+        state: The issue's state.
+
+    Returns:
+        The issue and the fake source holding it.
+    """
+    issue = Issue(
+        1,
+        "Requires: nothing",
+        (),
+        "2026-09-10T07:00:00Z",
+        (),
+        author="maintainer",
+        state=state,
+    )
+    gh = FakeGitHub(
+        issues={1: issue},
+        comment_lists={1: comments},
+        permissions=PLAN_PERMISSIONS,
+    )
+    return issue, gh
+
+
+def _taken_up(
+    author: str = "maintainer", cid: int = 1, when: str = "2026-12-01T10:00:00Z"
+) -> Comment:
+    """Build a ``[sentinel] taken up`` comment by *author*.
+
+    Args:
+        author: Comment author login.
+        cid: Comment id.
+        when: ISO creation time.
+
+    Returns:
+        The claim comment.
+    """
+    return Comment(cid, "[sentinel] taken up — branch a, 2026-12-01", when, author)
+
+
+def test_claim_read_reports_claimed_stale_and_unclaimed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `claim` exits 1 on an active claim, 0 with notes otherwise.
+
+    A taken-up marker retired by a later PR-opened marker is a stale
+    note, never auto-cleared; a stranger's marker is ignored.
+    """
+    _, gh = _claim_issue(
+        [
+            _taken_up(),
+            Comment(2, "[sentinel] PR #9 opened", "2026-12-02T10:00:00Z", "maintainer"),
+            _taken_up(author="stranger", cid=3, when="2026-12-03T10:00:00Z"),
+        ]
+    )
+    gh.permissions["stranger"] = "read"
+
+    assert cli.main(["claim", "1"], source=gh) == ps.EXIT_CLEAN
+    out = capsys.readouterr().out
+    assert "stale claim: comment 1" in out
+    assert "ignored marker comment 3" in out
+    assert "unclaimed" not in out
+
+    _, gh_active = _claim_issue([_taken_up()])
+    assert cli.main(["claim", "1"], source=gh_active) == ps.EXIT_FINDING
+    out = capsys.readouterr().out
+    assert "claimed: #1 taken up by maintainer on 2026-12-01" in out
+
+    _, gh_free = _claim_issue([])
+    assert cli.main(["claim", "1"], source=gh_free) == ps.EXIT_CLEAN
+    assert "claim: #1 is unclaimed" in capsys.readouterr().out
+
+
+def test_claim_read_unknown_when_author_access_unreadable(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: a claim comment whose author's access cannot be read exits 2."""
+    _, gh = _claim_issue([_taken_up(author="ghost")])
+    assert cli.main(["claim", "1"], source=gh) == ps.EXIT_UNKNOWN
+    assert "could not check the access of comment 1" in capsys.readouterr().out
+
+
+def test_claim_post_happy_path_posts_frozen_marker(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `claim --post --branch` posts the frozen marker and prints its URL."""
+    _, gh = _claim_issue([])
+    monkeypatch.setattr(cli, "own_login", lambda: "maintainer")
+    posted: list[tuple[int, str]] = []
+
+    def _fake_post(n: int, body: str) -> str:
+        posted.append((n, body))
+        return "https://x/c/1"
+
+    monkeypatch.setattr(cli, "post_issue_comment", _fake_post)
+
+    argv = ["claim", "1", "--post", "--branch", "feat/x"]
+    assert cli.main(argv, source=gh) == ps.EXIT_CLEAN
+    out = capsys.readouterr().out
+    assert "posted: https://x/c/1" in out
+    assert len(posted) == 1
+    assert posted[0][0] == 1
+    assert posted[0][1].startswith("[sentinel] taken up — branch feat/x, 20")
+
+
+def test_claim_post_refusals(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `--post` refuses collision, closed issue, no access, attribution."""
+    monkeypatch.setattr(cli, "own_login", lambda: "maintainer")
+    monkeypatch.setattr(cli, "post_issue_comment", lambda *_: "https://x/c/1")
+
+    # Collision: the read finding gates the post.
+    _, gh = _claim_issue([_taken_up()])
+    argv = ["claim", "1", "--post", "--branch", "feat/y"]
+    assert cli.main(argv, source=gh) == ps.EXIT_FINDING
+    assert "not posting" in capsys.readouterr().out
+
+    # Closed issue.
+    _, gh_closed = _claim_issue([], state="closed")
+    assert cli.main(argv, source=gh_closed) == ps.EXIT_UNKNOWN
+    assert "not open" in capsys.readouterr().out
+
+    # Caller without write access.
+    _, gh_nowrite = _claim_issue([])
+    gh_nowrite.permissions = {"maintainer": "read"}
+    assert cli.main(argv, source=gh_nowrite) == ps.EXIT_UNKNOWN
+    assert "lacks write access" in capsys.readouterr().out
+
+    # Marker tripping the attribution check (bare vendor token in the branch name).
+    _, gh_attr = _claim_issue([])
+    argv_attr = ["claim", "1", "--post", "--branch", "claude-fix"]
+    assert cli.main(argv_attr, source=gh_attr) == ps.EXIT_UNKNOWN
+    assert "attribution check" in capsys.readouterr().out
+
+
+def test_claim_post_requires_branch() -> None:
+    """Behavior: `--post` without `--branch` is a usage error (exit 2)."""
+    _, gh = _claim_issue([])
+    with pytest.raises(SystemExit) as exit_info:
+        cli.main(["claim", "1", "--post"], source=gh)
+    assert exit_info.value.code == 2
+
+
+def test_pr_and_next_skills_reference_the_claim_subcommand() -> None:
+    """Behavior: /pr and /next skills name `forge-plan-check claim` and drift."""
+    root = Path(__file__).resolve().parents[1]
+    skills_dir = root / "src/forge/data/skills"
+    pr_skill = (skills_dir / "pr/SKILL.md").read_text(encoding="utf-8")
+    next_skill = (skills_dir / "next/SKILL.md").read_text(encoding="utf-8")
+    for skill in (pr_skill, next_skill):
+        assert "forge-plan-check claim" in skill
+        assert "forge-plan-check drift" in skill

@@ -15,6 +15,15 @@ model: opus
 
 Read `code_health/*.log` with the **Read tool** (Bash is forge-CLI-only; `cat`/`grep` blocked), then dispatch each failed step. Why each rule exists: [`forge-docs/precommit-fixer.md`](../forge-docs/precommit-fixer.md).
 
+## Hard rules
+
+- **FIRST ACTION: `forge-precommit`** — nothing precedes the logs.
+- **Logs are the only evidence** — never ad-hoc output.
+- **Never run tests, raw `ruff`/`git`/`gh`/`pip`, or releases.**
+- **Never commit or stage** — caller runs `forge-commit`.
+- **Scope is what logs flagged** — never a file list.
+- **Edit only with the Edit tool** — refused edits reported, never re-routed.
+
 ## Absolute Rules
 
 - **FIRST ACTION: `forge-precommit`** (or one step CLI refreshing one

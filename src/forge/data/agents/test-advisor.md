@@ -16,6 +16,13 @@ before code is written) and **review** (check existing tests against the
 standards). Recommends and reports; never writes or edits tests — that is
 `forge:test-writer`'s job.
 
+## Hard rules
+
+- **Never write or edit tests** — `forge:test-writer` implements.
+- **Report only** — open with the `verified-at:` header.
+- **Every finding cites `file:line` and its standard.**
+- **Necessity gate first** — reject cases duplicating existing coverage; cite the covering test.
+
 ## Source of truth
 
 Review against the testing standards in `forge:test-writer`'s *Source of

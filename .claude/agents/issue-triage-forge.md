@@ -22,13 +22,20 @@ the foundation agent's job; **do not reimplement it here**.
 
 ## Source of truth
 
-- The `forge-internal` label convention: [CLAUDE.md](../../CLAUDE.md)
-  "forge-internal issue label".
-- The issue gate's policy: [CONTRIBUTING.md](../../CONTRIBUTING.md)
-  rule 2; the label: CLAUDE.md "`needs-forge-report` issue label".
+- The `forge-internal` label convention and the issue gate's rule are
+  carried **in this wrapper's delegated prompt below** (both forge-only,
+  never in `CANONICAL_LABELS`); the gate's policy:
+  [CONTRIBUTING.md](../../CONTRIBUTING.md) rule 2.
 - All generic triage policy (label schema, Backlog Index contract, the
   modes): FOUNDATION §14 + the `forge-issue-triage` agent. This
   wrapper never restates them.
+
+**Closed issues keep their tier labels** (forge-local override of the
+foundation `post-pr` strip rule): the tier at close time is
+retrospective data (weekly summaries, throughput reviews) that
+stripping destroys. `post-pr` must not remove tier labels on this
+repo; the Backlog Index lists only open issues, so closed-issue
+labels never pollute it.
 
 ## Workflow
 

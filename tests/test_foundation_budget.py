@@ -42,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # Current reference point; rounded, then only ever lowered as the file
 # shrinks. Exceeding it warns — see the module docstring.
-FOUNDATION_WORD_BASELINE = 8700
+FOUNDATION_WORD_BASELINE = 8500
 # Headroom allowed between the baseline and the real count before the
 # baseline is considered stale and worth lowering.
 SLACK = 200
@@ -55,15 +55,19 @@ SLACK = 200
 # page shrinks; raise one only when the added detail is worth naming in
 # the PR that raises it.
 FORGE_DOCS_CEILINGS: dict[str, int] = {
-    # Agent-authoring reference: role/tool-set tables plus the template contract.
-    "agent-authoring.md": 2100,
+    # Agent-authoring reference: role/tool-set tables, the template
+    # contract, the authoring path and the extension patterns. Raised
+    # from 2100, then to 2700 with reason: the compaction track moved the
+    # consumer extension patterns (from FOUNDATION §16), the hard/soft
+    # ceiling wording and the authoring-path decision in (now 2471).
+    "agent-authoring.md": 2700,
     # Reporter/output-shape contracts the audits parse; small by design.
     "agent-contracts.md": 1000,
     # Full backlog-track lifecycle (screen → group → plan → ship → merge
-    # order); past this, split per phase. Raised from 1300 with reason:
-    # the page was already 1808; actual trimming is the compaction track's
-    # job, not this PR's.
-    "backlog-tracks.md": 2000,
+    # order) plus the canonical label schema (moved from FOUNDATION §14).
+    # Past this, split per phase. Raised from 1300, then to 2300 with
+    # reason: the page was already 1808 before the label schema landed.
+    "backlog-tracks.md": 2300,
     # A decision, not a measurement of the page: this is the only page a
     # consumer copies verbatim, and it now carries five workflows plus the
     # secret-scan gate and the allowlist discipline needed to tune it.
@@ -72,8 +76,10 @@ FORGE_DOCS_CEILINGS: dict[str, int] = {
     # becomes the right answer, not where the page happens to sit.
     "ci-recipe.md": 4900,
     # The whole [tool.forge] reference; past this, split per tool family.
-    # Raised from 9800 with reason: the page was already 11208.
-    "configuration.md": 12000,
+    # Raised from 9800, then to 12500 with reason: the page was already
+    # 11208, and the compaction track moved the logging and runtime-context
+    # patterns in from FOUNDATION §9/§15 (now 11572).
+    "configuration.md": 12500,
     # The cross-session handoff protocol; small by design.
     "continuation.md": 800,
     # The compaction method itself: three questions, three prohibitions.
@@ -84,6 +90,18 @@ FORGE_DOCS_CEILINGS: dict[str, int] = {
     "integration-staleness.md": 800,
     # Metrics surface: tables and record formats, not prose.
     "metrics.md": 2400,
+    # Offer-once contract for the billed code-review built-in; small by
+    # design, past this it is padding.
+    "pr-code-review.md": 500,
+    # The armed-emergency publication path; one ledger, one bypass,
+    # repayment — past this, split the ledger protocol from the flow.
+    "pr-emergency.md": 600,
+    # Permission-rule promotion plus local tidying, shared by /pr and
+    # /next; past this, split promotion from tidying.
+    "pr-permissions.md": 600,
+    # Base-sync gate verdicts plus stacked-PR mechanics; past this,
+    # split stacked PRs from the base-sync gate.
+    "pr-stacked-and-base-sync.md": 900,
     # Fixer modes plus the dispatch table; past this, split per mode.
     # Raised from 1300 with reason: the page was already 1424.
     "precommit-fixer.md": 1500,

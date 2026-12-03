@@ -54,6 +54,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from forge.audit.common import (
     Finding,
@@ -80,16 +81,24 @@ configure_cli_logging()
 logger = logging.getLogger(__name__)
 
 
-# Length thresholds — see agents/_TEMPLATE.md "Length budget".
-WORD_CAP_HIGH = 1500  # Above this → HIGH severity finding.
-WORD_CAP_MEDIUM = 800  # Above this → MEDIUM finding (trim candidate).
+# Length thresholds — see agents/_TEMPLATE.md "Length budget". The two
+# budgets are different in kind, and the finding text says which: the HARD
+# ceiling is test-enforced (a violation fails the suite), the SOFT ceiling
+# is advisory (a warning, never a failure).
+WORD_CAP_HIGH = 1500  # HARD ceiling: above → HIGH finding, test-enforced.
+WORD_CAP_MEDIUM = 800  # SOFT ceiling: above → MEDIUM finding, advisory only.
+
+#: The template-mandated "Output style (always)" block is boilerplate, not
+#: authored content — excluded from both agent and skill budgets.
+_OUTPUT_STYLE_RE: Final = re.compile(
+    r"(?ms)^## Output style \(always\)\n.*?(?=^## |\Z)"
+)
 
 # Minimum substring length (in whitespace-split tokens) that counts as
 # "shared" between an agent body and FOUNDATION.md or another agent.
 # Smaller → more false positives on common phrases. Larger → misses
 # partial restatements. 8 is one clause / short sentence.
 SHARED_TOKEN_MIN = 8
-
 REQUIRED_FRONTMATTER_KEYS = ("name", "description", "tools", "model")
 REQUIRED_SECTIONS = (
     "Workflow",
@@ -99,6 +108,7 @@ REQUIRED_SECTIONS = (
     "Output style (always)",
 )
 REPORTER_FORBIDDEN_TOOLS = ("Write", "Edit")
+
 
 # Explicit allowlist of agent names subject to the reporter-agent contracts
 # (no mutating tools; emit `verified-at:` header). Heuristic detection via
@@ -111,7 +121,6 @@ REPORTER_AGENT_NAMES = (
     "knowledge-search",
     "security-checker",
 )
-
 # Reporter-shape agents that legitimately mutate as part of producing an
 # artifact (see _TEMPLATE.md "Tool sets per role" → Reporter-with-artifact).
 # These agents still emit the `verified-at:` header (their report IS the
@@ -273,10 +282,7 @@ def _check_word_count(agent: AgentDoc) -> list[Finding]:
     """
     # The required "Output style (always)" block is template-mandated
     # boilerplate, not authored content — exclude it from the budget.
-    body = re.sub(
-        r"(?ms)^## Output style \(always\)\n.*?(?=^## |\Z)", "", agent.body_no_code
-    )
-    count = instruction_word_count(body)
+    count = instruction_word_count(_OUTPUT_STYLE_RE.sub("", agent.body_no_code))
     if count > WORD_CAP_HIGH:
         return [
             Finding(
@@ -285,8 +291,9 @@ def _check_word_count(agent: AgentDoc) -> list[Finding]:
                 path=agent.path,
                 line=0,
                 message=(
-                    f"word_count={count} exceeds hard cap {WORD_CAP_HIGH} "
-                    "— trim required (see forge-docs/agent-authoring.md)"
+                    f"word_count={count} exceeds HARD ceiling {WORD_CAP_HIGH} "
+                    "(test-enforced — fails the suite); trim required "
+                    "(see forge-docs/agent-authoring.md)"
                 ),
             )
         ]
@@ -298,8 +305,8 @@ def _check_word_count(agent: AgentDoc) -> list[Finding]:
                 path=agent.path,
                 line=0,
                 message=(
-                    f"word_count={count} above ceiling {WORD_CAP_MEDIUM} "
-                    "— trim candidate"
+                    f"word_count={count} above SOFT ceiling {WORD_CAP_MEDIUM} "
+                    "(advisory warning, never fails) — trim candidate"
                 ),
             )
         ]
@@ -1032,7 +1039,9 @@ def _check_skill_word_count(path: str, body: str) -> list[Finding]:
     Returns:
         Zero or one finding, at the same severities as an agent doc.
     """
-    count = instruction_word_count(body)
+    # The "Output style (always)" block is template boilerplate — strip it
+    # from skill counts too, so the two budgets measure the same thing.
+    count = instruction_word_count(_OUTPUT_STYLE_RE.sub("", body))
     if count > WORD_CAP_HIGH:
         return [
             Finding(
@@ -1041,8 +1050,9 @@ def _check_skill_word_count(path: str, body: str) -> list[Finding]:
                 path=path,
                 line=0,
                 message=(
-                    f"word_count={count} exceeds hard cap {WORD_CAP_HIGH} "
-                    "— skill instructions load in full on every invocation"
+                    f"word_count={count} exceeds HARD ceiling {WORD_CAP_HIGH} "
+                    "(test-enforced — fails the suite) — skill instructions "
+                    "load in full on every invocation"
                 ),
             )
         ]
@@ -1054,8 +1064,8 @@ def _check_skill_word_count(path: str, body: str) -> list[Finding]:
                 path=path,
                 line=0,
                 message=(
-                    f"word_count={count} above ceiling {WORD_CAP_MEDIUM} "
-                    "— trim candidate"
+                    f"word_count={count} above SOFT ceiling {WORD_CAP_MEDIUM} "
+                    "(advisory warning, never fails) — trim candidate"
                 ),
             )
         ]
