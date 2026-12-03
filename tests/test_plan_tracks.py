@@ -18,7 +18,7 @@ import pytest
 
 from forge import plan_staleness as ps
 from forge import plan_tracks as pt
-from forge.plan_staleness_gh import Comment, Issue
+from forge.plan_staleness_gh import Comment, Issue, OpenPR
 from tests._plan_fakes import (
     PLAN_PERMISSIONS,
     FakeGitHub,
@@ -848,3 +848,254 @@ def test_track_order_only_filters_and_refuses_bad_names() -> None:
     report = pt.check_track_order(gh, only=["Bad_Name"])
     assert report.exit_code == ps.EXIT_UNKNOWN
     assert report_lines(report, "refused:")
+
+
+def test_track_order_only_refuses_a_name_shaped_like_an_issue_reference() -> None:
+    """Behavior: `#7` is no track name, so `only` refuses it rather than ranking it."""
+    gh = FakeGitHub(
+        open_listing=[_track_issue(50, "alpha", ("tier-2-high", "bug"))],
+        open_prs=[],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    report = pt.check_track_order(gh, only=["#7"], with_untracked=True)
+
+    assert report.exit_code == ps.EXIT_UNKNOWN
+    assert report_lines(report, "refused:")
+
+
+@pytest.fixture
+def mixed_listing() -> FakeGitHub:
+    """Listing with one track, five real untracked issues and the Backlog Index.
+
+    Returns:
+        A fake: track:alpha (#1, tier-2 bug); untracked #60 (tier-1 bug),
+        #61 (blocked), #62 (closed by open PR #100), #63 (tier-3 docs,
+        plan-ready), #64 (blocked and plan-ready); #70 titled as the Index.
+    """
+    index = replace(
+        make_open_issue(70, "src/x/a.py", labels=("tier-1-critical",)),
+        title=ps.INDEX_TITLE,
+    )
+    return FakeGitHub(
+        open_listing=[
+            _track_issue(1, "alpha", ("tier-2-high", "bug")),
+            make_open_issue(60, "src/x/a.py", labels=("tier-1-critical", "bug")),
+            make_open_issue(61, "src/x/a.py", labels=("tier-2-high", "blocked")),
+            make_open_issue(62, "src/x/a.py", labels=("tier-2-high", "bug")),
+            make_open_issue(
+                63, "src/x/a.py", labels=("tier-3-standard", "docs", ps.PLAN_READY)
+            ),
+            make_open_issue(
+                64, "src/x/a.py", labels=("tier-2-high", "blocked", ps.PLAN_READY)
+            ),
+            index,
+        ],
+        open_prs=[make_open_pr(100, "a.py", closes=(62,))],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+
+def test_track_order_with_untracked_ranks_a_lone_issue_among_tracks(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: with the flag an untracked issue ranks beside the tracks."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    assert report.exit_code == ps.EXIT_CLEAN
+    assert report_lines(report, "order:") == [
+        "order: 1 #60 — tier tier-1-critical, class bug, untracked",
+        "order: 2 track:alpha — tier tier-2-high, class bug, 1 member(s) (#1)",
+        "order: 3 #63 — tier tier-3-standard, class docs, untracked; plan-ready",
+    ]
+
+
+def test_track_order_with_untracked_gates_blocked_and_pr_closed_issues(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: an untracked issue that is blocked or has a closing PR is in-flight."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    in_flight = report_lines(report, "in-flight:")
+    assert "in-flight: #61 — blocked" in in_flight
+    assert "in-flight: #62 — open PR(s) #100 close it" in in_flight
+    ranked = " ".join(report_lines(report, "order:"))
+    assert "#61" not in ranked
+    assert "#62" not in ranked
+
+
+def test_track_order_with_untracked_skips_the_backlog_index(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: the Backlog Index is neither ranked nor in-flight."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    listed = report_lines(report, "order:") + report_lines(report, "in-flight:")
+    assert not any("#70" in line for line in listed)
+    assert not report_lines(report, "note:")
+
+
+def test_track_order_with_untracked_note_counts_covered_issues(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: the note says how many untracked issues the ranking covered.
+
+    Six issues carry no track label; the Index is skipped, so five are covered.
+    """
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    (note,) = report_lines(report, "track-order:")
+    assert note.endswith("6 untracked (5 covered)")
+
+
+def test_track_order_with_untracked_plan_ready_is_bare_in_both_forms(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: a lone plan-ready issue says `plan-ready` with no repeated number."""
+    report = pt.check_track_order(mixed_listing, with_untracked=True)
+
+    assert "in-flight: #64 — blocked; plan-ready" in report_lines(report, "in-flight:")
+    assert report_lines(report, "order:")[2].endswith("untracked; plan-ready")
+    assert not any("plan-ready:" in ln for ln in report.lines)
+
+
+def test_track_order_default_leaves_untracked_issues_unranked(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: without the flag no untracked issue lists; note stays unsuffixed."""
+    report = pt.check_track_order(mixed_listing)
+
+    assert report_lines(report, "order:") == [
+        "order: 1 track:alpha — tier tier-2-high, class bug, 1 member(s) (#1)"
+    ]
+    assert report_lines(report, "in-flight:") == []
+    (note,) = report_lines(report, "track-order:")
+    assert note.endswith("6 untracked")
+
+
+def test_track_order_with_untracked_is_ignored_alongside_only(
+    mixed_listing: FakeGitHub,
+) -> None:
+    """Behavior: `only` names tracks, so the flag adds nothing when both are given."""
+    plain = pt.check_track_order(mixed_listing, only=["alpha"])
+    flagged = pt.check_track_order(mixed_listing, only=["alpha"], with_untracked=True)
+
+    assert flagged.lines == plain.lines
+
+
+def _ranked_listing(*issues: Issue, prs: list[OpenPR] | None = None) -> FakeGitHub:
+    """Build a small fake listing of open issues and optional open PRs.
+
+    Args:
+        *issues: Open issues to list, in order.
+        prs: Open pull requests to list. Defaults to none.
+
+    Returns:
+        A `FakeGitHub` holding the issues, the PRs and the plan permissions.
+    """
+    return FakeGitHub(
+        open_listing=list(issues),
+        open_prs=prs or [],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+
+@pytest.mark.parametrize(
+    ("label", "labels"),
+    # Listed, never derived from GATED_LABELS: a label dropped from that
+    # frozenset must fail a case here, not silently delete it.
+    [
+        (ps.NEEDS_ENDORSEMENT, (ps.NEEDS_ENDORSEMENT,)),
+        (ps.WAITING_UPSTREAM, (ps.WAITING_UPSTREAM,)),
+        (ps.NEEDS_DISCUSSION, (ps.NEEDS_DISCUSSION,)),
+        (ps.NEEDS_DISCUSSION, (ps.WAITING_UPSTREAM, ps.NEEDS_DISCUSSION)),
+    ],
+)
+def test_track_order_with_untracked_gates_a_lone_issue_on_a_gated_label(
+    label: str, labels: tuple[str, ...]
+) -> None:
+    """Behavior: a lone issue with a gated label is in-flight, never ranked.
+
+    With two gated labels exactly one is named, the alphabetically first.
+
+    Args:
+        label: The gated label the in-flight line must name.
+        labels: Gated labels put on the lone issue.
+    """
+    gh = _ranked_listing(
+        make_open_issue(40, "src/x/a.py", labels=("tier-2-high", "bug", *labels)),
+        make_open_issue(41, "src/x/a.py", labels=("tier-2-high", "bug")),
+    )
+
+    report = pt.check_track_order(gh, with_untracked=True)
+
+    assert f"in-flight: #40 — waiting on {label}" in report_lines(report, "in-flight:")
+    assert "#41" in " ".join(report_lines(report, "order:"))
+    assert "#40" not in " ".join(report_lines(report, "order:"))
+
+
+def test_track_order_default_gates_a_track_on_a_member_gated_label() -> None:
+    """Behavior: with no flag, a gated-label member still gates its track."""
+    gh = _ranked_listing(
+        _track_issue(1, "alpha", ("tier-2-high", "bug", ps.NEEDS_DISCUSSION)),
+        _track_issue(2, "beta", ("tier-2-high", "bug")),
+    )
+
+    report = pt.check_track_order(gh)
+
+    assert "in-flight: track:alpha — waiting on needs-discussion: #1" in report_lines(
+        report, "in-flight:"
+    )
+    ranked = report_lines(report, "order:")
+    assert not any("track:alpha" in line for line in ranked)
+    assert any("track:beta" in line for line in ranked)
+
+
+def test_track_order_blocked_and_closing_pr_outrank_a_gated_label() -> None:
+    """Behavior: blocked, then a gated label, then an open PR decide the reason."""
+    gh = _ranked_listing(
+        make_open_issue(
+            50, "src/x/a.py", labels=("tier-2-high", "blocked", ps.NEEDS_DISCUSSION)
+        ),
+        make_open_issue(51, "src/x/a.py", labels=("tier-2-high", ps.NEEDS_DISCUSSION)),
+        prs=[make_open_pr(100, "a.py", closes=(51,))],
+    )
+
+    report = pt.check_track_order(gh, with_untracked=True)
+
+    in_flight = report_lines(report, "in-flight:")
+    blocked = next(line for line in in_flight if line.startswith("in-flight: #50"))
+    assert blocked == "in-flight: #50 — blocked"
+    assert "waiting on" not in blocked
+    gated = next(line for line in in_flight if line.startswith("in-flight: #51"))
+    assert gated == "in-flight: #51 — waiting on needs-discussion"
+    assert "open PR" not in gated
+
+
+def test_track_order_with_untracked_notes_duplicate_backlog_index_titles() -> None:
+    """Behavior: several Index-titled issues are all skipped, and the note says so."""
+    gh = _ranked_listing(
+        replace(
+            make_open_issue(80, "src/x/a.py", labels=("tier-1-critical",)),
+            title=ps.INDEX_TITLE,
+        ),
+        replace(
+            make_open_issue(81, "src/x/a.py", labels=("tier-1-critical",)),
+            title=ps.INDEX_TITLE,
+        ),
+        make_open_issue(82, "src/x/a.py", labels=("tier-2-high", "bug")),
+    )
+
+    report = pt.check_track_order(gh, with_untracked=True)
+
+    assert report_lines(report, "note:") == [
+        (
+            "note: skipped #80 #81 — each titled like the Backlog Index, "
+            "which only one issue should be"
+        )
+    ]
+    listed = " ".join(
+        report_lines(report, "order:") + report_lines(report, "in-flight:")
+    )
+    assert "#80" not in listed
+    assert "#81" not in listed

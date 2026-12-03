@@ -272,6 +272,25 @@ def test_track_order_subcommand_ranks_and_exits_clean(
     assert "verdict: clean" in out
 
 
+def test_track_order_with_untracked_flag_ranks_lone_issues(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `track-order --with-untracked` ranks and lists a lone issue."""
+    monkeypatch.setattr(cli, "repo_root", lambda: tmp_path)
+    gh = _track_order_gh()
+    gh.open_listing = [
+        *gh.open_listing,
+        make_open_issue(9, "a.py", labels=("tier-1-critical", "bug")),
+    ]
+
+    assert cli.main(["track-order", "--with-untracked"], source=gh) == ps.EXIT_CLEAN
+
+    out = capsys.readouterr().out
+    assert "order: 1 #9 — tier tier-1-critical, class bug, untracked" in out
+
+
 def test_track_order_reads_configured_weights(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

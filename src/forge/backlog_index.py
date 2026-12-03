@@ -18,7 +18,7 @@ always measures the same size.
 Nothing is written unless the listing is provably complete, exactly one
 open issue carries the Index title, and the body is non-empty and within
 GitHub's limit. A body over the limit first sheds its lowest-tier lines,
-oldest activity first, each tier's dropped lines replaced by one
+oldest-filed first, each tier's dropped lines replaced by one
 "trimmed" count;
 when tiers 1 and 2 alone do not fit, the run refuses and the old Index
 stands. Issue titles are world-writable, so they are neutralised before
@@ -51,7 +51,11 @@ from forge.gh_comments import GH_LIST_TIMEOUT
 from forge.git_utils import configure_cli_logging, emit, require_cli
 from forge.plan_staleness import (
     BLOCKED,
+    INDEX_TITLE,
+    NEEDS_ENDORSEMENT,
     PLAN_READY,
+    TIER_LABELS,
+    WAITING_UPSTREAM,
     PermissionSource,
     WriterCheck,
     authenticated_plan,
@@ -69,7 +73,6 @@ if TYPE_CHECKING:
 configure_cli_logging()
 logger = logging.getLogger(__name__)
 
-INDEX_TITLE: Final[str] = "📋 Backlog Index"
 BODY_LIMIT: Final[int] = 65_536
 
 EXIT_OK: Final[int] = 0
@@ -77,15 +80,19 @@ EXIT_REFUSED: Final[int] = 1
 EXIT_UNREADABLE: Final[int] = 2
 
 NEEDS_RECHECK: Final[str] = "needs-recheck"
-NEEDS_ENDORSEMENT: Final[str] = "needs-endorsement"
 NEEDS_TRIAGE: Final[str] = "needs-triage"
-WAITING_UPSTREAM: Final[str] = "waiting-upstream"
 
-TIERS: Final[tuple[tuple[str, str], ...]] = (
-    ("tier-1-critical", "🔥 Tier 1 — Critical"),
-    ("tier-2-high", "⚡ Tier 2 — High Priority"),
-    ("tier-3-standard", "📋 Tier 3 — Standard"),
-    ("tier-4-low", "🌱 Tier 4 — Low Priority"),
+# The heading each canonical tier gets. The section ORDER is not restated
+# here: it comes from TIER_LABELS, so a tier added to the schema fails at
+# import until it is given a heading, instead of silently rendering last.
+_TIER_HEADINGS: Final[dict[str, str]] = {
+    "tier-1-critical": "🔥 Tier 1 — Critical",
+    "tier-2-high": "⚡ Tier 2 — High Priority",
+    "tier-3-standard": "📋 Tier 3 — Standard",
+    "tier-4-low": "🌱 Tier 4 — Low Priority",
+}
+TIERS: Final[tuple[tuple[str, str], ...]] = tuple(
+    (label, _TIER_HEADINGS[label]) for label in TIER_LABELS
 )
 # Trimmed first to last; tiers 1 and 2 are never trimmed.
 TRIMMABLE_TIERS: Final[tuple[str, ...]] = ("tier-4-low", "tier-3-standard")
@@ -239,13 +246,15 @@ def _tier_line(issue: Issue, hidden: frozenset[str]) -> str:
         hidden: Labels omitted from the line because the page already states them.
 
     Returns:
-        The line: head, remaining labels and last-activity date.
+        The line: head, remaining labels and filing date.
     """
     shown = [f"`{label}`" for label in issue.labels if label not in hidden]
     parts = [_head(issue)]
     if shown:
         parts.append(", ".join(shown))
-    parts.append(f"_activity: {issue.updated_at[:10] or 'unknown'}_")
+    # The date names the key the section is ordered by, so the order is
+    # legible from the line itself.
+    parts.append(f"_filed: {issue.created_at[:10] or 'unknown'}_")
     return " — ".join(parts)
 
 
@@ -362,7 +371,7 @@ def _compose(
 
     Args:
         issues: Every listed issue, in number order.
-        tiers: Issues per tier label, most recently active first.
+        tiers: Issues per tier label, newest-filed first.
         keep: Number of lines each tier keeps.
         inputs: Render inputs (date, lanes, slug, plan dates).
 
@@ -413,7 +422,12 @@ def render(
         if tier is not None and not exclusive.intersection(issue.labels):
             tiers[tier].append(issue)
     for members in tiers.values():
-        members.sort(key=lambda i: i.updated_at, reverse=True)
+        # Newest-filed first (FOUNDATION §14): a recently filed issue has a
+        # premise that still matches the code and an author who still holds
+        # the context. Never last activity — every label and comment this
+        # agent writes bumps that, so ordering by it ranks issues by how
+        # recently they were triaged and flattens after one full pass.
+        members.sort(key=lambda i: i.created_at, reverse=True)
 
     keep = {label: len(members) for label, members in tiers.items()}
     body = _compose(ordered, tiers, keep, inputs)

@@ -205,6 +205,13 @@ def _build_parser() -> argparse.ArgumentParser:
         nargs="*",
         help="Restrict to these track names, without the track: prefix.",
     )
+    track_order.add_argument(
+        "--with-untracked",
+        action="store_true",
+        help="Rank issues carrying no track: label too, each as a group of "
+        "one, so the order covers the whole backlog. Ignored when track "
+        "names are given.",
+    )
     return parser
 
 
@@ -375,7 +382,10 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
         "current": lambda: _run_current(args, gh),
         "merge-order": lambda: _run_merge_order(args, gh),
         "track-order": lambda: check_track_order(
-            gh, cfg=_track_order_cfg(repo_root()), only=args.names
+            gh,
+            cfg=_track_order_cfg(repo_root()),
+            only=args.names,
+            with_untracked=args.with_untracked,
         ),
     }
     report = runners[args.command]()

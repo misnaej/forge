@@ -103,6 +103,44 @@ REGENERATED_WORD: Final[str] = " regenerated "
 PLAN_READY: Final[str] = "plan-ready"
 BLOCKED: Final[str] = "blocked"
 
+#: The one pinned issue whose body the triage agent owns (FOUNDATION §14).
+#: Shared because readers on both sides need it: the renderer must exclude
+#: the Index from its own body, and a ranking must never offer it as work.
+INDEX_TITLE: Final[str] = "\U0001f4cb Backlog Index"
+
+NEEDS_ENDORSEMENT: Final[str] = "needs-endorsement"
+WAITING_UPSTREAM: Final[str] = "waiting-upstream"
+NEEDS_DISCUSSION: Final[str] = "needs-discussion"
+
+#: FOUNDATION §14's blocking state labels other than ``blocked``, which
+#: carries its own prerequisite check and its own wording. Each says the
+#: work cannot start yet for a reason no ranking can resolve: nobody
+#: eligible authored it, an external release is awaited, or the team has
+#: still to decide. A ranking that offered one as the next task would send
+#: somebody at work that is gated, so these gate it exactly as ``blocked``
+#: does.
+#:
+#: This is a ranking filter, never a trust boundary. ``needs-endorsement``
+#: gates an issue only once triage has applied it; the authorship check
+#: itself is the ``collaborators/<login>/permission`` call and the
+#: ``[endorsed]`` marker that ``/forge-plan-issue`` makes. An unlabelled
+#: outside issue still ranks, so nothing may treat this set as the gate on
+#: who may have work planned.
+GATED_LABELS: Final[frozenset[str]] = frozenset(
+    {NEEDS_ENDORSEMENT, WAITING_UPSTREAM, NEEDS_DISCUSSION}
+)
+
+#: The canonical tier labels, most urgent first. FOUNDATION §14 fixes this
+#: order, so every reader that ranks or groups by tier derives it from here
+#: rather than restating it: two copies can disagree, and the one a reader
+#: happens to load would silently decide the backlog's order.
+TIER_LABELS: Final[tuple[str, ...]] = (
+    "tier-1-critical",
+    "tier-2-high",
+    "tier-3-standard",
+    "tier-4-low",
+)
+
 EXIT_CLEAN: Final[int] = 0
 EXIT_FINDING: Final[int] = 1
 EXIT_UNKNOWN: Final[int] = 2

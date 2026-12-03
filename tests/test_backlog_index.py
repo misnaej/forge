@@ -10,9 +10,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import pytest
 
@@ -98,11 +98,18 @@ class Writes:
         return self.rc
 
 
+#: Last-activity stamp every built issue carries. Only the Index's own
+#: freshness gate reads it, now that tier sections order and render the
+#: filing date, so the few tests that vary it do so with
+#: :func:`dataclasses.replace` rather than through a parameter.
+_UPDATED: Final[str] = "2026-10-01T00:00:00Z"
+
+
 def _issue(
     number: int,
     title: str = "t",
     *labels: str,
-    updated: str = "2026-10-01T00:00:00Z",
+    created: str = "2026-09-10T07:00:00Z",
     body: str = "",
     comments: Sequence[Comment] = (),
 ) -> Issue:
@@ -112,7 +119,7 @@ def _issue(
         number: Issue number.
         title: Issue title.
         *labels: Label names.
-        updated: Last-activity timestamp.
+        created: Creation timestamp — the axis tier sections order by.
         body: Issue body.
         comments: Issue comments.
 
@@ -123,10 +130,10 @@ def _issue(
         number,
         body,
         labels,
-        "2026-09-10T07:00:00Z",
+        created,
         tuple(comments),
         title,
-        updated,
+        _UPDATED,
     )
 
 
@@ -197,20 +204,53 @@ def _line_of(body: str, number: int) -> str:
     return next(ln for ln in body.splitlines() if ln.startswith(f"- #{number} "))
 
 
-def test_tier_line_omits_stated_labels_keeps_type_and_activity() -> None:
+def test_tier_line_omits_stated_labels_keeps_type_and_filed_date() -> None:
     """Behavior: a tier line omits labels the page already states."""
     body = _body(
         [
-            _issue(2, "a", "tier-2-high", "bug", updated="2026-10-03T09:00:00Z"),
+            _issue(2, "a", "tier-2-high", "bug", created="2026-10-03T09:00:00Z"),
             _issue(3, "b", "tier-2-high"),
-            _issue(4, "c", "tier-2-high", updated=""),
+            _issue(4, "c", "tier-2-high", created=""),
         ]
     )
     line = _line_of(body, 2)
     assert "`bug`" in line
     assert "tier-2-high" not in line
-    assert line.endswith("_activity: 2026-10-03_")
-    assert _line_of(body, 4).endswith("_activity: unknown_")
+    assert line.endswith("_filed: 2026-10-03_")
+    assert "_activity" not in line
+    assert _line_of(body, 4).endswith("_filed: unknown_")
+
+
+def test_tier_section_lists_newest_filed_first_whatever_the_activity() -> None:
+    """Behavior: a tier lists the newest-filed issue first, not the latest-active."""
+    body = _body(
+        [
+            replace(
+                _issue(n, "t", "tier-2-high", created=f"2026-09-0{n - 4}T00:00:00Z"),
+                updated_at=f"2026-10-0{12 - n}T00:00:00Z",
+            )
+            for n in (5, 6, 7)
+        ]
+    )
+    heads = [ln for ln in body.splitlines() if ln.startswith("- #")]
+    assert [ln.split()[1] for ln in heads] == ["#7", "#6", "#5"]
+
+
+def test_equal_filing_time_lists_in_issue_number_order_regardless_of_input() -> None:
+    """Behavior: issues filed at the same instant list in input-independent order."""
+    issues = [_issue(n, "t", "tier-2-high") for n in (8, 9)]
+
+    def numbers(listing: list[Issue]) -> list[str]:
+        body = _body(listing)
+        return [ln.split()[1] for ln in body.splitlines() if ln.startswith("- #")]
+
+    assert numbers(issues) == numbers(issues[::-1])
+    assert numbers(issues) == ["#8", "#9"]
+
+
+def test_tiers_follow_the_canonical_tier_labels() -> None:
+    """Behavior: the Index sections cover the tiers in the canonical order."""
+    assert [label for label, _ in bi.TIERS] == list(ps.TIER_LABELS)
 
 
 def test_exclusive_lane_issue_listed_only_in_its_lane() -> None:
@@ -467,16 +507,16 @@ def _trim_fixture() -> list[Issue]:
     """Return three tier-4 and two tier-3 issues with long titles.
 
     Returns:
-        The issues; activity rises with the issue number.
+        The issues; filing time rises with the issue number, activity is constant.
     """
     return [
         *(
-            _issue(n, LONG_TITLE, "tier-4-low", updated=f"2026-10-0{n - 9}T00:00:00Z")
+            _issue(n, LONG_TITLE, "tier-4-low", created=f"2026-09-0{n - 9}T00:00:00Z")
             for n in (10, 11, 12)
         ),
         *(
             _issue(
-                n, LONG_TITLE, "tier-3-standard", updated=f"2026-10-0{n - 19}T00:00:00Z"
+                n, LONG_TITLE, "tier-3-standard", created=f"2026-09-0{n - 19}T00:00:00Z"
             )
             for n in (20, 21)
         ),
@@ -511,6 +551,26 @@ def test_trimming_drops_tier4_then_tier3_oldest_first() -> None:
     linked = bi.render(issues, _inputs(slug="o/r"), max_chars=partial_max)
     assert linked is not None
     assert "[full list](https://github.com/o/r/issues?q=" in linked.body
+
+
+def test_trimming_keeps_newest_filed_even_when_older_issues_are_more_active() -> None:
+    """Behavior: trimming sheds the oldest-filed issue, whatever its activity."""
+    issues = [
+        replace(
+            _issue(n, LONG_TITLE, "tier-4-low", created=f"2026-09-0{n - 9}T00:00:00Z"),
+            updated_at=f"2026-10-0{13 - n}T00:00:00Z",
+        )
+        for n in (10, 11, 12)
+    ]
+    full = len(_body(issues))
+
+    partial = bi.render(issues, _inputs(), max_chars=full - len(LONG_TITLE) // 2)
+
+    assert partial is not None
+    assert partial.trimmed == {"tier-4-low": 1}
+    assert "- #10 " not in partial.body
+    assert "- #11 " in partial.body
+    assert "- #12 " in partial.body
 
 
 def test_trimming_reports_in_run_output(capsys: pytest.CaptureFixture[str]) -> None:
@@ -584,7 +644,7 @@ def _index_updated(updated: str, number: int = 7) -> Issue:
     Returns:
         An issue titled :data:`bi.INDEX_TITLE`.
     """
-    return _issue(number, bi.INDEX_TITLE, updated=updated)
+    return replace(_issue(number, bi.INDEX_TITLE), updated_at=updated)
 
 
 @pytest.mark.parametrize("suffix", ["Z", "+00:00"])
