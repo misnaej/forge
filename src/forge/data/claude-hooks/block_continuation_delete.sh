@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Block shell deletion of .plan/CONTINUATION.md — the only file that carries
 # state across a context clear (FOUNDATION §10). Edits via the Write/Edit
-# tools are unaffected. Other files inside .plan/ (weekly summaries, goal
+# tools are unaffected. Other files inside .plan/ (report artifacts, goal
 # files) are deliberately deletable — only CONTINUATION.md itself, or the
 # .plan directory as a whole (which would take CONTINUATION.md with it),
 # is protected.
@@ -64,7 +64,7 @@ fi
 # directory match requires the path to END at `.plan` — optionally with
 # a trailing slash, glob (`.plan/*`, `.plan*`, `.plan?`, `.plan/{a,b}`),
 # `/.` or `//` form, all of which expand to the directory's contents.
-# A named sibling (`.plan/weekly_summary.md`) does not match, and a
+# A named sibling (`.plan/<artifact>.md`) does not match, and a
 # preceding-boundary class keeps `foo.plan` out. Ambiguity errs toward
 # blocking: `.plan/.` also matches dotfile siblings (`.plan/.gitkeep`) —
 # rare, and the safe direction for an irreversible delete.

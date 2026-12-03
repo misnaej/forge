@@ -296,11 +296,11 @@ spawning a new one.
 ### Agent naming convention
 
 Agents are addressed by their **`forge-` prefixed name** — the file stem
-forge generates into the repo, the same on every harness. Fourteen:
+forge generates into the repo, the same on every harness. Thirteen:
 `forge-design-checker`, `forge-docs-types-checker`, `forge-issue-triage`, `forge-knowledge-search`, `forge-merge-resolver`, `forge-perf-optimizer`,
 `forge-pr-manager`, `forge-precommit-fixer`, `forge-prior-art`,
 `forge-security-checker`, `forge-test-advisor`, `forge-test-writer`,
-`forge-token-optimizer`, `forge-weekly-summary`.
+`forge-token-optimizer`.
 
 Shipped agent and skill files name each other with a `forge:` marker
 each converter rewrites to the prefix at generation: the marker makes a

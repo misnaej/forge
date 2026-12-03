@@ -17,6 +17,7 @@ from forge.gen_vibe_agents import (
     publish_skills,
 )
 from forge.instruction_files import generated_name, renamed_frontmatter
+from forge.plugin_roster import roster_names
 
 
 if TYPE_CHECKING:
@@ -115,7 +116,7 @@ def test_missing_local_skills_dir_falls_back_to_packaged_skills(
     empty_repo = tmp_path / "empty"
     empty_repo.mkdir()
     count, warnings, references = generate_vibe_agents(empty_repo)
-    assert count == 19
+    assert count == len(roster_names("skills"))
     # Warnings are the CLAUDE.md→AGENTS.md rewrites in shipped skills.
     assert warnings
     assert all("Updated references" in w for w in warnings)

@@ -106,7 +106,6 @@ REPORTER_AGENT_NAMES = (
     "docs-types-checker",
     "knowledge-search",
     "security-checker",
-    "weekly-summary",
 )
 
 # Reporter-shape agents that legitimately mutate as part of producing an
@@ -116,7 +115,6 @@ REPORTER_AGENT_NAMES = (
 # tight: each name here documents an explicit design exception.
 _REPORTER_WITH_ARTIFACT_NAMES = (
     "docs-types-checker",  # in-place docstring fixes (Edit)
-    "weekly-summary",  # writes .plan/weekly_summary_*.md (Write)
 )
 
 # A script-generated block injected identically into several agents
