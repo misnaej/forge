@@ -158,7 +158,6 @@ ownership model) — see [FOUNDATION §11](FOUNDATION.md#11-agent-boundary-proto
 - test-advisor.md: test coverage planning + review agent
 - test-writer.md: test implementation agent
 - token-optimizer.md: token/cost drain reporter agent — runs `forge-agent-profile --tokens`, ranks billed-equivalent drains per `forge-docs/token-optimization.md`
-- weekly-summary.md: weekly activity summary agent
 
 ## Claude Hooks Directory (`src/forge/data/claude-hooks/`)
 
@@ -190,7 +189,6 @@ subdirectory holds a single SKILL.md:
 - smart-test/: run only the tests a change set affects, in depth tiers
 - test/: write tests via the test agents (advisor → writer → review → precommit-fixer)
 - triage/: issue backlog triage
-- weekly/: weekly summary report
 
 ## Claude Hooks Directory (`src/forge/data/claude-hooks/`)
 

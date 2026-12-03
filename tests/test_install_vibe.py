@@ -20,6 +20,7 @@ from forge.agent_harness import PLUGIN_REFERENCE_RE, match_is_marker
 from forge.audit.agents import REQUIRED_SECTIONS
 from forge.install_vibe import _generate_roster_sidecar, install_vibe
 from forge.instruction_files import generated_name, shipped_path
+from forge.plugin_roster import roster_names
 
 
 _HOOKS_DIR = "${CLAUDE_PLUGIN_ROOT}/claude-hooks"
@@ -338,15 +339,15 @@ class TestBareConsumerRepo:
         assert install_vibe(root) == 0
         tomls = sorted((root / ".vibe" / "agents").glob("*.toml"))
         prompts = sorted((root / ".vibe" / "prompts").glob("*.md"))
-        assert len(tomls) == 14
-        assert len(prompts) == 14
+        assert len(tomls) == len(roster_names("agents"))
+        assert len(prompts) == len(roster_names("agents"))
         published = root / ".vibe" / "agents" / f"{generated_name('prior-art')}.toml"
         assert published.is_file()
         assert not (root / ".vibe" / "agents" / "prior-art.toml").exists()
         assert (root / ".vibe" / "hooks.toml").is_file()
         assert (root / ".vibe" / "forge-roster.json").is_file()
         skills = list((root / ".agents" / "skills").iterdir())
-        assert len(skills) == 19
+        assert len(skills) == len(roster_names("skills"))
 
     def test_generated_vibe_output_has_no_unresolvable_spawn_form(
         self, tmp_path: Path

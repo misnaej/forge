@@ -26,7 +26,6 @@ names = [
     "test",
     "triage",
     "ultracave",
-    "weekly",
 ]
 
 [hooks]
@@ -86,5 +85,4 @@ names = [
     "test-advisor",
     "test-writer",
     "token-optimizer",
-    "weekly-summary",
 ]

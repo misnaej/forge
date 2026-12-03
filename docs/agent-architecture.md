@@ -395,19 +395,12 @@ graph LR
   human -->|drives| main_agent
   sk_c4(["/forge-c4<br/>skill"])
   cli_forge_gen_c4[("forge-gen-c4<br/>CLI")]
-  sk_weekly(["/forge-weekly<br/>skill"])
-  weekly_summary["forge-weekly-summary<br/>AI agent"]
   main_agent -->|runs| sk_c4
-  main_agent -->|runs| sk_weekly
-  sk_weekly -->|invokes| weekly_summary
   sk_c4 -->|invokes| cli_forge_gen_c4
   class human person
   class main_agent orchestrator
   class sk_c4 skill
   class cli_forge_gen_c4 cli
-  class sk_weekly skill
-  class weekly_summary agent
-  class weekly_summary mutator
 ```
 
 ## Maintenance

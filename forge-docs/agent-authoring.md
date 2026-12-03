@@ -83,7 +83,7 @@ protocol is the right one (FOUNDATION §6, `forge.text_budget`).
 |---|---|---|
 | **Reporter** | design-checker, security-checker, knowledge-search | `Read`, `Grep`, `Glob`, **read-only `Bash`** (+ `WebFetch` / `WebSearch` if grounding, + `Task` if delegating). Read-only `Bash` is whitelisted for: `git rev-parse` (SHA capture), `git diff` (PR diff read), `git branch` (current branch), `gh pr view --json` (PR-context capture), `forge-precommit --freshness` (log freshness verdicts; runs no steps), `forge-audit-*` runs (log refresh), `forge-scratch-repo` (plus writes inside the copy it returns — FOUNDATION §11 "Probing"). No other writes, no commits, no `gh pr comment`. |
 | **Advisor** | perf-optimizer (benchmarks a scratch copy, reports a patch) | Reporter tools + `Bash` that may write **outside the repo tree only** (`/tmp` copies, benchmarks, patches). No `Write`/`Edit`; the recommendation is applied by the main agent. Names live in `ADVISOR_AGENT_NAMES`; `forge-audit-agents` runs the same no-mutating-tools check as for reporters, without the `verified-at:` header contract. |
-| **Reporter-with-artifact** | docs-types-checker (fixes docstrings), weekly-summary (writes summary file) | Reporter tools + the *single* mutating tool the artifact requires (`Edit` for in-place doc fixes, `Write` for a dedicated file). The artifact MUST be the agent's only reason for mutation. |
+| **Reporter-with-artifact** | docs-types-checker (fixes docstrings in place) | Reporter tools + the *single* mutating tool the artifact requires (`Edit` for in-place doc fixes, `Write` for a dedicated file). The artifact MUST be the agent's only reason for mutation. |
 | **Actor / fixer** | precommit-fixer | `Bash`, `Read`, `Edit`, `Grep`, `Glob` |
 | **Orchestrator** | pr-manager, issue-triage | Same as actor + `Task` |
 
@@ -120,7 +120,7 @@ Tier on **frequency × judgment-load**, not judgment alone. `haiku`
 pays off only where an agent is **both** high-frequency **and**
 low-judgment (dispatch / transcription off structured input) —
 `precommit-fixer`. A low-judgment agent that runs
-**rarely** (e.g. `weekly-summary`) saves almost nothing on a downgrade,
+**rarely** saves almost nothing on a downgrade,
 so leave it at the tier its output quality wants. A **content-generating**
 agent whose value is the quality of what it writes (`docs-types-checker`
 writes docstrings that ship) stays `sonnet`+ regardless of frequency — a
