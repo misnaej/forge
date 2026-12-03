@@ -883,6 +883,148 @@ def test_split_excluded_keeps_files_outside_repo_root(tmp_path: Path) -> None:
     assert excluded == []
 
 
+# ---------------------------------------------------------------------------
+# _split_generated — ownership-ledger skip of forge-generated copies
+# ---------------------------------------------------------------------------
+
+
+def _write_ledger(repo: Path, entries: list[str]) -> None:
+    claude = repo / ".claude"
+    claude.mkdir(exist_ok=True)
+    (claude / ".gitignore").write_text("\n".join(entries) + "\n")
+
+
+def test_split_generated_drops_ledger_listed_agent_copy(tmp_path: Path) -> None:
+    """A ledger-listed generated copy is skipped; a tracked consumer file is not."""
+    source = tmp_path / "agents" / "foo.md"
+    copy = tmp_path / ".claude" / "agents" / "forge-foo.md"
+    consumer = tmp_path / ".claude" / "agents" / "consumer.md"
+    _write_ledger(tmp_path, ["agents/forge-foo.md"])
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [source, copy, consumer])
+
+    assert kept == [source, consumer]
+    assert skipped == [".claude/agents/forge-foo.md"]
+
+
+def test_split_generated_prefix_matches_skill_dir_entries(tmp_path: Path) -> None:
+    """Trailing-slash ledger entries match everything under the generated dir."""
+    source = tmp_path / "skills" / "demo" / "SKILL.md"
+    copy = tmp_path / ".claude" / "skills" / "forge-demo" / "SKILL.md"
+    _write_ledger(tmp_path, ["skills/forge-demo/"])
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [source, copy])
+
+    assert kept == [source]
+    assert skipped == [".claude/skills/forge-demo/SKILL.md"]
+
+
+def test_split_generated_missing_ledger_skips_nothing(tmp_path: Path) -> None:
+    """No .claude/.gitignore → fail-open: every discovered file is kept."""
+    source = tmp_path / "agents" / "foo.md"
+    copy = tmp_path / ".claude" / "agents" / "forge-foo.md"
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [source, copy])
+
+    assert kept == [source, copy]
+    assert skipped == []
+
+
+def test_split_generated_keeps_files_outside_repo_root(tmp_path: Path) -> None:
+    """A path with no repo-relative form cannot match a ledger entry, so is kept."""
+    outside = tmp_path / "elsewhere" / "a.md"
+    _write_ledger(tmp_path, ["agents/forge-a.md"])
+
+    kept, skipped = audit_agents._split_generated(tmp_path / "repo", [outside])
+
+    assert kept == [outside]
+    assert skipped == []
+
+
+def test_split_generated_file_entry_does_not_prefix_match(tmp_path: Path) -> None:
+    """A file entry skips exactly itself, never longer names sharing its prefix.
+
+    Only trailing-slash (directory) entries prefix-match.
+    """
+    copy = tmp_path / ".claude" / "agents" / "forge-foo.md"
+    lookalike = tmp_path / ".claude" / "agents" / "forge-foo.md2.md"
+    _write_ledger(tmp_path, ["agents/forge-foo.md"])
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [copy, lookalike])
+
+    assert kept == [lookalike]
+    assert skipped == [".claude/agents/forge-foo.md"]
+
+
+def test_split_generated_undecodable_ledger_skips_nothing(tmp_path: Path) -> None:
+    """A non-UTF-8 ledger fails open: nothing skipped, no crash."""
+    source = tmp_path / "agents" / "foo.md"
+    copy = tmp_path / ".claude" / "agents" / "forge-foo.md"
+    claude = tmp_path / ".claude"
+    claude.mkdir()
+    (claude / ".gitignore").write_bytes(b"agents/forge-foo.md\xff\xfe\n")
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [source, copy])
+
+    assert kept == [source, copy]
+    assert skipped == []
+
+
+def test_run_counts_source_once_and_names_generated_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A source and its generated copy yield one table row, one word-count finding.
+
+    No self-shared n-gram finding, and the generated copy is named in the log.
+    """
+    (tmp_path / "FOUNDATION.md").write_text("Foundation text.")
+    body = (
+        "---\n"
+        "name: foo\n"
+        "description: Use proactively when foo happens.\n"
+        "tools:\n  - Read\n"
+        "model: haiku\n"
+        "---\n\n"
+        "# Foo\n\n" + "word " * 900
+    )
+    agents_dir = tmp_path / "agents"
+    agents_dir.mkdir()
+    (agents_dir / "foo.md").write_text(body)
+    copy_dir = tmp_path / ".claude" / "agents"
+    copy_dir.mkdir(parents=True)
+    (copy_dir / "forge-foo.md").write_text(body)
+    _write_ledger(tmp_path, ["agents/forge-foo.md"])
+    monkeypatch.setattr("forge.audit.agents.repo_root", lambda: tmp_path)
+    monkeypatch.setattr("forge.audit.common.repo_root", lambda: tmp_path)
+
+    with patch("sys.argv", ["forge-audit-agents"]):
+        assert audit_agents.main() == 0
+
+    log = (code_health_dir(tmp_path) / "audit_agents.log").read_text()
+    assert log.count("| foo ") == 1  # one table row, not two
+    assert log.count("word_count=") == 1  # one finding, not double-listed
+    assert "shared substrings" not in log  # no self-comparison n-gram finding
+    assert "generated copies skipped: 1 file(s)" in log
+    assert "generated: '.claude/agents/forge-foo.md'" in log
+
+
+def test_skill_findings_skips_generated_copies(tmp_path: Path) -> None:
+    """A generated skill copy is measured zero times and named in the block."""
+    skill = tmp_path / "skills" / "demo" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text("---\nname: demo\ndescription: d\n---\n\n# Demo\nbody\n")
+    copy = tmp_path / ".claude" / "skills" / "forge-demo" / "SKILL.md"
+    copy.parent.mkdir(parents=True)
+    copy.write_text(skill.read_text())
+    _write_ledger(tmp_path, ["skills/forge-demo/"])
+
+    findings, block = audit_agents._skill_findings(tmp_path)
+
+    assert findings == []
+    assert block.count("| demo ") == 1
+    assert "generated: '.claude/skills/forge-demo/SKILL.md'" in block
+
+
 def test_run_names_configured_excludes_in_log(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -838,3 +838,17 @@ def test_scanner_flags_a_page_missing_from_the_allowlist(tmp_path: Path) -> None
         f"{body}:2 link.md",
         f"{body}:3 bare.md",
     ]
+
+
+def test_previously_generated_undecodable_ledger_yields_nothing(tmp_path: Path) -> None:
+    """A non-UTF-8 .claude/.gitignore fails open, like a missing one.
+
+    SCENARIO: the ownership ledger exists but is not valid UTF-8
+    (consumer-controlled file).
+    EXPECTED BEHAVIOR: ``previously_generated`` returns an empty set
+    instead of raising — "unreadable" includes "undecodable".
+    """
+    claude = tmp_path / ".claude"
+    claude.mkdir()
+    (claude / ".gitignore").write_bytes(b"agents/forge-x.md\xff\xfe\n")
+    assert ic.previously_generated(tmp_path) == frozenset()
