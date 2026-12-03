@@ -941,6 +941,35 @@ def test_split_generated_keeps_files_outside_repo_root(tmp_path: Path) -> None:
     assert skipped == []
 
 
+def test_split_generated_file_entry_does_not_prefix_match(tmp_path: Path) -> None:
+    """A file entry skips exactly itself, never longer names sharing its prefix.
+
+    Only trailing-slash (directory) entries prefix-match.
+    """
+    copy = tmp_path / ".claude" / "agents" / "forge-foo.md"
+    lookalike = tmp_path / ".claude" / "agents" / "forge-foo.md2.md"
+    _write_ledger(tmp_path, ["agents/forge-foo.md"])
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [copy, lookalike])
+
+    assert kept == [lookalike]
+    assert skipped == [".claude/agents/forge-foo.md"]
+
+
+def test_split_generated_undecodable_ledger_skips_nothing(tmp_path: Path) -> None:
+    """A non-UTF-8 ledger fails open: nothing skipped, no crash."""
+    source = tmp_path / "agents" / "foo.md"
+    copy = tmp_path / ".claude" / "agents" / "forge-foo.md"
+    claude = tmp_path / ".claude"
+    claude.mkdir()
+    (claude / ".gitignore").write_bytes(b"agents/forge-foo.md\xff\xfe\n")
+
+    kept, skipped = audit_agents._split_generated(tmp_path, [source, copy])
+
+    assert kept == [source, copy]
+    assert skipped == []
+
+
 def test_run_counts_source_once_and_names_generated_copy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

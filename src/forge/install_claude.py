@@ -440,7 +440,10 @@ def previously_generated(repo_root: Path) -> frozenset[str]:
     ignore_path = repo_root / CLAUDE_DIR / ".gitignore"
     try:
         lines = ignore_path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
+        # Unreadable includes undecodable: a non-UTF-8 ledger must fail
+        # open (nothing owned) exactly like a missing one, never crash
+        # the caller.
         return frozenset()
     prefixes = (f"{AGENTS_SUBDIR}/", f"{SKILLS_SUBDIR}/", f"{HOOKS_SUBDIR}/")
     return frozenset(

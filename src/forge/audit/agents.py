@@ -863,7 +863,7 @@ def _split_generated(
         except ValueError:
             kept.append(p)
             continue
-        if rel in owned or any(rel.startswith(e) for e in owned):
+        if rel in owned or any(rel.startswith(e) for e in owned if e.endswith("/")):
             skipped.append(rel)
         else:
             kept.append(p)
