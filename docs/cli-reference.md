@@ -1074,7 +1074,8 @@ options:
                         auto-detect).
   --from-commit-message
                         Override --depth from a [depth-N]/[full] directive in
-                        HEAD's message.
+                        the branch's commits (base..HEAD, newest first); logs
+                        the resolved tier when none is found.
   --coverage-json COVERAGE_JSON
                         Path to a `coverage json --show-contexts` export;
                         unions tests covering a changed line into the

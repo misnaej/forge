@@ -20,7 +20,7 @@ import pytest
 from forge.config import ForgeConfig
 from forge.smart_test import git_helpers
 from tests.conftest import GIT_ENV as _GIT_ENV
-from tests.conftest import init_git_repo, init_single_track_repo
+from tests.conftest import commit_all, init_git_repo, init_single_track_repo
 
 
 if TYPE_CHECKING:
@@ -386,6 +386,73 @@ def test_head_commit_message_empty_on_no_commits(tmp_path: Path) -> None:
     )
     msg = git_helpers.head_commit_message(tmp_path)
     assert msg == ""
+
+
+# ---------------------------------------------------------------------------
+# commit_messages_in_range — real git
+# ---------------------------------------------------------------------------
+
+
+def test_commit_messages_in_range_empty_when_base_is_head(tmp_path: Path) -> None:
+    """An empty range (base == HEAD) returns no messages."""
+    init_git_repo(tmp_path)
+    assert git_helpers.commit_messages_in_range(tmp_path, "main") == []
+
+
+def test_commit_messages_in_range_newest_first(tmp_path: Path) -> None:
+    """Messages come back newest first, subject and body intact."""
+    init_git_repo(tmp_path)
+    (tmp_path / "a.py").write_text("x = 1\n", encoding="utf-8")
+    commit_all(tmp_path, "first [depth-1]\n\nbody one")
+    (tmp_path / "b.py").write_text("x = 2\n", encoding="utf-8")
+    commit_all(tmp_path, "second [full]")
+    msgs = git_helpers.commit_messages_in_range(tmp_path, "main~2")
+    assert len(msgs) == 2
+    assert msgs[0].startswith("second")
+    assert msgs[1].startswith("first")
+    assert "body one" in msgs[1]
+
+
+def test_commit_messages_in_range_merge_tip_scanned(tmp_path: Path) -> None:
+    """A base-merge commit at the tip is scanned like any other, newest first."""
+    init_git_repo(tmp_path)
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "feature"],
+        cwd=tmp_path,
+        env=_GIT_ENV,
+        check=True,
+    )
+    (tmp_path / "feat.py").write_text("x = 1\n", encoding="utf-8")
+    commit_all(tmp_path, "feat: add thing [depth-2]")
+    subprocess.run(
+        ["git", "checkout", "-q", "main"], cwd=tmp_path, env=_GIT_ENV, check=True
+    )
+    (tmp_path / "base.py").write_text("y = 2\n", encoding="utf-8")
+    commit_all(tmp_path, "fix: base work")
+    subprocess.run(
+        ["git", "checkout", "-q", "feature"],
+        cwd=tmp_path,
+        env=_GIT_ENV,
+        check=True,
+    )
+    subprocess.run(
+        ["git", "merge", "-q", "--no-edit", "main"],
+        cwd=tmp_path,
+        env=_GIT_ENV,
+        check=True,
+    )
+    msgs = git_helpers.commit_messages_in_range(tmp_path, "main")
+    assert len(msgs) == 2
+    assert msgs[0].startswith("Merge")
+    assert "[depth-2]" in msgs[1]
+
+
+def test_commit_messages_in_range_empty_on_no_commits(tmp_path: Path) -> None:
+    """No commits yields no messages (``git log`` fails, ``check=False``)."""
+    subprocess.run(
+        ["git", "init", "-q", "-b", "main"], cwd=tmp_path, env=_GIT_ENV, check=True
+    )
+    assert git_helpers.commit_messages_in_range(tmp_path, "main") == []
 
 
 # ---------------------------------------------------------------------------

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import argparse
 import fnmatch
 import inspect
 import logging
@@ -34,6 +35,7 @@ from tests.conftest import (
     GIT_ENV,
     PRODUCED_AT_RE,
     CapturedCalls,
+    commit_all,
     init_git_repo,
     log_body,
 )
@@ -686,11 +688,13 @@ def test_depth_from_commit_depth_directive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``[depth-2]`` in the HEAD commit message returns ``'2'``."""
+    """``[depth-2]`` in a branch commit message returns ``'2'``."""
     monkeypatch.setattr(
-        cli, "head_commit_message", lambda _root: "fix: something [depth-2] here"
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["fix: something [depth-2] here"],
     )
-    result = cli._depth_from_commit(tmp_path, {})
+    result = cli._depth_from_commit(tmp_path, "main", {})
     assert result == "2"
 
 
@@ -698,11 +702,13 @@ def test_depth_from_commit_full_directive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``[full]`` in the HEAD commit message returns the ``_FULL`` sentinel."""
+    """``[full]`` in a branch commit message returns the ``_FULL`` sentinel."""
     monkeypatch.setattr(
-        cli, "head_commit_message", lambda _root: "chore: nightly run [full]"
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["chore: nightly run [full]"],
     )
-    result = cli._depth_from_commit(tmp_path, {})
+    result = cli._depth_from_commit(tmp_path, "main", {})
     assert result == cli._FULL
 
 
@@ -710,11 +716,13 @@ def test_depth_from_commit_no_directive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A commit message without any directive returns ``None``."""
+    """Commit messages without any directive return ``None``."""
     monkeypatch.setattr(
-        cli, "head_commit_message", lambda _root: "fix: regular commit message"
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["fix: regular commit message"],
     )
-    result = cli._depth_from_commit(tmp_path, {})
+    result = cli._depth_from_commit(tmp_path, "main", {})
     assert result is None
 
 
@@ -723,9 +731,11 @@ def test_depth_from_commit_custom_regex(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """``commit_directive_re`` in cfg overrides the default pattern."""
-    monkeypatch.setattr(cli, "head_commit_message", lambda _root: "TIER:2")
+    monkeypatch.setattr(
+        cli, "commit_messages_in_range", lambda _root, _base: ["TIER:2"]
+    )
     cfg: dict[str, object] = {"commit_directive_re": r"TIER:(?P<n>[0-2])"}
-    result = cli._depth_from_commit(tmp_path, cfg)
+    result = cli._depth_from_commit(tmp_path, "main", cfg)
     assert result == "2"
 
 
@@ -733,22 +743,121 @@ def test_depth_from_commit_depth_0_directive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``[depth-0]`` in commit message returns ``'0'``."""
+    """``[depth-0]`` in a commit message returns ``'0'``."""
     monkeypatch.setattr(
-        cli, "head_commit_message", lambda _root: "hotfix: emergency [depth-0]"
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["hotfix: emergency [depth-0]"],
     )
-    assert cli._depth_from_commit(tmp_path, {}) == "0"
+    assert cli._depth_from_commit(tmp_path, "main", {}) == "0"
 
 
 def test_depth_from_commit_depth_1_directive(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``[depth-1]`` in commit message returns ``'1'``."""
+    """``[depth-1]`` in a commit message returns ``'1'``."""
     monkeypatch.setattr(
-        cli, "head_commit_message", lambda _root: "feat: add thing [depth-1]"
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["feat: add thing [depth-1]"],
     )
-    assert cli._depth_from_commit(tmp_path, {}) == "1"
+    assert cli._depth_from_commit(tmp_path, "main", {}) == "1"
+
+
+def test_depth_from_commit_newest_first_wins(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first directive in the newest-first walk wins over older ones."""
+    monkeypatch.setattr(
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["newer [depth-1]", "older [depth-2]"],
+    )
+    assert cli._depth_from_commit(tmp_path, "main", {}) == "1"
+    monkeypatch.setattr(
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["older [depth-2]", "newer [depth-1]"],
+    )
+    assert cli._depth_from_commit(tmp_path, "main", {}) == "2"
+
+
+def test_depth_from_commit_skips_directive_free_merge_tip(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A merge commit with an empty body does not hide a buried directive."""
+    monkeypatch.setattr(
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["Merge branch 'main' into feature", "feat: [full]"],
+    )
+    assert cli._depth_from_commit(tmp_path, "main", {}) == cli._FULL
+
+
+def test_depth_from_commit_merge_tip_real_git(tmp_path: Path) -> None:
+    """End-to-end: a base-merge on top of a directive commit still yields it.
+
+    SCENARIO: a feature branch commits ``[depth-2]``, the base moves, the
+        branch merges the base (empty-body merge commit at the tip).
+    EXPECTED BEHAVIOR: ``_depth_from_commit(repo, "main")`` returns ``'2'``.
+    """
+    init_git_repo(tmp_path)
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "feature"],
+        cwd=tmp_path,
+        env=GIT_ENV,
+        check=True,
+    )
+    (tmp_path / "feat.py").write_text("x = 1\n", encoding="utf-8")
+    commit_all(tmp_path, "feat: add thing [depth-2]")
+    subprocess.run(
+        ["git", "checkout", "-q", "main"], cwd=tmp_path, env=GIT_ENV, check=True
+    )
+    (tmp_path / "base.py").write_text("y = 2\n", encoding="utf-8")
+    commit_all(tmp_path, "fix: base work")
+    subprocess.run(
+        ["git", "checkout", "-q", "feature"],
+        cwd=tmp_path,
+        env=GIT_ENV,
+        check=True,
+    )
+    subprocess.run(
+        ["git", "merge", "-q", "--no-edit", "main"],
+        cwd=tmp_path,
+        env=GIT_ENV,
+        check=True,
+    )
+    assert cli._depth_from_commit(tmp_path, "main", {}) == "2"
+
+
+def test_resolve_run_inputs_logs_tier_when_no_directive(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The negative path names the tier that will run when no directive is found.
+
+    SCENARIO: ``--from-commit-message`` with no directive in ``main..HEAD``.
+    EXPECTED BEHAVIOR: depth stays at ``--depth`` and an info line names it.
+    """
+    args = argparse.Namespace(depth="1", base=None, from_commit_message=True)
+    monkeypatch.setattr(cli, "resolve_base_ref", lambda _r, _b: "main")
+    monkeypatch.setattr(
+        cli, "commit_messages_in_range", lambda _r, _b: ["fix: no directive"]
+    )
+    monkeypatch.setattr(cli, "effective_base_ref", lambda _r, b, **_kw: (b, ""))
+    monkeypatch.setattr(cli, "changed_python_files", lambda _r, _ref: set())
+    monkeypatch.setattr(cli, "_escalate_to_full", lambda *_a, **_k: False)
+    with caplog.at_level(logging.INFO, logger="forge.smart_test.cli"):
+        depth_raw, _base, _changed = cli._resolve_run_inputs(args, tmp_path, {})
+    assert depth_raw == 1
+    assert any(
+        "No depth directive" in r.getMessage() and "'1'" in r.getMessage()
+        for r in caplog.records
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -760,12 +869,12 @@ def test_main_from_commit_message_overrides_depth(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``--from-commit-message`` with ``[depth-2]`` in HEAD overrides ``--depth 0``.
+    """A branch-commit ``[depth-2]`` overrides ``--depth 0``.
 
-    SCENARIO: ``--depth 0 --from-commit-message``; HEAD message contains
-        ``[depth-2]``.
-    MOCK SETUP: cli.head_commit_message returns a directive string; the depth
-        passed to cli.select_tests is captured.
+    SCENARIO: ``--depth 0 --from-commit-message``; a commit in ``main..HEAD``
+        contains ``[depth-2]``.
+    MOCK SETUP: cli.commit_messages_in_range returns a directive string; the
+        depth passed to cli.select_tests is captured.
     EXPECTED BEHAVIOR: select_tests called with depth=2, not 0.
     """
     monkeypatch.chdir(tmp_path)
@@ -773,7 +882,11 @@ def test_main_from_commit_message_overrides_depth(
         sys, "argv", ["forge-smart-test", "--depth", "0", "--from-commit-message"]
     )
     plan = _make_plan(depth0=["tests/test_core.py"], max_depth=2)
-    monkeypatch.setattr(cli, "head_commit_message", lambda _root: "nightly [depth-2]")
+    monkeypatch.setattr(
+        cli,
+        "commit_messages_in_range",
+        lambda _root, _base: ["nightly [depth-2]"],
+    )
 
     depths_used: list[int] = []
 
