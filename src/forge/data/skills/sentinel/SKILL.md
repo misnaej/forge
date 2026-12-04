@@ -108,6 +108,13 @@ their actions); question replies route back into the frozen branch's
 resume flow. The main loop never blocks on an open PR. Where alerts
 land, and who reads them: `/forge-pr` Step 7.
 
+A watch job reaching terminal state re-invokes this session, and that
+notification is the delivery: read its log (`code_health/pr_watch_<N>.log`)
+and report the event — merged, closed, conflicting, failed CI, review
+comments — in the very next reply, before any other action. Never treat
+a clean watch exit as "nothing happened": exit 0 means the first watched
+event arrived, not that the watch failed.
+
 ## After each PR
 
 Re-sync the base (`git fetch origin` + update the local base) so the
