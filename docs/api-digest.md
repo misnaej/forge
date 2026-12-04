@@ -1419,6 +1419,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_claim_body(branch: str) -> str` _(internal)_ — Return the frozen claim marker body for *branch*.
 - `_claim_post_refusal(args: argparse.Namespace, source: GitHubSource) -> str | None` _(internal)_ — Return the refusal reason for a claim post, or None when it may proceed.
 - `_run_claim(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Run the claim check, posting the frozen marker when ``--post`` is given.
+- `_run_claimed(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — List the in-execution claims as bare IDs, or as JSON with ``--json``.
 - `main(argv: list[str] | None = None, source: GitHubSource | None = None) -> int` — Run one ``forge-plan-check`` subcommand and print its report.
 
 ## `forge.plan_staleness`
@@ -1464,6 +1465,10 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_requires_texts(issue: Issue, plan: Comment | None) -> list[str]` _(internal)_ — Return the texts whose ``Requires:`` lines count: body, then plan.
 - `_statuses(source: GitHubSource, refs: Iterable[int], report: Report) -> dict[int, RefStatus]` _(internal)_ — Look up each prerequisite, recording an unknown line per failure.
 - `check_prerequisites(source: GitHubSource, number: int) -> Report` — Check that every prerequisite of issue *number* has landed.
+- `class ClaimScan` — The sentinel-marker scan of one issue's comments, trust rule applied.
+  - `active_ids(self) -> frozenset[int]` — Return the ids of claims no later PR-opened marker retires.
+- `scan_claims(comments: Sequence[Comment], is_writer: Callable[[str], bool | None]) -> ClaimScan` — Split *comments*' sentinel markers into trusted buckets.
+- `claim_detail(comment: Comment) -> tuple[str, str]` — Return the ``(branch, date)`` parsed out of a taken-up marker's body.
 - `check_claim(source: GitHubSource, number: int) -> Report` — Read issue *number*'s claim state: is it free for a session to take?
 - `_recheck_start(issue: Issue, plan_time: datetime, is_writer: Callable[[str], bool | None], report: Report) -> datetime | None` _(internal)_ — Return the drift window's start: the plan, or a newer recheck clearance.
 - `_drift_window(issue: Issue, plan: Comment | None, since: datetime | None, report: Report, is_writer: Callable[[str], bool | None]) -> tuple[list[str], datetime] | None` _(internal)_ — Return the paths and cut-off drift checks, or None after a refusal.
@@ -1526,6 +1531,10 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_verdict_line(number: int, part: Report) -> str` _(internal)_ — Return the one-line per-issue verdict of the ``current`` check.
 - `_is_weak_line(line: str) -> bool` _(internal)_ — Return whether *line* records a merge of only generated or shared files.
 - `check_current(source: GitHubSource, numbers: Sequence[int], *, log_merges: Callable[[list[str]], list[Merge] | None], classify: Callable[[str], PathClass] | None = None) -> Report` — Run the drift check of each issue since it was filed, listing history once.
+- `class ClaimedIssue` — One open issue whose pickup claim is in execution.
+- `_scan_issue_claims(number: int, comments: Sequence, is_writer: WriterCheck, report: Report) -> list[ClaimedIssue]` _(internal)_ — Scan one issue's comments for in-execution claims, noting the report.
+- `collect_claims(source: GitHubSource, numbers: Sequence[int] | None = None) -> tuple[list[ClaimedIssue], Report]` — List the issues whose claim marker is in execution, under the trust rule.
+- `check_claimed(source: GitHubSource, numbers: Sequence[int] | None = None) -> Report` — Which issues are currently picked up, as a set check over open issues.
 - `class _Entanglement` _(internal)_ — What the probes found about one PR: partner PR number to the reason.
   - `weight(self) -> tuple[int, int, int]` — Order PRs entangled with nothing first and the most entangled last.
 - `_probe_base(pr: OpenPR, base_ref: str, probe: Callable[[str, str], bool | None], report: Report) -> bool | None` _(internal)_ — Probe *pr* against the base, recording the outcome.

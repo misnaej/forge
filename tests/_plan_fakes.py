@@ -204,6 +204,47 @@ def make_open_issue(
     )
 
 
+def taken_up_comment(
+    cid: int = 1,
+    author: str = "maintainer",
+    when: str = "2026-12-01T10:00:00Z",
+    branch: str = "feat/x",
+) -> Comment:
+    """Build a ``[sentinel] taken up`` marker comment in the frozen shape.
+
+    Args:
+        cid: Comment id.
+        author: Comment author login.
+        when: ISO creation time.
+        branch: Branch the marker names.
+
+    Returns:
+        The claim comment.
+    """
+    date = when[:10]
+    return Comment(cid, f"{ps.TAKEN_UP_MARKER} — branch {branch}, {date}", when, author)
+
+
+def pr_opened_comment(
+    cid: int = 2,
+    author: str = "maintainer",
+    when: str = "2026-12-02T10:00:00Z",
+    pr: int = 42,
+) -> Comment:
+    """Build a ``[sentinel] PR #N opened`` marker comment.
+
+    Args:
+        cid: Comment id.
+        author: Comment author login.
+        when: ISO creation time.
+        pr: The opened PR's number.
+
+    Returns:
+        The retiring comment.
+    """
+    return Comment(cid, f"{ps.PR_OPENED_MARKER}{pr} opened", when, author)
+
+
 def make_open_pr(
     number: int, *files: str, closes: tuple[int, ...] = (), head: str | None = None
 ) -> OpenPR:

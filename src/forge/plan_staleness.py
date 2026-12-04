@@ -72,7 +72,7 @@ from forge.text_clip import truncate
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from forge.plan_staleness_gh import Comment, Issue, MergedPR, OpenPR, RefStatus
@@ -856,6 +856,94 @@ def check_prerequisites(source: GitHubSource, number: int) -> Report:
     return report
 
 
+@dataclass(frozen=True)
+class ClaimScan:
+    """The sentinel-marker scan of one issue's comments, trust rule applied.
+
+    ``claims`` and ``opened`` hold the write-access ``[sentinel] taken up``
+    and ``[sentinel] PR #N opened`` markers, oldest first. ``ignored`` lists
+    stranger marker comments skipped for lack of write access; ``unresolved``
+    is the id of a marker whose author's access could not be looked up —
+    while it is set the scan is unknown, never free.
+    """
+
+    claims: tuple[Comment, ...]
+    opened: tuple[Comment, ...]
+    ignored: tuple[int, ...]
+    unresolved: int | None
+
+    @property
+    def active_ids(self) -> frozenset[int]:
+        """Return the ids of claims no later PR-opened marker retires."""
+        return frozenset(
+            c.id
+            for c in self.claims
+            if not any(o.created_at >= c.created_at for o in self.opened)
+        )
+
+
+def scan_claims(
+    comments: Sequence[Comment],
+    is_writer: Callable[[str], bool | None],
+) -> ClaimScan:
+    """Split *comments*' sentinel markers into trusted buckets.
+
+    Only write-access markers count; a marker whose author's access cannot
+    be looked up sets ``unresolved`` and stops the scan, so the outcome is
+    unknown rather than free.
+
+    Args:
+        comments: The issue's comments, in any order.
+        is_writer: Tri-state write-access predicate for a login.
+
+    Returns:
+        The scan of the trusted markers.
+    """
+    claims: list[Comment] = []
+    opened: list[Comment] = []
+    ignored: list[int] = []
+    unresolved: int | None = None
+    for comment in sorted(comments, key=lambda c: c.created_at):
+        body = comment.body.lstrip()
+        if body.startswith(TAKEN_UP_MARKER):
+            bucket = claims
+        elif body.startswith(PR_OPENED_MARKER):
+            bucket = opened
+        else:
+            continue
+        verdict = is_writer(comment.author)
+        if verdict is None:
+            unresolved = comment.id
+            break
+        if not verdict:
+            ignored.append(comment.id)
+            continue
+        bucket.append(comment)
+    return ClaimScan(tuple(claims), tuple(opened), tuple(ignored), unresolved)
+
+
+#: The frozen taken-up body's tail: ``— branch <name>, <date>``.
+_TAKEN_UP_DETAIL_RE: Final[re.Pattern[str]] = re.compile(
+    r"branch (?P<branch>\S+), (?P<date>\d{4}-\d{2}-\d{2})"
+)
+
+
+def claim_detail(comment: Comment) -> tuple[str, str]:
+    """Return the ``(branch, date)`` parsed out of a taken-up marker's body.
+
+    Args:
+        comment: A ``[sentinel] taken up`` comment.
+
+    Returns:
+        The branch name and date; empty strings when the body does not
+        carry the frozen ``— branch <name>, <date>`` tail.
+    """
+    match = _TAKEN_UP_DETAIL_RE.search(comment.body)
+    if match is None:
+        return "", ""
+    return match.group("branch"), match.group("date")
+
+
 def check_claim(source: GitHubSource, number: int) -> Report:
     """Read issue *number*'s claim state: is it free for a session to take?
 
@@ -880,35 +968,20 @@ def check_claim(source: GitHubSource, number: int) -> Report:
         report.unknown(f"unknown: could not read issue #{number} from GitHub")
         return report
     report.note(f"issue: #{number} {issue.state}")
-    is_writer = WriterCheck(source)
-    claims: list[Comment] = []
-    opened: list[Comment] = []
-    for comment in sorted(comments, key=lambda c: c.created_at):
-        body = comment.body.lstrip()
-        if body.startswith(TAKEN_UP_MARKER):
-            bucket = claims
-        elif body.startswith(PR_OPENED_MARKER):
-            bucket = opened
-        else:
-            continue
-        verdict = is_writer(comment.author)
-        if verdict is None:
-            report.unknown(
-                f"unknown: could not check the access of comment "
-                f"{comment.id} on #{number}"
-            )
-            return report
-        if not verdict:
-            report.note(
-                f"note: ignored marker comment {comment.id} on #{number}; "
-                "its author lacks write access"
-            )
-            continue
-        bucket.append(comment)
-    active_ids = {
-        c.id for c in claims if not any(o.created_at >= c.created_at for o in opened)
-    }
-    for claim in claims:
+    scan = scan_claims(comments, WriterCheck(source))
+    if scan.unresolved is not None:
+        report.unknown(
+            f"unknown: could not check the access of comment "
+            f"{scan.unresolved} on #{number}"
+        )
+        return report
+    for comment_id in scan.ignored:
+        report.note(
+            f"note: ignored marker comment {comment_id} on #{number}; "
+            "its author lacks write access"
+        )
+    active_ids = scan.active_ids
+    for claim in scan.claims:
         if claim.id in active_ids:
             report.finding(
                 f"claimed: #{number} taken up by {claim.author} "
@@ -919,7 +992,7 @@ def check_claim(source: GitHubSource, number: int) -> Report:
                 f"stale claim: comment {claim.id} by {claim.author} is retired "
                 "by a later PR-opened marker; reported, never auto-cleared"
             )
-    if not claims:
+    if not scan.claims:
         report.note(f"claim: #{number} is unclaimed")
     return report
 
