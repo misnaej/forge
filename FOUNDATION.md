@@ -512,6 +512,8 @@ Reviewed by `forge-design-checker` (foundation) + per-repo wrappers.
 
 **YAGNI.** No speculative abstractions, "just in case" params, or error handling for impossible scenarios. Trust internal code and framework guarantees; validate only at system boundaries (user input, external APIs).
 
+**Extract when comments get heavy.** A single short inline comment is fine. When a block of logic needs multiple comment lines — or one long explanation — extract it into a helper function whose docstring carries the WHY (§8).
+
 **Cost** is a design property: code and test performance judged where timing is known — test's cost when written, from durations the run already prints. Review lens, never commit gate. Library-performance goal and ratio-not-seconds rationale: §18.
 
 ---
