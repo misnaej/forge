@@ -16,6 +16,7 @@ names = [
     "perf",
     "plan-batch",
     "plan-issue",
+    "post-pr",
     "pr",
     "pr-comments",
     "report-to-forge",
