@@ -547,6 +547,26 @@ def test_shipped_agents_stay_under_word_hard_cap() -> None:
     assert not over_cap, [f"{f.path}: {f.message}" for f in over_cap]
 
 
+def test_word_cap_findings_returns_only_hard_cap_breaches(tmp_path: Path) -> None:
+    """Behavior: word_cap_findings yields HIGH findings for docs over the cap only."""
+    big = tmp_path / "skills" / "big"
+    big.mkdir(parents=True)
+    (big / "SKILL.md").write_text(
+        "---\nname: big\n---\n\n" + "word " * 1600, encoding="utf-8"
+    )
+    medium = tmp_path / "skills" / "medium"
+    medium.mkdir(parents=True)
+    (medium / "SKILL.md").write_text(
+        "---\nname: medium\n---\n\n" + "word " * 900, encoding="utf-8"
+    )
+
+    findings = audit_agents.word_cap_findings(tmp_path)
+
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.HIGH
+    assert findings[0].path.endswith("big/SKILL.md")
+
+
 def test_shipped_skills_stay_under_word_hard_cap() -> None:
     """No shipped skill exceeds the 1500-word HARD ceiling (test-enforced).
 
