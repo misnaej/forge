@@ -26,7 +26,7 @@ edits.
 
 ## Source of truth
 
-Agent shape policy: `forge-docs/agent-authoring.md` + `agents/_TEMPLATE.md`.
+Agent shape policy: `forge-docs/agent-authoring.md`.
 FOUNDATION §11 owns the boundary protocol. Consumer wins on conflict.
 
 ## Workflow
