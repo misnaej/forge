@@ -171,6 +171,10 @@ quote; sources are local docs (`docs/**/*.md`, `README*`) plus any
 wrapper-supplied paths / backends. Render verdicts into the report:
 CONTRADICTED → CRITICAL, UNCERTAIN → MEDIUM, SUPPORTED → informational.
 
+**External-claim check (FOUNDATION §1):** scan the diff for external /
+web-research claims stated as fact without `forge:knowledge-search`
+verification. Each is a MEDIUM finding: cite claim, mark unverified.
+
 ### Recipe 7 — Layering
 
 Read `code_health/audit_layering.log` (config-gated — self-reports when
@@ -295,13 +299,12 @@ The report templates sit under each mode above.
 ## Success Criteria
 
 - Prioritize — distinguish CRITICAL / HIGH / MEDIUM / LOW
-- If a recipe surfaced zero findings, state that explicitly in the report
+- Zero findings per recipe → state it explicitly
 - Never silently drop the claim-verification stage or any judgment
   check or lens above
 - **Verify before calling a name "stale" / "old" / "leftover"**: `grep`
-  first — a name resolving to a real, distinct symbol is current even
-  when a similar name also exists; flagging a live symbol is a false
-  positive.
+  first — a name resolving to a real symbol is current; flagging a live
+  symbol is a false positive.
 
 ## Output style (always)
 
