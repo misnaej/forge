@@ -2809,7 +2809,6 @@ def get_modified_files(
         )
         return sorted(set(last_commit + staged))
 
-    # Fallback: compare to previous commit
     logger.info("Checking files modified compared to previous commit...")
     return sorted(
         set(
