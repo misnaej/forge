@@ -15,10 +15,8 @@ output carries no `verified-at:` header, so there is no prior result to
 reuse; say so in the wrap-up rather than implying a second opinion was
 obtained.
 
-While the reporters run, print the exact command for the user
-(`/code-review` for the working diff, or `/code-review <PR#>`) and why:
-a multi-agent LLM review catches what forge's deterministic reporters
-cannot.
+While reporters run, print the command (`/code-review [PR#]`) and why —
+an LLM review catches what deterministic reporters cannot.
 
 ## Triaging pasted findings
 
