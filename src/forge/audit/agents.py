@@ -113,6 +113,7 @@ REPORTER_FORBIDDEN_TOOLS = ("Write", "Edit")
 # (negations / hybrid verbs) — name-based classification is unambiguous and
 # matches the agents `_TEMPLATE.md` calls out as reporters.
 REPORTER_AGENT_NAMES = (
+    "agent-design-checker",
     "design-checker",
     "docs-types-checker",
     "knowledge-search",
@@ -582,6 +583,47 @@ def _check_section_order(agent: AgentDoc) -> list[Finding]:
     ]
 
 
+# ``forge:<name>`` markers name other agents/skills in prose; every converter
+# rewrites them to the harness prefix at generation time. A marker naming a
+# non-existent agent is a dead reference — the reader cannot resolve it.
+_DELEGATION_MARKER_RE: Final = re.compile(r"forge:([a-z][a-z0-9-]*)")
+
+#: Agent names that legitimately appear as ``forge:`` markers but are not
+#: agent files (e.g. skill names referenced in prose).
+_KNOWN_NON_AGENT_MARKERS: Final = frozenset()
+
+
+def _check_delegation_markers(
+    agent: AgentDoc, known_agents: frozenset[str]
+) -> list[Finding]:
+    """Flag ``forge:`` markers naming agents that do not exist.
+
+    Args:
+        agent: Parsed agent doc.
+        known_agents: Stems of all known agent files (shipped + consumer).
+
+    Returns:
+        One MEDIUM finding per unresolved marker, with the marker text.
+    """
+    markers = set(_DELEGATION_MARKER_RE.findall(agent.body_no_code))
+    unknown = sorted(m for m in markers if m not in known_agents)
+    if not unknown:
+        return []
+    return [
+        Finding(
+            audit="agents",
+            severity=Severity.MEDIUM,
+            path=agent.path,
+            line=0,
+            message=(
+                "delegation marker(s) name no known agent: "
+                + ", ".join(f"forge:{m}" for m in unknown)
+                + " — every forge: marker must resolve to an existing agent"
+            ),
+        )
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Shared-substring detection
 # ---------------------------------------------------------------------------
@@ -958,6 +1000,7 @@ def _per_agent_findings(
     foundation_ngrams: set[str],
     reporters: frozenset[str],
     artifact_reporters: frozenset[str],
+    known_agents: frozenset[str] | None = None,
 ) -> list[Finding]:
     """Run every per-agent check and return the combined finding list.
 
@@ -966,6 +1009,8 @@ def _per_agent_findings(
         foundation_ngrams: Pre-computed FOUNDATION n-grams.
         reporters: Effective reporter names.
         artifact_reporters: Effective reporter-with-artifact names.
+        known_agents: Stems of all known agent files; ``None`` skips the
+            delegation-marker check.
 
     Returns:
         Flat list of findings, in check order.
@@ -996,6 +1041,8 @@ def _per_agent_findings(
     findings.extend(_check_required_sections(agent))
     findings.extend(_check_section_order(agent))
     findings.extend(_check_foundation_restatements(agent, foundation_ngrams))
+    if known_agents is not None:
+        findings.extend(_check_delegation_markers(agent, known_agents))
     return findings
 
 
@@ -1163,6 +1210,30 @@ def word_cap_findings(root: Path) -> list[Finding]:
     return [f for f in findings if f.severity is Severity.HIGH]
 
 
+def delegation_marker_findings(root: Path, paths: list[Path]) -> list[Finding]:
+    """Return delegation-marker findings for the given agent files only.
+
+    Used by the ``agent_design_check`` pre-commit step, which scopes to
+    changed files rather than the full set.
+
+    Args:
+        root: Repo root.
+        paths: Absolute paths of agent files to check.
+
+    Returns:
+        MEDIUM findings for ``forge:`` markers naming no known agent.
+    """
+    all_paths = _iter_agent_files(root)
+    known = frozenset(Path(p).stem for p in all_paths)
+    findings: list[Finding] = []
+    for p in paths:
+        if not p.is_file():
+            continue
+        agent = _parse_agent(p, root)
+        findings.extend(_check_delegation_markers(agent, known))
+    return findings
+
+
 def run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int:
     """Walk every agent file and emit findings to ``code_health/audit_agents.log``.
 
@@ -1233,10 +1304,13 @@ def run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int:
     agents = [_parse_agent(p, root) for p in agent_paths]
 
     reporters, artifact_reporters = _effective_reporter_sets(root)
+    known_agents = frozenset(Path(a.path).stem for a in agents)
     findings = []
     for agent in agents:
         findings.extend(
-            _per_agent_findings(agent, foundation_ngrams, reporters, artifact_reporters)
+            _per_agent_findings(
+                agent, foundation_ngrams, reporters, artifact_reporters, known_agents
+            )
         )
     findings.extend(_cross_agent_duplicate_findings(agents))
 
