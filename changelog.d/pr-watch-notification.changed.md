@@ -1,4 +1,5 @@
 bump: minor
 
-- The shipped `/forge-pr` skill Step 7 now states the watch-notification rule explicitly: a terminal `forge-pr-watch` job is the delivery, and the next reply reports the event before any other action
-- Applies to every session that arms a PR watch, not just `/forge-sentinel`; prevents a clean watch exit (first watched event, e.g. PR merged) from being mistaken for a watch failure
+- `/forge-pr` Step 7 states the watch rule: a terminal `forge-pr-watch` job is the delivery, reported in the next reply before any other action; exit 0 = first watched event, not a failure
+- `/forge-sentinel` keeps only a one-line pointer to `/forge-pr` Step 7, no restated rule
+- New default-on `agent_word_cap` pre-commit step fails locally when any agent/skill doc exceeds the 1500-word hard cap, so an over-cap doc never reaches CI

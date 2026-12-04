@@ -363,6 +363,26 @@ def _write_intake_entry(root: Path, text: str) -> None:
     (lessons / "trap.md").write_text(text, encoding="utf-8")
 
 
+def test_step_agent_word_cap_passes_with_no_docs(tmp_path: Path) -> None:
+    """step_agent_word_cap passes (not skipped) when a repo has no agent/skill docs."""
+    result = precommit.step_agent_word_cap(tmp_path)
+    assert result.passed
+    assert not result.skipped
+
+
+def test_step_agent_word_cap_fails_over_cap(tmp_path: Path) -> None:
+    """Behavior: a skill over the 1500-word hard cap fails the step, naming the file."""
+    skill_dir = tmp_path / "skills" / "big"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: big\n---\n\n" + "word " * 1600, encoding="utf-8"
+    )
+    result = precommit.step_agent_word_cap(tmp_path)
+    assert not result.passed
+    assert "exceeds HARD ceiling" in result.output
+    assert "big/SKILL.md" in result.output
+
+
 def test_step_intake_check_skipped_without_intake_dir(tmp_path: Path) -> None:
     """step_intake_check is skipped and passing when there is no intake directory."""
     result = precommit.step_intake_check(tmp_path)

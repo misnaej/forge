@@ -86,6 +86,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from forge import config, intake, pip_audit_json
+from forge.audit import agents as agents_audit
 from forge.audit.common import select_like_audit
 from forge.changelog import (
     changelog_version_findings,
@@ -1056,6 +1057,31 @@ def step_intake_check(repo_root: Path) -> StepResult:
         return StepResult(name="intake_check", passed=False, output=output)
     count = len(intake.discover(intake_dir))
     return StepResult(name="intake_check", passed=True, output=f"{count} entries OK")
+
+
+def step_agent_word_cap(repo_root: Path) -> StepResult:
+    """Fail the hook when any agent/skill doc exceeds the HARD word cap.
+
+    The cap is suite-enforced; this step enforces it locally so an
+    over-cap doc never reaches CI. Runs in process (the audit module is
+    forge-authored with real wrapping logic) and passes vacuously when a
+    repo has no agent or skill docs.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` failing on any HARD word-cap finding.
+    """
+    findings = agents_audit.word_cap_findings(repo_root)
+    if findings:
+        output = "\n".join(f"{f.path}: {f.message}" for f in findings)
+        return StepResult(name="agent_word_cap", passed=False, output=output)
+    return StepResult(
+        name="agent_word_cap",
+        passed=True,
+        output="all agent/skill docs under the hard word cap",
+    )
 
 
 def step_commit_types_parity(repo_root: Path) -> StepResult:
@@ -3589,6 +3615,7 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
     StepDef("intake_check", step_intake_check),
     StepDef("cli_wiring", step_cli_wiring),
     StepDef("agent_doc", step_agent_doc),
+    StepDef("agent_word_cap", step_agent_word_cap),
     StepDef("commit_types_parity", step_commit_types_parity),
     StepDef("config_doc_check", step_config_doc_check),
     StepDef("vendored_integrity", step_vendored_integrity),

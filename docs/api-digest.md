@@ -214,6 +214,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_check_skill_word_count(path: str, body: str) -> list[Finding]` _(internal)_ — Flag a skill whose instruction text runs past the length budget.
 - `_skill_findings(root: Path) -> tuple[list[Finding], str]` _(internal)_ — Measure every skill file and render its summary block.
 - `_render_summary(agents: list[AgentDoc], findings: list[Finding]) -> str` _(internal)_ — Render the per-agent summary table for the log header.
+- `word_cap_findings(root: Path) -> list[Finding]` — Return the HARD word-cap findings over every agent and skill file.
 - `run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int` — Walk every agent file and emit findings to ``code_health/audit_agents.log``.
 - `main() -> int` — CLI entry point for ``forge-audit-agents``.
 
@@ -2098,6 +2099,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_test_naming(repo_root: Path) -> StepResult` — Run ``verify-forge-test-naming`` over the resolved scope.
 - `step_repo_structure(repo_root: Path) -> StepResult` — Run ``verify-forge-repo-structure``; hard-fail if missing (FOUNDATION §2).
 - `step_intake_check(repo_root: Path) -> StepResult` — Validate the intake entries — ``forge-intake check``, in process.
+- `step_agent_word_cap(repo_root: Path) -> StepResult` — Fail the hook when any agent/skill doc exceeds the HARD word cap.
 - `step_commit_types_parity(repo_root: Path) -> StepResult` — Run ``forge-gen-commit-types --check`` — managed-block parity guard.
 - `step_config_doc_check(repo_root: Path) -> StepResult` — Run ``forge-gen-config-doc --check`` — config-doc key-table drift guard.
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
