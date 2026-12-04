@@ -519,6 +519,8 @@ Reviewed by `forge-design-checker` (foundation) + per-repo wrappers.
 
 **YAGNI.** No speculative abstractions, "just in case" params, or error handling for impossible scenarios. Trust internal code and framework guarantees; validate only at system boundaries (user input, external APIs).
 
+**Extract when comments get heavy.** A single short inline comment is fine. When a block of logic needs multiple comment lines — or one long explanation — extract it into a helper function whose docstring carries the WHY (§8).
+
 **Cost** is a design property: code and test performance judged where timing is known — test's cost when written, from durations the run already prints. Review lens, never commit gate. Library-performance goal and ratio-not-seconds rationale: §18.
 
 ---
@@ -538,7 +540,12 @@ Reviewed by `forge-design-checker` (foundation) + per-repo wrappers.
 - **Args** match function signature exactly. Read implementation to confirm names.
 - **Returns** required for non-`None` returning functions. Omit for `None`-returning, `@property`, `@abstractmethod`.
 - **Type hints** on all parameters and return types.
-- **Comments explain WHY, not WHAT.** Code already says what.
+- **Comments explain WHY, not WHAT** — in code, config files (TOML/YAML),
+  and docs alike. The name or key already says what; if the why is obvious,
+  skip the comment. A comment that makes non-obvious code readable — e.g.
+  a human-readable description of what a regex matches — is WHY, not WHAT.
+  Config comments: reference the policy doc when the rule lives elsewhere
+  (e.g. `policy in FOUNDATION.md §N`).
 - **Generated text is behavior.** Prose a tool emits (PR bodies, CLI
   messages, advisory lines) is executed by its reader: false sentence =
   bug, costlier than wrong output since reader stops checking. Code

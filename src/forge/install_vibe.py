@@ -92,7 +92,6 @@ def _generate_roster_sidecar(repo_root: Path) -> tuple[dict, list[str]]:
     hooks_base = resolve_hooks_base()
     hooks = rendered_hooks(lambda script: str(hooks_base / script))
 
-    # Build roster structure: {events: {claude_event: {matchers: {matcher: [hooks]}}}}
     roster: dict = {
         "project_root": str(repo_root),
         "events": {},
@@ -573,7 +572,6 @@ def install_vibe(
     if write_vibe_hooks(repo_root, check_mode=check_mode) != 0:
         return 1
 
-    # Step 2: Generate roster sidecar
     roster, roster_warnings = _generate_roster_sidecar(repo_root)
     if not check_mode:
         _write_roster_sidecar(roster, repo_root)

@@ -66,7 +66,6 @@ configure_cli_logging()
 logger = logging.getLogger(__name__)
 
 
-# Path of the generated digest doc, relative to the repo root.
 DOC_RELPATH = "docs/api-digest.md"
 # Directory names skipped when walking source roots for modules.
 SKIP_DIR_NAMES = frozenset({"__pycache__", "tests", "test"})

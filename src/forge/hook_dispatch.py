@@ -251,11 +251,9 @@ def _get_claude_project_dir(payload: dict, roster: dict) -> str:
     Returns:
         The project directory path to export as CLAUDE_PROJECT_DIR.
     """
-    # Try payload.cwd first
     if "cwd" in payload:
         return payload["cwd"]
 
-    # Try roster.project_root
     if "project_root" in roster:
         return roster["project_root"]
 
@@ -645,7 +643,6 @@ def main() -> int:
         # Read original bytes from stdin
         payload_bytes = _read_stdin_bytes()
 
-        # Dispatch
         exit_code, stdout = dispatch(
             args.harness,
             args.event,
@@ -654,7 +651,6 @@ def main() -> int:
             args.matcher,
         )
 
-        # Output verdict to stdout
         sys.stdout.write(stdout)
         sys.stdout.flush()
     except Exception as e:

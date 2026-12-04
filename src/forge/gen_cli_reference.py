@@ -57,9 +57,7 @@ configure_cli_logging()
 logger = logging.getLogger(__name__)
 
 
-# Distribution that owns forge's console scripts.
 DISTRIBUTION = FORGE_DIST_NAME
-# Path of the generated reference doc, relative to the repo root.
 DOC_RELPATH = "docs/cli-reference.md"
 # Pinned terminal width for ``--help`` capture. argparse's HelpFormatter
 # honors ``$COLUMNS`` to decide line wrapping, so the captured output is
