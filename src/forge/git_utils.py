@@ -769,7 +769,7 @@ def own_login() -> str | None:
 
 
 def _run_git(*args: str, cwd: Path | None = None) -> str:
-    """Run a git command and return stdout.
+    """Run git with *args* in *cwd*; return stripped stdout, or ``""`` on failure.
 
     Args:
         *args: Git command arguments.
@@ -2706,7 +2706,7 @@ def get_modified_files(
     base_branch: str = "main",
     include_unstaged: bool = True,
 ) -> list[str]:
-    """Get list of modified files from git.
+    """Files changed vs the base branch: branch commits, staged, optionally unstaged.
 
     Detects files modified in the current branch compared to the base
     branch, including branch commits, staged files, and unstaged changes
