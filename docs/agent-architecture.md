@@ -313,14 +313,18 @@ graph LR
   cli_forge_next_prep[("forge-next-prep<br/>CLI")]
   cli_forge_changelog[("forge-changelog<br/>CLI")]
   sk_next(["/forge-next<br/>skill"])
+  sk_post_pr(["/forge-post-pr<br/>skill"])
   main_agent -->|runs| sk_next
+  main_agent -->|runs post-merge| sk_post_pr
   sk_next -->|invokes| cli_forge_next_prep
+  sk_post_pr -->|invokes| cli_forge_next_prep
   main_agent -->|invokes| cli_forge_changelog
   class human person
   class main_agent orchestrator
   class cli_forge_next_prep cli
   class cli_forge_changelog cli
   class sk_next skill
+  class sk_post_pr skill
 ```
 
 ## Backlog
@@ -343,18 +347,21 @@ graph LR
   issue_triage["⚖️ forge-issue-triage<br/>AI agent"]
   issue_triage_forge["⚖️ issue-triage-forge<br/>AI agent"]
   sk_next(["/forge-next<br/>skill"])
+  sk_post_pr(["/forge-post-pr<br/>skill"])
   sk_triage(["/forge-triage<br/>skill"])
   sk_plan_issue(["/forge-plan-issue<br/>skill"])
   sk_plan_batch(["/forge-plan-batch<br/>skill"])
   sk_sentinel(["/forge-sentinel<br/>skill"])
   sk_pr(["/forge-pr<br/>skill"])
   main_agent -->|runs| sk_next
+  main_agent -->|runs post-merge| sk_post_pr
   main_agent -->|runs| sk_triage
   main_agent -->|runs| sk_plan_issue
   main_agent -->|runs| sk_plan_batch
   main_agent -->|runs| sk_sentinel
   issue_triage_forge -->|delegates| issue_triage
   sk_next -->|invokes| issue_triage
+  sk_post_pr -->|invokes post-pr mode| issue_triage
   sk_triage -->|invokes| issue_triage
   sk_plan_issue -->|records validated plan via| issue_triage
   sk_plan_batch -->|screens the queue via| issue_triage
@@ -370,6 +377,7 @@ graph LR
   class issue_triage_forge agent
   class issue_triage_forge mutator
   class sk_next skill
+  class sk_post_pr skill
   class sk_triage skill
   class sk_plan_issue skill
   class sk_plan_batch skill

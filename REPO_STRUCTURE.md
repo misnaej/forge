@@ -177,8 +177,9 @@ subdirectory holds a single SKILL.md:
 - commit/: standard commit flow
 - fix/: invoke precommit-fixer to clear all pre-commit failures
 - memory-audit/: audit agent memory against the repo's rule surface
-- next/: clean up state and pick next task
+- next/: sync main, resume Requires:-linked sequences, pick next task
 - perf/: opt-in perf read-side — analyze ledgers/baseline, file findings as issues (report), re-check open performance issues (watch)
+- post-pr/: post-merge cleanup only — pr-watch digest, metrics record, branch pruning, post-pr triage
 - plan-batch/: coordinator that drafts several screened issues at once via drafter agents forbidden to mutate anything, relaying each draft for explicit validation
 - plan-issue/: human-validated planning for one issue — records a plan-validated execution spec + plan-ready label
 - pr/: full PR finalization flow
@@ -290,6 +291,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_hook_helpers.py: tests for _hook_helpers shared drift-check helper
    - test_post_merge.py: tests for post_merge (forge-post-merge CLI)
    - test_post_checkout.py: tests for post_checkout (forge-post-checkout CLI)
+   - test_post_pr_skill_split.py: migration test pinning the /forge-post-pr vs /forge-next skill split
    - test_install_labels.py: tests for install_labels
    - test_next_prep.py: tests for next_prep
    - test_emergency.py: tests for emergency (forge-emergency start/status/record-pr/end, claim/commit/release lifecycle, ledger parsing, TTL clamping)
