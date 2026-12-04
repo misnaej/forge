@@ -423,21 +423,18 @@ graph LR
   main_agent -->|runs| sk_memory_audit
   sk_report_to_forge(["/forge-report-to-forge<br/>skill"])
   cli_forge_agent_profile[("forge-agent-profile<br/>CLI")]
-  sk_caveman(["/forge-caveman<br/>skill"])
-  sk_ultracave(["/forge-ultracave<br/>skill"])
-  sk_megacave(["/forge-megacave<br/>skill"])
+  sk_terse(["/forge-terse<br/>skill"])
+  sk_terse_max(["/forge-terse-max<br/>skill"])
   main_agent -->|runs| sk_report_to_forge
-  main_agent -->|runs| sk_caveman
-  main_agent -->|runs| sk_ultracave
-  main_agent -->|runs| sk_megacave
+  main_agent -->|runs| sk_terse
+  main_agent -->|runs| sk_terse_max
   sk_report_to_forge -->|invokes| cli_forge_agent_profile
   class human person
   class main_agent orchestrator
   class sk_memory_audit skill
   class sk_report_to_forge skill
-  class sk_caveman skill
-  class sk_ultracave skill
-  class sk_megacave skill
+  class sk_terse skill
+  class sk_terse_max skill
   class cli_forge_agent_profile cli
 ```
 
@@ -449,7 +446,7 @@ upstream. User-invoked only — no proactive detection. For an agent or
 skill defect it also quotes the `forge-agent-profile` summary for that
 agent as timing evidence.
 
-The `/forge-caveman`, `/forge-ultracave` and `/forge-megacave` skills are vendored from
+The `/forge-terse` and `/forge-terse-max` skills are vendored from
 JuliusBrussee/caveman v4.0.1 (Apache-2.0, attribution in
 `src/forge/data/VENDORED.md`). They set a terse output voice for the
 session; in Claude Code the `caveman_mode` hook activates them

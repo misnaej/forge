@@ -547,6 +547,30 @@ def test_shipped_agents_stay_under_word_hard_cap() -> None:
     assert not over_cap, [f"{f.path}: {f.message}" for f in over_cap]
 
 
+def test_shipped_skills_stay_under_word_hard_cap() -> None:
+    """No shipped skill exceeds the 1500-word HARD ceiling (test-enforced).
+
+    Mirrors the agent cap test: the audit only reports an over-cap skill,
+    so without this test skill docs grow past the ceiling unnoticed.
+    Generated copies are skipped via the ownership ledger, exactly as in
+    the audit itself, so each skill is counted once.
+    """
+    root = Path(__file__).parents[2]
+    paths, _generated = audit_agents._split_generated(
+        root, audit_agents._iter_skill_files(root)
+    )
+    assert paths, "no shipped skills found — the cap check would pass vacuously"
+    over_cap = [
+        finding
+        for path in paths
+        for finding in audit_agents._check_skill_word_count(
+            path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")
+        )
+        if finding.severity is Severity.HIGH
+    ]
+    assert not over_cap, [f"{f.path}: {f.message}" for f in over_cap]
+
+
 # ---------------------------------------------------------------------------
 # _sanitize_fragment — trust-boundary guard for code_health/audit_agents.log
 #

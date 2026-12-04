@@ -454,14 +454,16 @@ def list_marker_comments(
 ) -> list[dict[str, object]] | None:
     """Return this identity's comments on *pr_number* carrying *marker*, oldest first.
 
-    Only comments authored by the login ``gh`` is signed in as
+    Works on issues and PRs alike — they share the ``issues/N/comments``
+    endpoint — the parameter name kept for the PR callers. Only comments
+    authored by the login ``gh`` is signed in as
     (:func:`forge.git_utils.own_login`) are returned: on a public repo
     anyone can plant the marker, and the callers delete or rewrite what
     this function hands them. A marker comment by someone else is logged
     and skipped, never touched.
 
     Args:
-        pr_number: GitHub PR number.
+        pr_number: GitHub issue or PR number.
         marker: The invisible HTML-comment marker a CLI stamps on its
             own posts.
         anchored: Match only a comment whose body *starts* with the
@@ -569,6 +571,49 @@ def post_new_comment(pr_number: int, body: str) -> int:
         check=False,
     )
     return proc.returncode
+
+
+def post_issue_comment(number: int, body: str) -> str | None:
+    """Post *body* as a new comment on issue *number*; return its URL.
+
+    Issues have no ``gh issue comment`` shortcut, so this posts through
+    the API directly (``-F``, never ``-f``, so ``@-`` reads the body
+    from stdin — see :func:`patch_comment`) and returns the created
+    comment's ``html_url`` for the caller to print.
+
+    Args:
+        number: GitHub issue number.
+        body: Pre-built comment body.
+
+    Returns:
+        The posted comment's URL, or None when the post failed.
+    """
+    proc = subprocess.run(
+        [
+            "gh",
+            "api",
+            "-X",
+            "POST",
+            f"repos/{{owner}}/{{repo}}/issues/{number}/comments",
+            "-F",
+            "body=@-",
+            "--jq",
+            ".html_url",
+        ],
+        input=body,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        logger.warning(
+            "could not post comment on issue #%d (exit %d): %s",
+            number,
+            proc.returncode,
+            proc.stderr.strip(),
+        )
+        return None
+    return proc.stdout.strip() or None
 
 
 def delete_comment(comment_id: int) -> bool:

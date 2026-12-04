@@ -6,6 +6,16 @@ user-invocable: true
 
 # Report to forge
 
+## Hard rules
+
+- **File intake findings only** — never report from memory; record first.
+- **Capture versions mechanically** — CLI output, never memory.
+- **Evidence verbatim and redacted** — strip consumer specifics, scan for
+  secrets; never file a secret.
+- **Never file without explicit confirmation** of the exact final body.
+- **Never inline untrusted text** in `--body` or search strings — `--body-file`,
+  single quotes.
+
 Per FOUNDATION §12, the only durable fix for a misbehaving shipped
 process is an upstream issue against forge. This skill carries that
 policy out: it captures what reports written from memory get wrong

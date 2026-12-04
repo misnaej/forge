@@ -171,9 +171,8 @@ These files live under the package data so a source distribution carries them; t
 Slash-command skills auto-discovered by the Claude Code plugin. Each
 subdirectory holds a single SKILL.md:
 
-- caveman/: vendored terse-voice skill level 1 (Apache-2.0, © 2026 Julius Brussee — src/forge/data/VENDORED.md); /forge-caveman manual in Vibe
-- ultracave/: vendored terse-voice skill level 2 (same provenance)
-- megacave/: vendored terse-voice skill level 3 (same provenance)
+- terse/: vendored terse-voice skill level 1 (Apache-2.0, © 2026 Julius Brussee — src/forge/data/VENDORED.md); /forge-terse manual in Vibe
+- terse-max/: vendored terse-voice skill level 2 (same provenance)
 - c4/: build a C4 architecture model — reason out context/containers/components into c4.toml, then run forge-gen-c4
 - commit/: standard commit flow
 - fix/: invoke precommit-fixer to clear all pre-commit failures
@@ -402,6 +401,10 @@ repos by `install-forge-claude-md` (guarded there by a README notice + the
 - agent-authoring.md: how to author an agent — required frontmatter and body sections, tool sets and model per role, the canonical skeleton (a symlink to the agent authoring template, which stays canonical at its own path for contributors)
 - agent-contracts.md: the contracts an agent obeys while it runs (reporter `verified-at:` header, evidence pack, report-by-exception, wait-for-helpers, guard-block rule, report-only) — shipped because the agent authoring template, which holds the authoring half, is not installed on either harness
 - token-optimization.md: token/cost runbook — provider cache pricing with source URLs, cache scope and `/clear`/compaction, forge cache-hazard audit, measurement, ranked levers
+- pr-emergency.md: the armed-`forge-emergency` publication path — human-armed only, what it defers, repayment after delivery (`/pr` Step 0.9 points here)
+- pr-stacked-and-base-sync.md: the base-sync gate verdicts, stacked-PR mechanics and the stranded-changelog check (`/pr` Step 0.5 points here)
+- pr-permissions.md: permission-rule promotion criteria and local settings tidying, shared by `/pr` Step 3.5 and `/next` Phase 1
+- pr-code-review.md: the offer-once contract for the billed `code-review` built-in and the triage contract for pasted findings (`/pr` Step 1 points here)
 
 ## Documentation (`docs/`)
 
