@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -27,6 +28,7 @@ from tests._plan_fakes import (
     make_open_issue,
     make_open_pr,
     pr_head,
+    taken_up_comment,
 )
 
 
@@ -476,6 +478,94 @@ def test_claim_post_requires_branch() -> None:
     with pytest.raises(SystemExit) as exit_info:
         cli.main(["claim", "1", "--post"], source=gh)
     assert exit_info.value.code == 2
+
+
+def _claimed_listing() -> FakeGitHub:
+    """Build a fake whose open listing has one claimed and one unclaimed issue.
+
+    Returns:
+        The fake source.
+    """
+    claimed_issue = Issue(
+        1,
+        "Requires: nothing",
+        (ps.PLAN_READY,),
+        "2026-09-10T07:00:00Z",
+        (taken_up_comment(cid=11, branch="feat/a"),),
+        author="maintainer",
+    )
+    free_issue = Issue(
+        2,
+        "Requires: nothing",
+        (ps.PLAN_READY,),
+        "2026-09-10T07:00:00Z",
+        (),
+        author="maintainer",
+    )
+    return FakeGitHub(
+        open_listing=[claimed_issue, free_issue],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+
+def test_claimed_subcommand_prints_bare_ids_and_exits_1(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: default output is the bare IDs of in-execution issues, one per line."""
+    assert cli.main(["claimed"], source=_claimed_listing()) == ps.EXIT_FINDING
+    assert capsys.readouterr().out.splitlines() == ["1"]
+
+
+def test_claimed_subcommand_json_lists_author_date_and_branch(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `--json` prints a JSON array with the claim's details."""
+    assert cli.main(["claimed", "--json"], source=_claimed_listing()) == ps.EXIT_FINDING
+    payload = json.loads(capsys.readouterr().out)
+    assert payload == [
+        {
+            "number": 1,
+            "author": "maintainer",
+            "claimed_at": "2026-12-01",
+            "branch": "feat/a",
+        }
+    ]
+
+
+def test_claimed_subcommand_clean_and_empty_when_nothing_is_in_execution(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: no active claim exits 0 with no stdout."""
+    gh = FakeGitHub(
+        open_listing=[
+            Issue(
+                2,
+                "Requires: nothing",
+                (ps.PLAN_READY,),
+                "2026-09-10T07:00:00Z",
+                (),
+                author="maintainer",
+            )
+        ],
+        permissions=PLAN_PERMISSIONS,
+    )
+    assert cli.main(["claimed"], source=gh) == ps.EXIT_CLEAN
+    assert capsys.readouterr().out == ""
+
+
+def test_claimed_subcommand_named_issues_and_unknown_listing(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: named issues are checked directly; an unreadable listing exits 2."""
+    gh = _claimed_listing()
+    gh.issues = {1: gh.open_listing[0]}
+    gh.comment_lists = {1: list(gh.open_listing[0].comments)}
+    assert cli.main(["claimed", "1"], source=gh) == ps.EXIT_FINDING
+    assert capsys.readouterr().out.splitlines() == ["1"]
+
+    gh_broken = FakeGitHub(open_listing=None, permissions=PLAN_PERMISSIONS)
+    assert cli.main(["claimed"], source=gh_broken) == ps.EXIT_UNKNOWN
+    assert capsys.readouterr().out == ""
 
 
 def test_pr_and_next_skills_reference_the_claim_subcommand() -> None:

@@ -27,6 +27,14 @@ which order open PRs should merge so one does not invalidate another.
     before anyone plans it. The base history is listed once for the union
     of every issue's files. Generated and shared files are classified as
     in ``drift``: they never make the verdict say re-check.
+``claimed [issue ...]``
+    Which open issues are currently picked up: each issue whose newest
+    write-access ``[sentinel] taken up`` marker no later write-access
+    ``[sentinel] PR #N opened`` retires. The same trust rule as the
+    single-issue ``claim`` check (:func:`~forge.plan_staleness.scan_claims`),
+    applied as a set. The CLI prints the bare IDs of the in-execution
+    issues, one per line (pipeable); ``--json`` adds author, date and
+    branch per claim.
 ``merge-order [pr ...]``
     Probes every open PR against the base and against each other with
     ``git merge-tree`` (nothing is checked out or written to a ref) and
@@ -74,11 +82,13 @@ from forge.plan_staleness import (
     WriterCheck,
     authenticated_comment,
     authenticated_plan,
+    claim_detail,
     drift_from,
     issue_and_plan,
     parse_timestamp,
     plan_paths,
     record_lookup,
+    scan_claims,
 )
 from forge.pr_delta import (
     FOLLOW_UPS_LABEL,
@@ -800,6 +810,129 @@ def check_current(
         report.note(f"issue: #{number}")
         report.absorb(part)
         report.note(_verdict_line(number, part))
+    return report
+
+
+# --------------------------------------------------------------------------
+# claimed
+# --------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ClaimedIssue:
+    """One open issue whose pickup claim is in execution."""
+
+    number: int
+    author: str
+    claimed_at: str
+    branch: str
+
+
+def _scan_issue_claims(
+    number: int,
+    comments: Sequence,
+    is_writer: WriterCheck,
+    report: Report,
+) -> list[ClaimedIssue]:
+    """Scan one issue's comments for in-execution claims, noting the report.
+
+    Args:
+        number: Issue number being scanned.
+        comments: Its comments.
+        is_writer: Write-access check over comment authors.
+        report: Report to carry the per-issue lines.
+
+    Returns:
+        The in-execution claims found on this issue.
+    """
+    report.note(f"issue: #{number}")
+    scan = scan_claims(comments, is_writer)
+    if scan.unresolved is not None:
+        report.unknown(
+            f"unknown: could not check the access of comment "
+            f"{scan.unresolved} on #{number}"
+        )
+        return []
+    for comment_id in scan.ignored:
+        report.note(
+            f"note: ignored marker comment {comment_id} on #{number}; "
+            "its author lacks write access"
+        )
+    active_ids = scan.active_ids
+    claimed: list[ClaimedIssue] = []
+    for claim in scan.claims:
+        if claim.id in active_ids:
+            branch, date = claim_detail(claim)
+            claimed.append(
+                ClaimedIssue(
+                    number, claim.author, date or claim.created_at[:10], branch
+                )
+            )
+            report.finding(
+                f"claimed: #{number} taken up by {claim.author} "
+                f"on {claim.created_at[:10]} — in execution"
+            )
+        else:
+            report.note(
+                f"stale claim: comment {claim.id} by {claim.author} is "
+                "retired by a later PR-opened marker; reported, "
+                "never auto-cleared"
+            )
+    if not scan.claims:
+        report.note(f"claim: #{number} is unclaimed")
+    return claimed
+
+
+def collect_claims(
+    source: GitHubSource, numbers: Sequence[int] | None = None
+) -> tuple[list[ClaimedIssue], Report]:
+    """List the issues whose claim marker is in execution, under the trust rule.
+
+    Args:
+        source: GitHub reads.
+        numbers: Issues to check; None checks every open issue, comments
+            read from the open listing.
+
+    Returns:
+        The in-execution claims and the report carrying the per-issue
+        lines, under an ``issue:`` line each, plus any unknown.
+    """
+    report = Report()
+    if numbers is None:
+        issues = source.open_issues()
+        if issues is None:
+            report.unknown("unknown: could not list open issues from GitHub")
+            return [], report
+        pairs = [(issue.number, list(issue.comments)) for issue in issues]
+    else:
+        pairs = []
+        for number in numbers:
+            issue = source.issue(number)
+            comments = source.comments(number) if issue is not None else None
+            if issue is None or comments is None:
+                report.unknown(f"unknown: could not read issue #{number} from GitHub")
+                continue
+            pairs.append((number, comments))
+    is_writer = WriterCheck(source)
+    claimed: list[ClaimedIssue] = []
+    for number, comments in pairs:
+        claimed.extend(_scan_issue_claims(number, comments, is_writer, report))
+    return claimed, report
+
+
+def check_claimed(source: GitHubSource, numbers: Sequence[int] | None = None) -> Report:
+    """Which issues are currently picked up, as a set check over open issues.
+
+    Args:
+        source: GitHub reads.
+        numbers: Issues to check; None checks every open issue.
+
+    Returns:
+        The report: each issue's lines under an ``issue:`` line, closed by
+        a ``claimed:`` summary line.
+    """
+    claimed, report = collect_claims(source, numbers)
+    report.note(f"claimed: {len(claimed)} issue(s) in execution")
     return report
 
 

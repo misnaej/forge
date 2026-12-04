@@ -10,6 +10,7 @@ are documented in those two modules.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ from forge.plan_tracks import (
     check_track_order,
     check_tracks,
     check_tracks_from_pr,
+    collect_claims,
     fetch_pr_heads,
     git_merge_probe,
     track_order_cfg_from_table,
@@ -233,6 +235,20 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Post the frozen taken-up marker after a clean read check.",
     )
     claim.add_argument("--branch", help="Branch name; required with --post.")
+    claimed = sub.add_parser(
+        "claimed",
+        help="Open issues whose taken-up claim is still in execution; "
+        "prints bare issue IDs, one per line, unless --json is given.",
+    )
+    claimed.add_argument(
+        "issues", type=int, nargs="*", help="Issues to check (default: all open)."
+    )
+    claimed.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the in-execution claims as a JSON array with author, "
+        "date and branch per issue.",
+    )
     return parser
 
 
@@ -453,6 +469,41 @@ def _run_claim(args: argparse.Namespace, source: GitHubSource) -> Report:
     return report
 
 
+def _run_claimed(args: argparse.Namespace, source: GitHubSource) -> Report:
+    """List the in-execution claims as bare IDs, or as JSON with ``--json``.
+
+    Stdout carries only the machine-readable listing (one bare issue ID
+    per line, or a JSON array), so the output stays pipeable; the report's
+    unknowns go to the log and its exit code is the subcommand's.
+
+    Args:
+        args: Parsed command-line arguments.
+        source: GitHub reader to query.
+
+    Returns:
+        The report behind the listing.
+    """
+    claimed, report = collect_claims(source, args.issues or None)
+    if args.json:
+        payload = [
+            {
+                "number": c.number,
+                "author": c.author,
+                "claimed_at": c.claimed_at,
+                "branch": c.branch,
+            }
+            for c in claimed
+        ]
+        emit(json.dumps(payload, indent=2))
+    else:
+        for claim in claimed:
+            emit(str(claim.number))
+    for line in report.lines:
+        if line.startswith("unknown:"):
+            logger.warning("%s", line)
+    return report
+
+
 def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> int:
     """Run one ``forge-plan-check`` subcommand and print its report.
 
@@ -471,6 +522,7 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
     runners = {
         "prerequisites": lambda: check_prerequisites(gh, args.issue),
         "claim": lambda: _run_claim(args, gh),
+        "claimed": lambda: _run_claimed(args, gh),
         "drift": lambda: _run_drift(args, gh),
         "overlap": lambda: check_overlap(gh, args.pr, classify=_overlap_classifier()),
         "tracks": lambda: (
@@ -489,7 +541,10 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
         ),
     }
     report = runners[args.command]()
-    emit(report.render())
+    # ``claimed`` emits its own machine-readable listing; rendering the
+    # report on top would break the bare-ID pipe.
+    if args.command != "claimed":
+        emit(report.render())
     return report.exit_code
 
 
