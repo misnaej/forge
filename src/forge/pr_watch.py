@@ -9,11 +9,12 @@ So the wait runs in the foreground and **exits** on the first event worth
 hearing, because a process finishing is what a harness notices:
 
 - ``await`` blocks until the PR merges or closes, CI concludes in
-  failure, the base moves under it, or somebody comments — then prints
-  that event to stdout and exits. Run it as a background job; its exit
-  re-invokes the session, which reads the event as its next input.
-  Wrap-up staleness deliberately does not end the wait: it is a
-  condition for the next picker-up, not news.
+  failure, or the base moves under it — then prints that event to
+  stdout and exits. Run it as a background job; its exit re-invokes the
+  session, which reads the event as its next input. Comments and
+  wrap-up staleness deliberately do not end the wait: they are logged
+  and surfaced by ``digest``, but a comment storm is not news worth
+  interrupting a working session for.
 
   It waits in **windows**: ``--bound`` proves the loop is alive, and a
   window expiring with the PR still open opens another, up to
@@ -523,6 +524,12 @@ def _poll_once(
     waking = [
         *_state_alerts(pr, view, stack_child=stack_child),
         *_ci_alerts(repo, pr, stack_child=stack_child, base_ref=base_ref),
+    ]
+    # Comments and staleness end no wait: both are news for the log and
+    # for `digest`, not for a sleeping session — a comment storm (or
+    # forge's own bookkeeping) must not burn the wait. Left out of
+    # `waking` here, never filtered out of rendered text downstream.
+    record_only = [
         *_comment_alerts(
             pr,
             view,
@@ -530,11 +537,8 @@ def _poll_once(
             first_poll=first_poll,
             extra=_review_feedback(repo, pr),
         ),
+        *_staleness_alerts(repo, pr),
     ]
-    # Staleness is the one signal that ends no wait: a condition for the
-    # next picker-up, not news. Left out of `waking` here, never filtered
-    # out of rendered text downstream.
-    record_only = _staleness_alerts(repo, pr)
     alerts.extend(waking + record_only)
     state = str(view.get("state", ""))
     return PollOutcome(
@@ -854,7 +858,7 @@ def await_events(
     return EXIT_TIMEOUT, [
         (
             f"PR #{pr}: nothing happened in {bound}s ({polls} poll(s)); "
-            f"a merge, a CI failure, a conflict or a review comment after this "
+            f"a merge, a CI failure or a conflict after this "
             f"point is unwatched — wait again with forge-pr-watch await --pr {pr}"
         )
     ]
