@@ -171,7 +171,11 @@ The static graph **under-selects** when a test couples to code without an
   (`pytest --cov-context=test`); regenerate on `full` runs.
 
 A **CI directive** (`--from-commit-message`) drives the tier from a
-`[depth-N]` / `[full]` commit tag (regex via `commit_directive_re`);
-`--depth full` is the "run everything" escape for risky changes. With both
+`[depth-N]` / `[full]` commit tag (regex via `commit_directive_re`). The
+tag is read from the branch's own commits — `base..HEAD`, newest first,
+first match wins — so a base-merge commit at the tip does not bury a
+directive left in an earlier commit; when no tag is found, the run logs
+the tier it resolved to. `--depth full` is the "run everything" escape
+for risky changes. With both
 extensions on, smart-test is portable without losing mock- or
 coverage-driven test↔code edges.

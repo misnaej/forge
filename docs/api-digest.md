@@ -2291,7 +2291,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 > _forge-smart-test — change-driven test runner with depth tiers._
 
 - `_smart_test_config(repo_root: Path) -> dict[str, object]` _(internal)_ — Return the ``[tool.forge.smart_test]`` table, or ``{}`` when absent.
-- `_depth_from_commit(repo_root: Path, cfg: dict[str, object]) -> str | None` _(internal)_ — Read a depth directive from ``HEAD``'s commit message, if present.
+- `_depth_from_commit(repo_root: Path, base_ref: str, cfg: dict[str, object]) -> str | None` _(internal)_ — Read a depth directive from the branch's commits, newest first.
 - `_parse_depth(raw: str) -> int | str` _(internal)_ — Map a ``--depth`` token to an int tier or the ``full`` sentinel.
 - `_with_run_log(repo_root: Path, header: str, run: Callable[[RunLog], tuple[int, str]]) -> int` _(internal)_ — Run *run* holding the log lock, with the log stamped up front.
 - `_run_full(repo_root: Path, cfg: dict[str, object], changed: set[str], *, all_tests: bool = False, telemetry: bool = False) -> tuple[int, str]` _(internal)_ — Run the ``full`` tier with lifecycle deselection and metrics.
@@ -2374,6 +2374,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `resolve_base_ref(repo_root: Path, override: str | None = None) -> str` — Resolve the ref to diff ``HEAD`` against for change detection.
 - `effective_base_ref(repo_root: Path, base_ref: str, *, explicit: bool) -> tuple[str | None, str]` — Return the ref to diff against once ``HEAD`` itself is accounted for.
 - `head_commit_message(repo_root: Path) -> str` — Return ``HEAD``'s full commit message (subject + body).
+- `commit_messages_in_range(repo_root: Path, base_ref: str) -> list[str]` — Return the commit messages in ``base_ref..HEAD``, newest first.
 - `_changed_files_all_sources(repo_root: Path, base_ref: str) -> set[str]` _(internal)_ — Union every changed path across the four change sources.
 - `changed_python_files(repo_root: Path, base_ref: str) -> set[str]` — Return repo-relative ``.py`` files changed vs *base_ref*.
 - `changed_non_python_files(repo_root: Path, base_ref: str, *, ignore_globs: tuple[str, ...] = ()) -> set[str]` — Return changed non-``.py`` files the selector cannot map to tests.
