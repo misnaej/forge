@@ -194,6 +194,16 @@ greps for the `prior-art-searched:` substring as it does for
 - **Per-rule cookbook duplicated across agents.** If two agents enforce
   related rules, share via FOUNDATION § cross-reference, not by copying
   the cookbook into both.
+- **Citing other agents from a non-delegator.** An agent without `Task`
+  in its tools never carries `forge:<agent>` markers or "Use `<agent>`"
+  handoffs — it reports and stops; the caller routes. Only delegators
+  (with `Task`) cite other agents. Exception: the frontmatter
+  `description` routing trigger ("Use immediately after Y") is the
+  routing contract, not a delegation.
+- **Enumerating gate-owned checks as the agent's concern.** Ruff,
+  formatting and other pre-commit checks belong to the gate, not to an
+  agent's scope: never list them in I WILL NOT, never route lint to
+  another agent — report and stop.
 
 ## Approved cross-reference syntax
 
