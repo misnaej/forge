@@ -535,8 +535,10 @@ Reviewed by `forge-design-checker` (foundation) + per-repo wrappers.
 - **Type hints** on all parameters and return types.
 - **Comments explain WHY, not WHAT** — in code, config files (TOML/YAML),
   and docs alike. The name or key already says what; if the why is obvious,
-  skip the comment. Config comments: reference the policy doc when the rule
-  lives elsewhere (e.g. `policy in FOUNDATION.md §N`).
+  skip the comment. A comment that makes non-obvious code readable — e.g.
+  a human-readable description of what a regex matches — is WHY, not WHAT.
+  Config comments: reference the policy doc when the rule lives elsewhere
+  (e.g. `policy in FOUNDATION.md §N`).
 - **Generated text is behavior.** Prose a tool emits (PR bodies, CLI
   messages, advisory lines) is executed by its reader: false sentence =
   bug, costlier than wrong output since reader stops checking. Code
