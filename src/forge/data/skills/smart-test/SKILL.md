@@ -49,7 +49,9 @@ pass before higher ones run (fail-fast).
      changed line (runtime links static analysis misses); needs a per-test
      map (`pytest --cov-context=test`). Enables `coverage_validate`.
    - `--from-commit-message` reads a `[depth-N]` / `[full]` directive from
-     `HEAD`'s message and overrides `--depth` (CI convenience).
+     the branch's own commits (`base..HEAD`, newest first — a base-merge
+     commit at the tip does not bury it) and overrides `--depth`; when no
+     directive is found the resolved tier is logged (CI convenience).
    - `--telemetry` samples RSS/CPU during the run via `forge-telemetry`
      (`code_health/telemetry.log` + `.png`; needs the `[telemetry]`
      extra — degrades to an unprofiled run when absent).

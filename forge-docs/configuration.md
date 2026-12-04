@@ -589,7 +589,7 @@ speed/coverage trade-off: [`forge-docs/smart-test.md`](smart-test.md).
 | `lifecycle_skip_days` | Quiet window (days) after which an untouched development-marked test file leaves ordinary full runs (lifecycle-skipped, always reported; `--all-tests` re-includes). | You want a faster/slower demotion clock for stale development tests. |
 | `nonpython_ignore` | fnmatch globs for changed non-Python paths that cannot affect tests; anything else escalates the run to full (safe fallback). | You have non-Python paths the default list doesn't cover. |
 | `safe_fallback` | What a changed non-Python path outside `nonpython_ignore` does: `escalate` (run the full suite), `warn` (log every such path and keep the selected depth), `off` (ignore them; one warning says so). A changed conftest outside the test roots always escalates. An unknown value escalates with a warning. | Full-suite escalations cost more than the under-selection risk you accept — see the smart-test doc's "Safe fallback". |
-| `commit_directive_re` | Regex for `--from-commit-message` to read a depth directive from `HEAD`'s message (named groups `n` / `full`). | Your CI tags commits with a different directive syntax. |
+| `commit_directive_re` | Regex for `--from-commit-message` to read a depth directive from the branch's commits, `base..HEAD` newest first (named groups `n` / `full`). | Your CI tags commits with a different directive syntax. |
 
 ## `[tool.forge.telemetry]` — resource profiling
 
