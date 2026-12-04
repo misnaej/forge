@@ -172,8 +172,9 @@ precommit_fixer = ["block_fixer_recon", "require_fixer_verdict"]
 # cli_reference_check (a stale generated docs/cli-reference.md fails here
 # and in CI instead of passing silently).
 # changelog_version is the fragment gate: structure, one fragment per PR,
-# and the per-bullet word ceiling.
-enable = ["typecheck", "c4", "layering", "changelog_version", "cli_reference_check"]
+# and the per-bullet word ceiling. agent_word_cap fails the hook locally when
+# an agent/skill doc exceeds the 1500-word hard cap (suite-enforced too).
+enable = ["typecheck", "c4", "layering", "changelog_version", "cli_reference_check", "agent_word_cap"]
 
 # Forge dogfoods its own layering gate. Two contracts: every audit script
 # composes the shared audit seam (audit.common — the log format / scope /

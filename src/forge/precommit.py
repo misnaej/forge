@@ -1062,10 +1062,11 @@ def step_intake_check(repo_root: Path) -> StepResult:
 def step_agent_word_cap(repo_root: Path) -> StepResult:
     """Fail the hook when any agent/skill doc exceeds the HARD word cap.
 
-    The cap is suite-enforced; this step enforces it locally so an
-    over-cap doc never reaches CI. Runs in process (the audit module is
-    forge-authored with real wrapping logic) and passes vacuously when a
-    repo has no agent or skill docs.
+    Opt-in (``default_on=False``) like the other dogfooded gates; forge
+    enables it via ``[tool.forge.precommit] enable``. The cap is
+    suite-enforced regardless; this step enforces it locally so an
+    over-cap doc never reaches CI. Runs in process and passes vacuously
+    when a repo has no agent or skill docs.
 
     Args:
         repo_root: Git repo root.
@@ -3615,7 +3616,7 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
     StepDef("intake_check", step_intake_check),
     StepDef("cli_wiring", step_cli_wiring),
     StepDef("agent_doc", step_agent_doc),
-    StepDef("agent_word_cap", step_agent_word_cap),
+    StepDef("agent_word_cap", step_agent_word_cap, default_on=False),
     StepDef("commit_types_parity", step_commit_types_parity),
     StepDef("config_doc_check", step_config_doc_check),
     StepDef("vendored_integrity", step_vendored_integrity),

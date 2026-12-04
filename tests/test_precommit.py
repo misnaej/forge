@@ -419,6 +419,13 @@ def test_intake_check_is_a_default_on_registered_step() -> None:
     assert registered["intake_check"].default_on
 
 
+def test_agent_word_cap_is_registered_but_opt_in() -> None:
+    """agent_word_cap is registered and off by default (dogfooded via enable)."""
+    registered = {s.name: s for s in precommit._STEP_REGISTRY}
+    assert "agent_word_cap" in registered
+    assert not registered["agent_word_cap"].default_on
+
+
 def test_step_commit_types_parity_skipped_when_hook_absent(
     tmp_path: Path,
 ) -> None:
