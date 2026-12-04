@@ -255,5 +255,5 @@ NEXT STEP (for the caller — not me): run `forge-commit -m "<msg>" <files>`.
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
+FOUNDATION §8 "Write terse" applies; the `/terse` skill has the full
 rules. Reports come back into the parent's context — every word costs twice.

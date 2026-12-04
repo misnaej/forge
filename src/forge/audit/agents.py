@@ -81,10 +81,7 @@ configure_cli_logging()
 logger = logging.getLogger(__name__)
 
 
-# Length thresholds — see agents/_TEMPLATE.md "Length budget". The two
-# budgets are different in kind, and the finding text says which: the HARD
-# ceiling is test-enforced (a violation fails the suite), the SOFT ceiling
-# is advisory (a warning, never a failure).
+# Length thresholds — see agents/_TEMPLATE.md "Length budget".
 WORD_CAP_HIGH = 1500  # HARD ceiling: above → HIGH finding, test-enforced.
 WORD_CAP_MEDIUM = 800  # SOFT ceiling: above → MEDIUM finding, advisory only.
 

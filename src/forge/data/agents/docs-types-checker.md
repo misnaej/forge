@@ -34,18 +34,18 @@ Check and fix documentation issues in the specified file(s). Ensure docstrings m
    `code_health/audit_deps_tree.log` (if present) to understand where a
    module sits in the dependency graph.
 
-1. **Check `code_health/` logs first** (pre-commit hook writes these — avoid re-running if fresh). With a caller's evidence pack (`forge-docs/agent-contracts.md` "Supplied evidence pack"), start there: it carries each log's freshness, the generated-artifact checks and the public-surface changes.
+1. **Check `code_health/` logs first** — the pre-commit hook writes them; fresh logs mean no re-run. With a caller's evidence pack (`forge-docs/agent-contracts.md` "Supplied evidence pack"), start there: it carries each log's freshness, the generated-artifact checks and the public-surface changes. All fresh, no ERRORs → report clean and stop.
    ```bash
    forge-precommit --freshness --only docstring_verification   # read-only, runs no steps
    cat ./code_health/docstring_verification.log 2>/dev/null
    ```
 
 2. **If the log is missing or not `fresh`** (stale, unstamped or unknown), ask the caller to refresh it
-   via `forge:precommit-fixer` (which owns the
+   via `forge-precommit` (the fixer owns the
    `verify-forge-docstrings` invocation per the
    [precommit step ownership](../FOUNDATION.md#13-code_health-convention)).
    This agent reads logs; it does not run the verifier itself. If the
-   precommit-fixer returns the missing-CLI install hint per
+   refresh returns the missing-CLI install hint per
    [FOUNDATION §2](../FOUNDATION.md#2-core-safety-rules), surface that
    verbatim and stop.
 
@@ -66,8 +66,8 @@ Check and fix documentation issues in the specified file(s). Ensure docstrings m
      - Skip only when type is truly uncertain (e.g., `Any` from parametrize)
      - Ruff ANN rules are disabled for tests, but type hints still add value
 
-5. **Ask `forge:precommit-fixer` to re-verify** after fixes (it
-   refreshes `code_health/docstring_verification.log`). Read the new
+5. **Ask the caller to re-run `forge-precommit`** after fixes (refreshes
+   `code_health/docstring_verification.log`). Read the new
    log; ensure ZERO ERRORS remain.
 
 6. **Report** what was fixed
@@ -175,23 +175,19 @@ owns accuracy and its failure messages show the expected shape.
 ## Scope Boundaries
 
 ### I WILL:
-- Read `code_health/docstring_verification.log` (ask `forge:precommit-fixer` to refresh if stale)
+- Read `code_health/docstring_verification.log` (ask the caller to refresh via `forge-precommit` if stale)
 - Fix docstring content (Args, Returns, Raises sections)
 - Fix parameter name mismatches
 - Add missing type hints
 - Ensure meaningful descriptions
 
 ### I WILL NOT (report and stop):
-- Fix ruff linting issues (line length, formatting) → **Use `precommit-fixer`** (which calls me)
 - Commit or push → **caller runs `forge-commit`**
 - Write tests → **Use `test-writer`**
 - Review design → **Use `design-checker`**
 
 ### Typical Workflow:
-I am usually called BY `precommit-fixer`, not directly. The workflow is:
-```
-precommit-fixer → docs-types-checker → precommit-fixer (re-verify formatting)
-```
+Usually invoked by the precommit fixer, not directly.
 
 ## Agent-architecture doc (when configured)
 
@@ -233,7 +229,7 @@ Clean result → compact PASS report per `forge-docs/agent-contracts.md` "Report
 
 ## Success Criteria
 
-- `code_health/docstring_verification.log` shows ZERO ERRORS (refreshed by `forge:precommit-fixer`)
+- `code_health/docstring_verification.log` shows ZERO ERRORS (refreshed by the caller via `forge-precommit`)
 - All function parameters have type hints (except tests)
 - Docstrings match actual function signatures
 - Changes saved (not committed)
@@ -243,5 +239,5 @@ Clean result → compact PASS report per `forge-docs/agent-contracts.md` "Report
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
+FOUNDATION §8 "Write terse" applies; the `/terse` skill has the full
 rules. Reports come back into the parent's context — every word costs twice.

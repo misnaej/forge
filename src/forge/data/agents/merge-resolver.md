@@ -66,7 +66,7 @@ when a side's purpose cannot be determined. Command mechanics:
    any staged change outside the conflicted files, and runs the
    pre-commit gate because you edited code. Exit 3 again → step 2 for
    the new list. Refused by the gate → report it; the caller runs
-   `forge:precommit-fixer`, then `--continue`.
+   pre-commit via `forge-precommit`, then `--continue`.
 
 ## Scope Boundaries
 
@@ -109,5 +109,5 @@ Escalated: <path> — <question for the caller>
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
+FOUNDATION §8 "Write terse" applies; the `/terse` skill has the full
 rules. Reports come back into the parent's context — every word costs twice.

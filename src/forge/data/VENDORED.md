@@ -88,7 +88,7 @@ each vendored file. Apache-2.0 content may be vendored into this MIT repo
 as long as copyright + license notices are retained; trademarks are not
 licensed — nominative reference only, no logos, no implied endorsement.
 
-## skills/caveman, skills/ultracave, skills/megacave (SKILL.md)
+## skills/terse, skills/terse-max (SKILL.md)
 
 - **Project:** caveman (terse agent voice) — https://github.com/JuliusBrussee/caveman
 - **License:** Apache-2.0 (since v3.0.0), © 2026 Julius Brussee; NOTICE file at repo root
@@ -99,4 +99,7 @@ licensed — nominative reference only, no logos, no implied endorsement.
 - **Adaptation:** `user-invocable: true` added to each frontmatter (forge
   requires it on every shipped skill); bodies otherwise verbatim.
 - **Note:** the plugin's SessionStart auto-activation hooks are NOT vendored
-  (Claude Code only); in Mistral Vibe invoke /caveman manually.
+  (Claude Code only); in Mistral Vibe invoke /terse manually.
+- **Renamed:** the vendored `caveman`/`ultracave` skills ship as
+  `terse`/`terse-max` (forge adaptation); `megacave` (Classical Chinese
+  level) was removed as unused.

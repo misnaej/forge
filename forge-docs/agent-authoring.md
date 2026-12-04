@@ -57,7 +57,7 @@ helpers".
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-Full rules: `/caveman` (FOUNDATION §8). Reports re-enter the parent's
+Full rules: `/terse` (FOUNDATION §8). Reports re-enter the parent's
 context — every word costs twice.
 
 ## Length ceiling

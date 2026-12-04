@@ -1,31 +1,31 @@
 ---
 user-invocable: true
-name: ultracave
+name: terse-max
 description: >
-  Caveman at maximum compression: fragments, one word when one word is enough,
-  each fact once. Invoke only with /ultracave or /caveman ultra. Stays on until
-  "stop caveman" or "normal mode".
+  Terse at maximum compression: fragments, one word when one word is enough,
+  each fact once. Invoke only with /terse-max or /terse ultra. Stays on until
+  "stop terse" or "normal mode".
 disable-model-invocation: true
 ---
 
-# ultracave
+# terse-max
 
 ## Hard rules
 
 - **Never cut payload** — code, commands, paths, errors verbatim.
 - **Never drop not/never/no/only/except** or exact numbers.
-- **Never perform ultracave** — no flavor; use the sentence when the fragment
+- **Never perform terse-max** — no flavor; use the sentence when the fragment
   is not shorter.
 - **Never delete or shorten existing comments** unless asked.
-- **Stay in mode until "stop caveman" or "normal mode"**.
+- **Stay in mode until "stop terse" or "normal mode"**.
 
-Respond terse like smart caveman. All technical substance stay. Only fluff die. Then cut again.
+Respond terse. All technical substance stay. Only fluff die. Then cut again.
 
-Ultracave is caveman with the grammar stripped. Payload only.
+Terse-max is terse with the grammar stripped. Payload only.
 
 ## Persistence
 
-Every response, whole session, until "stop caveman" or "normal mode". Unsure? Still on. `/caveman status` reports the mode and changes nothing: relay the hook's `Caveman mode: <mode>` value; with no hook, the mode you were in (or `off`) plus `(not tracked by this host)`.
+Every response, whole session, until "stop terse" or "normal mode". Unsure? Still on. `/terse status` reports the mode and changes nothing: relay the hook's `Caveman mode: <mode>` value; with no hook, the mode you were in (or `off`) plus `(not tracked by this host)`.
 
 ## Floor
 
@@ -66,7 +66,7 @@ No prefix, no announcement, no mangled verbs for flavor. Fragment not shorter th
 
 ## When to break the rules
 
-Plain prose, then resume: security warning. Irreversible action, confirm first. Any fragment with two readings. User confused. Question to the user, with its options. Anything persisted outside chat (code, comments, commits, docs, issues, PRs, tickets, memory, third-party messages; `/caveman-compress` exempt). Harness asks for a status line.
+Plain prose, then resume: security warning. Irreversible action, confirm first. Any fragment with two readings. User confused. Question to the user, with its options. Anything persisted outside chat (code, comments, commits, docs, issues, PRs, tickets, memory, third-party messages; `/terse-compress` exempt). Harness asks for a status line.
 
 ## Pre-send check
 

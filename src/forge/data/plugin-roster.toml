@@ -9,10 +9,8 @@
 [skills]
 names = [
     "c4",
-    "caveman",
     "commit",
     "fix",
-    "megacave",
     "memory-audit",
     "next",
     "perf",
@@ -23,9 +21,10 @@ names = [
     "report-to-forge",
     "sentinel",
     "smart-test",
+    "terse",
+    "terse-max",
     "test",
     "triage",
-    "ultracave",
 ]
 
 [hooks]
