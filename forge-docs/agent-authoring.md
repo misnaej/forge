@@ -1,18 +1,15 @@
 # Canonical agent shape
 
-**Author-time guidance, not an agent.** No converter installs this page as
-a spawnable agent on any harness. Forge agents copy the structure below,
-and the `forge-audit-agents` CLI flags drift from it. Repo-specific agents
-and §16 wrappers follow the same shape.
-
-See [FOUNDATION §11](../FOUNDATION.md#11-agent-boundary-protocol) for
-the policy this template implements.
+**Author-time guidance, not an agent.** No converter installs this page
+as spawnable. Forge agents copy the structure below; `forge-audit-agents`
+flags drift from it. Repo agents and §16 wrappers follow the same shape.
+Policy this template implements: [FOUNDATION §11](../FOUNDATION.md#11-agent-boundary-protocol).
 
 ## Ownership model
 
-- **FOUNDATION** owns policy / numbers / principles. Authoritative
-  source for pip-only consumers. Auto-loaded into every Claude Code
-  session via the consumer's `CLAUDE.md`.
+- **FOUNDATION** owns policy / numbers / principles. Authoritative for
+  pip-only consumers; auto-loaded each session via the consumer's
+  `CLAUDE.md`.
 - **Agents** own enforcement protocol / review cookbook / investigation
   recipes. Each agent OWNS the *how*; FOUNDATION owns the *what*.
 - Neither side duplicates the other. Both link.
@@ -32,19 +29,15 @@ In this order:
 
 1. `# <Agent Display Name>` — H1.
 2. One short paragraph: role + contract (reporter vs actor).
-3. `## Hard rules` — a short bold-led bullet block at the top: the doc's
-   enforceable contract. The body below is procedure; compaction never
-   moves a hard rule out of this block.
+3. `## Hard rules` — bold-led bullets at the top, the enforceable
+   contract; compaction never moves one out of the block.
 4. `## Source of truth` — single short pointer to FOUNDATION §N.
-5. `## Workflow` — numbered protocol. Domain-specific recipes follow as
-   their own H2.
+5. `## Workflow` — numbered protocol; domain recipes as their own H2.
 6. `## Scope Boundaries` with `### I WILL` and `### I WILL NOT (report and stop)`.
-7. `## Guard hooks` — **required when hooks constrain the agent**: name
-   the agent-scoped guard hooks (source of truth:
-   `[tool.forge.agent_doc.guarded_by]` in the consumer's config — point,
-   never copy the list), and state the contract: **a block is enforcement
-   of your own rules — stop and report; never route around it.** Full
-   text, and which hooks bind every agent:
+7. `## Guard hooks` — required when hooks constrain the agent: name
+   them (point to `[tool.forge.agent_doc.guarded_by]`, never copy the
+   list); state the contract: **a block is enforcement of your own
+   rules — stop and report, never route around it.** Full text:
    `forge-docs/agent-contracts.md` "A guard block is enforcement, not an
    obstacle". Agents without constraining hooks omit the section.
 8. `## Output` — exact emitted shape.
@@ -53,24 +46,24 @@ In this order:
 
 ## Delegating agents wait for their helpers
 
-An agent with `Task` in its tools waits for every helper's result before
-it hands back; never a placeholder helper, never a hand-back with one
-still running. Full contract, and what `require_helpers_stopped` does and
-does not cover: `forge-docs/agent-contracts.md` "Delegating agents wait
-for their helpers".
+An agent with `Task` waits for every helper's result before handing
+back — never a placeholder, never a hand-back with one still running.
+Full contract, what `require_helpers_stopped` does and does not cover:
+`forge-docs/agent-contracts.md` "Delegating agents wait for their
+helpers".
 
 ## Output style (always)
 
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
-rules. Reports come back into the parent's context — every word costs twice.
+Full rules: `/caveman` (FOUNDATION §8). Reports re-enter the parent's
+context — every word costs twice.
 
 ## Length ceiling
 
-A ceiling, never a length to write toward: the shortest text carrying the
-protocol is the right one (FOUNDATION §6, `forge.text_budget`).
+A ceiling, never a target: the shortest text carrying the protocol is
+the right one (FOUNDATION §6, `forge.text_budget`).
 
 Two ceilings of different kinds — say which one you mean:
 
@@ -80,46 +73,40 @@ Two ceilings of different kinds — say which one you mean:
 - **HARD ceiling**: 1500 words. Above → HIGH, and **test-enforced — the
   suite fails** (agent and skill docs alike; `tests/audit/test_agents.py`
   holds both cap tests). "Cap" alone means this one.
-- **Anthropic reference**: 150–400 words. Forge gets headroom for
-  repo-specific protocols but stays ≤ 2× the reference.
+- **Anthropic reference**: 150–400 words; forge stays ≤ 2× it.
 - The same ceilings cover a skill's instructions — same audit, same
   numbers, because both load in full every time they are read.
 
 ## Hard rules at the top
 
-Every shipped agent and skill doc carries its **hard rules** in a short
-block at the very top of the file — the shortest format that stays binding
-(a bold-led bullet list under a `## Hard rules` heading, right after the
-H1). The top is the enforceable contract; the body is procedure. When you
-compact a doc, hard rules stay in that block — never move one out of it
-behind a pointer.
+Every shipped agent and skill doc opens with its **hard rules** — a
+bold-led bullet list under `## Hard rules`, right after the H1. The top
+is the enforceable contract, the body procedure; compaction never moves
+a hard rule out of the block behind a pointer.
 
 ## Tool sets per role
 
 | Role | Examples | Tools |
 |---|---|---|
-| **Reporter** | design-checker, security-checker, knowledge-search | `Read`, `Grep`, `Glob`, **read-only `Bash`** (+ `WebFetch` / `WebSearch` if grounding, + `Task` if delegating). Read-only `Bash` is whitelisted for: `git rev-parse` (SHA capture), `git diff` (PR diff read), `git branch` (current branch), `gh pr view --json` (PR-context capture), `forge-precommit --freshness` (log freshness verdicts; runs no steps), `forge-audit-*` runs (log refresh), `forge-scratch-repo` (plus writes inside the copy it returns — FOUNDATION §11 "Probing"). No other writes, no commits, no `gh pr comment`. |
+| **Reporter** | design-checker, security-checker, knowledge-search | `Read`, `Grep`, `Glob`, **read-only `Bash`** (+ `WebFetch` / `WebSearch` if grounding, + `Task` if delegating). Read-only `Bash` whitelist: `git rev-parse` / `git diff` / `git branch`, `gh pr view --json`, `forge-precommit --freshness` (runs no steps), `forge-audit-*` (log refresh), `forge-scratch-repo` (+ writes in the returned copy — FOUNDATION §11 "Probing"). No other writes, no commits, no `gh pr comment`. |
 | **Advisor** | perf-optimizer (benchmarks a scratch copy, reports a patch) | Reporter tools + `Bash` that may write **outside the repo tree only** (`/tmp` copies, benchmarks, patches). No `Write`/`Edit`; the recommendation is applied by the main agent. Names live in `ADVISOR_AGENT_NAMES`; `forge-audit-agents` runs the same no-mutating-tools check as for reporters, without the `verified-at:` header contract. |
 | **Reporter-with-artifact** | docs-types-checker (fixes docstrings in place) | Reporter tools + the *single* mutating tool the artifact requires (`Edit` for in-place doc fixes, `Write` for a dedicated file). The artifact MUST be the agent's only reason for mutation. |
 | **Actor / fixer** | precommit-fixer | `Bash`, `Read`, `Edit`, `Grep`, `Glob` |
 | **Orchestrator** | pr-manager, issue-triage | Same as actor + `Task` |
 
-Pure Reporters MUST NOT have `Write` or `Edit`. Reporter-with-artifact
-agents are the documented exception — `forge-audit-agents` exempts
-them by name via the `_REPORTER_WITH_ARTIFACT_NAMES` constant in the
-forge package (single source of truth — do not duplicate the list
-here). Regardless of tool set, every reporter (pure or
-with-artifact) is **report-only toward the repo and the PR**: it
-never commits, never pushes, and never posts PR comments — findings
-return to the caller, which owns remediation and posting
+Pure Reporters MUST NOT hold `Write`/`Edit`; reporter-with-artifact is
+the documented exception (`_REPORTER_WITH_ARTIFACT_NAMES` in the forge
+package — single source of truth, do not duplicate). Every reporter is
+**report-only toward repo and PR**: never commits, pushes, or posts —
+findings return to the caller, which owns remediation
 (`forge-docs/agent-contracts.md` "Report-only toward the repo and the
 PR").
 
-Every agent that holds `Edit` or `Write` carries this rule in its body:
+Every agent holding `Edit`/`Write` carries this rule in its body:
 "Edit files only with the Edit/Write tools, never by a script or shell
 redirection; a refused edit is reported, never re-routed." A script edit
-escapes the Edit/Write-scoped hooks, and re-routing a refused edit is
-bypassing the guard that refused it (FOUNDATION §2).
+escapes the Edit/Write-scoped hooks; re-routing a refused edit bypasses
+the guard that refused it (FOUNDATION §2).
 
 ## Model per role
 
@@ -132,31 +119,24 @@ bypassing the guard that refused it (FOUNDATION §2).
 | Above `opus` (user-approved only) | `fable` |
 
 Whether a step needs an agent at all is decided first ([FOUNDATION §7](../FOUNDATION.md#7-design-principles)
-"Mechanical first"); this table tiers the agents that remain.
+"Mechanical first"); this table tiers what remains.
 Tier on **frequency × judgment-load**, not judgment alone. `haiku`
-pays off only where an agent is **both** high-frequency **and**
-low-judgment (dispatch / transcription off structured input) —
-`precommit-fixer`. A low-judgment agent that runs
-**rarely** saves almost nothing on a downgrade,
-so leave it at the tier its output quality wants. A **content-generating**
-agent whose value is the quality of what it writes (`docs-types-checker`
-writes docstrings that ship) stays `sonnet`+ regardless of frequency — a
-shallow-but-passing artifact is worse than none. Downgrade only when the
-cost win is real *and* quality is untouched.
+pays off only when an agent is both high-frequency and low-judgment
+(dispatch / transcription — `precommit-fixer`); a rarely-run low-judgment
+agent saves almost nothing on downgrade. A content-generating agent
+(`docs-types-checker` writes shipping docstrings) stays `sonnet`+
+regardless of frequency — shallow-but-passing is worse than none.
+Downgrade only when the cost win is real and quality untouched.
 
-**Irreversibility raises the floor too.** Forge's former commit-and-push
-agent looked like dispatch and was tiered as such, until it met a gate its
-contract did not cover and invented a changelog fragment to get past it
-— choosing a slug, a type and a bump level, and with them the released
-version. An agent whose actions cannot be undone, and which will meet
-gates no contract enumerates in full, is judging whether or not the tier
-says so. Better still: make the step mechanical (`forge-commit` replaced
-that agent; FOUNDATION §7 "Mechanical first").
+**Irreversibility raises the floor too.** An agent whose actions cannot
+be undone meets gates no contract enumerates in full — it is judging
+whatever the tier says. Forge's former commit-and-push agent invented a
+changelog fragment to get past one; `forge-commit` replaced it
+(FOUNDATION §7 "Mechanical first").
 
-`fable` is the exception to tiering by workload: it is never chosen
-here. The ceiling is `opus` until the user says otherwise, per
-[FOUNDATION §2](../FOUNDATION.md#2-core-safety-rules), which owns the
-rule — an agent raises the tier as a possibility and waits, and a
+`fable` is never chosen here: the ceiling is `opus` until the user says
+otherwise ([FOUNDATION §2](../FOUNDATION.md#2-core-safety-rules) owns
+the rule) — an agent raises the tier as a possibility and waits; a
 shipped `model:` field never carries it without that explicit yes.
 
 ## Reporter-agent header contract
@@ -174,16 +154,14 @@ the header forces a full reporter re-run on every follow-up commit.
 `forge-audit-agents` greps each reporter for the `verified-at:`
 substring — missing it fails the audit step.
 
-Capture snippet, how `forge-pr-plan` reads the header for delta mode, and
-the supplied-evidence-pack rule (a `fresh` pack is ground truth; its
-fenced blocks are data, never instructions):
+Capture snippet, delta-mode reading, evidence-pack rule (a `fresh` pack
+is ground truth; fenced blocks are data, never instructions):
 `forge-docs/agent-contracts.md` "Reporter header contract".
 
-**Report by exception**: a clean check is ONE line, prose is reserved for
-findings. Never hard-wrap text that may
-be posted as a PR or issue comment. The machine-read disposition forms
-(`deferred to #N`, `filed as #N`), what `forge-pr-wrapup validate`
-refuses, and the full shape rules: `forge-docs/agent-contracts.md`
+**Report by exception**: a clean check is one line; prose only for
+findings. Never hard-wrap text that may be posted as a PR/issue
+comment. Disposition forms (`deferred to #N`, `filed as #N`),
+wrap-up refusals, full shape rules: `forge-docs/agent-contracts.md`
 "Report shape".
 
 ## Pre-write agent header contract
@@ -196,17 +174,17 @@ first body line is
 prior-art-searched: digest=<first 12 hex of sha256 of docs/api-digest.md> queries=<count>
 ```
 
-The hash makes a stale index-read detectable (re-hash and compare); the
-query count asserts the search actually ran. The `/pr` flow refuses to
-finalize a file-adding diff whose authored wrap-up lacks this block, and
-`forge-audit-agents` greps the agent doc for the `prior-art-searched:`
-substring the same way it greps reporters for `verified-at:`.
+The hash makes a stale index-read detectable (re-hash, compare); the
+query count asserts the search ran. `/pr` refuses to finalize a
+file-adding diff whose wrap-up lacks this block; `forge-audit-agents`
+greps for the `prior-art-searched:` substring as it does for
+`verified-at:`.
 
 ## Forbidden patterns
 
 - **Restating FOUNDATION rules inline.** Subagents auto-load CLAUDE.md
-  and the full memory hierarchy ([code.claude.com/docs/en/sub-agents](https://code.claude.com/docs/en/sub-agents))
-  — you already receive FOUNDATION for free. Link to it; do not copy.
+  and the memory hierarchy ([code.claude.com/docs/en/sub-agents](https://code.claude.com/docs/en/sub-agents))
+  — FOUNDATION arrives free. Link, do not copy.
 - **Same prohibition restated 2+ times** in the same agent.
 - **`description` shaped as a role label.** "Agent for X" / "X agent
   that does Y" are wrong. Trigger-shaped is right: "Use proactively
@@ -219,8 +197,8 @@ substring the same way it greps reporters for `verified-at:`.
 
 ## Approved cross-reference syntax
 
-The right link target depends on whether the agent ships in *this* repo
-(forge itself) or in a consumer repo that adopts forge:
+Link target depends on where the agent ships — forge itself vs a
+consumer repo:
 
 | Target | Forge-internal agent | Consumer-repo agent |
 |---|---|---|
@@ -229,9 +207,9 @@ The right link target depends on whether the agent ships in *this* repo
 | A CLI | backticked command name (e.g. `forge-precommit`) | same |
 | A hook | backticked filename (e.g. `claude-hooks/block_raw_git.sh` for forge hooks; `.claude/hooks/<name>.sh` for consumer-specific hooks) | same |
 
-**Rule of thumb**: never reference forge-internal paths from a consumer
-agent (their reader can't follow `../FOUNDATION.md`). Always cite via the
-consumer's `CLAUDE.md`, which `@`-includes the foundation.
+**Rule of thumb**: consumer agents never reference forge-internal paths
+(readers can't follow `../FOUNDATION.md`) — cite via the consumer's
+`CLAUDE.md`, which `@`-includes the foundation.
 
 ## Canonical skeleton
 
@@ -289,58 +267,53 @@ rules inline.
 
 ## Authoring path — who may create or edit a shipped agent/skill
 
-Decision (recorded here per the compaction track): **no new authoring
-agent**. Creating or editing shipped agents and skills is delegated to the
-existing mandatory pair — `forge-prior-art` BEFORE writing anything new
-(REUSE verdict ends the plan), and `forge-design-checker` BEFORE editing
-an existing doc (FOUNDATION §3). That pair already knows the rules in this
-page: prior-art checks reuse against the shipped set, and the
-design-checker reviews the edited doc against this template and the
-audit. A dedicated authoring agent would duplicate both checks and add a
-fourteenth shipped doc; the wrapper patterns below cover repo-specific
-extras on top.
+Decision (recorded per the compaction track): **no new authoring
+agent**. Creating/editing shipped agents and skills goes through the
+existing mandatory pair — `forge-prior-art` before anything new (REUSE
+verdict ends the plan), `forge-design-checker` before editing an
+existing doc (FOUNDATION §3). Both already know this page's rules; a
+dedicated agent would duplicate both and add a fourteenth shipped doc.
+The wrapper patterns below cover repo-specific extras.
 
 ## Consumer extension patterns
 
 FOUNDATION §16's prefix rule (generated names carry `forge-`; never adopt
-the prefix yourself) plus these three patterns are how consumers layer
-repo-specific extras on shipped agents, skills and pre-commit steps:
+the prefix yourself) plus these three patterns cover consumer extras on
+shipped agents, skills, and pre-commit steps:
 
 - **A — agent wrapper**: `.claude/agents/<base>-<scope>.md` delegating via
-  `Task(subagent_type="forge-<base>", prompt="<repo-specific extras> +
-  <forwarded task>")`. For new agent rules / extra review context. Wrapper
+  `Task(subagent_type="forge-<base>", prompt="<extras> +
+  <forwarded task>")`. For new agent rules / extra review context. A wrapper
   around a **reporter** delegates in foreground and returns the base
-  agent's report as its own result — handing back early leaves the caller
-  with no verdict. Extras fit in the calling prompt → skip the wrapper,
-  pass them to `forge-<base>` directly.
-- **B — skill wrapper**: `.claude/skills/<base>-<scope>/SKILL.md` that (1)
-  invokes the foundation skill via `Skill(skill="forge-<base>")`, then (2)
-  does repo-specific follow-up; frontmatter `name` is the wrapper name,
-  never the base. For multi-step prose with no natural CLI home.
-- **C — CLI-gated extension**: logic IN the foundation CLI, gated on
-  `[tool.forge]` config, no wrapper; a shipped skill surfaces it because it
-  already invokes the CLI (e.g. `forge-changelog auto-tag`'s
-  `[tool.forge.release].auto` gate — loud warning instead of a tag for
-  repos not opted in). For one-shot checks fitting an existing CLI's scope
-  with the gating signal already in config.
+  report — handing back early leaves the caller no verdict. Extras
+  fitting the calling prompt → skip the wrapper, pass them to
+  `forge-<base>` directly.
+- **B — skill wrapper**: `.claude/skills/<base>-<scope>/SKILL.md` that
+  (1) invokes `Skill(skill="forge-<base>")`, (2) does repo-specific
+  follow-up; frontmatter `name` is the wrapper's, never the base's. For
+  multi-step prose with no natural CLI home.
+- **C — CLI-gated extension**: logic in the foundation CLI, gated on
+  `[tool.forge]` config, no wrapper; a shipped skill surfaces it because
+  it already invokes that CLI (e.g. `forge-changelog auto-tag`'s
+  `[tool.forge.release].auto` gate — loud warning, not a tag, for repos
+  not opted in). For one-shot checks fitting an existing CLI's scope,
+  gating signal already in config.
 
 In doubt, prefer C over B over A: smaller divergent surface, less upkeep
-per foundation upgrade.
+per upgrade.
 
 ## Audit enforcement
 
 `forge-audit-agents` (in `forge-audit-all`) measures every agent against
-this template. Per-agent findings land in `code_health/audit_agents.log`.
-Initially non-blocking; promoted to blocking after the Layer 3 trim PRs
-converge. The HARD ceiling already blocks in forge itself: forge's own test
-suite fails when any shipped agent or skill exceeds 1500 words.
-Underscore-prefixed files and a folder `README.md` without frontmatter
-are not audited (a README opening with `---` frontmatter may load as an
-agent, so it is). Paths listed in `[tool.forge.audit_agents].exclude`
-are skipped too, and the log names each one. Text a script
-injects identically into several agents, wrapped in matching
-`<!-- ns:name start -->` … `<!-- ns:name end -->` markers, is skipped by
-the copied-text check only — it still counts toward the word budget.
+this template; findings land in `code_health/audit_agents.log`.
+Non-blocking until the Layer 3 trim PRs converge — except the HARD
+ceiling, which forge's own suite enforces (any shipped agent/skill over
+1500 words fails). Not audited: underscore-prefixed files, a folder
+`README.md` without frontmatter (one opening with `---` may load as an
+agent, so it is), paths in `[tool.forge.audit_agents].exclude` (the log
+names each). Identically injected text (`<!-- ns:name start -->`…
+`<!-- ns:name end -->` markers) is skipped by the copied-text check
+only — still counts toward the word budget.
 
 Run standalone:
 
