@@ -30,6 +30,13 @@ a coverage-checked query or two agreeing probes.
 Positive claims too: name a cause only after running what falsifies it —
 build the artifact, then explain it.
 
+**External research claims must be verified before they are stated as
+fact.** Web search and fetched content propose; they do not verify. When
+citing external research (web-search results, fetched articles, outside
+reports) in a plan, issue, PR, or agent prompt, run every factual claim
+through `forge-knowledge-search` against local docs first. A claim with
+no local source is unverified — state it as unverified, never as fact.
+
 ### Every failure requires investigation
 
 Never dismiss errors as "not related to our changes" or "pre-existing". Every
