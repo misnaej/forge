@@ -196,6 +196,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_check_header_contract(agent: AgentDoc, names: frozenset[str], *, header: str, rationale: str) -> list[Finding]` _(internal)_ — Flag an agent in *names* whose body never mentions *header*.
 - `_check_required_sections(agent: AgentDoc) -> list[Finding]` _(internal)_ — Flag missing canonical H2 sections.
 - `_check_section_order(agent: AgentDoc) -> list[Finding]` _(internal)_ — Flag required H2 sections appearing out of template order.
+- `_check_delegation_markers(agent: AgentDoc, known_agents: frozenset[str]) -> list[Finding]` _(internal)_ — Flag ``forge:`` markers naming agents that do not exist.
 - `_tokens(text: str) -> list[str]` _(internal)_ — Return whitespace-split lowercase tokens of *text*.
 - `_ngrams(tokens: list[str], n: int) -> set[str]` _(internal)_ — Return the set of *n*-token windows from *tokens*.
 - `_check_foundation_restatements(agent: AgentDoc, foundation_ngrams: set[str]) -> list[Finding]` _(internal)_ — Flag substrings of ``SHARED_TOKEN_MIN`` tokens shared with FOUNDATION.
@@ -209,12 +210,13 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_render_generated(skipped: list[str]) -> str` _(internal)_ — Render the generated-copy block appended to the log summary.
 - `_exclude_patterns(repo_root_path: Path) -> list[str]` _(internal)_ — Return the ``[tool.forge.audit_agents].exclude`` patterns.
 - `_effective_reporter_sets(repo_root_path: Path) -> tuple[frozenset[str], frozenset[str]]` _(internal)_ — Return the effective reporter / reporter-with-artifact name sets.
-- `_per_agent_findings(agent: AgentDoc, foundation_ngrams: set[str], reporters: frozenset[str], artifact_reporters: frozenset[str]) -> list[Finding]` _(internal)_ — Run every per-agent check and return the combined finding list.
+- `_per_agent_findings(agent: AgentDoc, foundation_ngrams: set[str], reporters: frozenset[str], artifact_reporters: frozenset[str], known_agents: frozenset[str] | None = None) -> list[Finding]` _(internal)_ — Run every per-agent check and return the combined finding list.
 - `_iter_skill_files(root: Path) -> list[Path]` _(internal)_ — Return every skill instruction file to measure, repo-relative order.
 - `_check_skill_word_count(path: str, body: str) -> list[Finding]` _(internal)_ — Flag a skill whose instruction text runs past the length budget.
 - `_skill_findings(root: Path) -> tuple[list[Finding], str]` _(internal)_ — Measure every skill file and render its summary block.
 - `_render_summary(agents: list[AgentDoc], findings: list[Finding]) -> str` _(internal)_ — Render the per-agent summary table for the log header.
 - `word_cap_findings(root: Path) -> list[Finding]` — Return the HARD word-cap findings over every agent and skill file.
+- `delegation_marker_findings(root: Path, paths: list[Path]) -> list[Finding]` — Return delegation-marker findings for the given agent files only.
 - `run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int` — Walk every agent file and emit findings to ``code_health/audit_agents.log``.
 - `main() -> int` — CLI entry point for ``forge-audit-agents``.
 
@@ -2100,6 +2102,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_repo_structure(repo_root: Path) -> StepResult` — Run ``verify-forge-repo-structure``; hard-fail if missing (FOUNDATION §2).
 - `step_intake_check(repo_root: Path) -> StepResult` — Validate the intake entries — ``forge-intake check``, in process.
 - `step_agent_word_cap(repo_root: Path) -> StepResult` — Fail the hook when any agent/skill doc exceeds the HARD word cap.
+- `step_agent_design_check(repo_root: Path) -> StepResult` — Run delegation-marker + semantic checks on changed agent/skill files.
+- `_changed_agent_files(repo_root: Path) -> list[Path]` _(internal)_ — Return agent/skill files changed vs the merge base.
 - `step_commit_types_parity(repo_root: Path) -> StepResult` — Run ``forge-gen-commit-types --check`` — managed-block parity guard.
 - `step_config_doc_check(repo_root: Path) -> StepResult` — Run ``forge-gen-config-doc --check`` — config-doc key-table drift guard.
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
