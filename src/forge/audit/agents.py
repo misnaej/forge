@@ -226,7 +226,6 @@ def _split_frontmatter(text: str) -> tuple[dict[str, str | tuple[str, ...]], str
                 fm[key] = value
                 i += 1
                 continue
-            # Multi-line list collection.
             items: list[str] = []
             i += 1
             while i < len(lines) and (
