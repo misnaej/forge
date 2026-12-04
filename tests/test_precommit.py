@@ -363,6 +363,26 @@ def _write_intake_entry(root: Path, text: str) -> None:
     (lessons / "trap.md").write_text(text, encoding="utf-8")
 
 
+def test_step_agent_word_cap_passes_with_no_docs(tmp_path: Path) -> None:
+    """step_agent_word_cap passes (not skipped) when a repo has no agent/skill docs."""
+    result = precommit.step_agent_word_cap(tmp_path)
+    assert result.passed
+    assert not result.skipped
+
+
+def test_step_agent_word_cap_fails_over_cap(tmp_path: Path) -> None:
+    """Behavior: a skill over the 1500-word hard cap fails the step, naming the file."""
+    skill_dir = tmp_path / "skills" / "big"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: big\n---\n\n" + "word " * 1600, encoding="utf-8"
+    )
+    result = precommit.step_agent_word_cap(tmp_path)
+    assert not result.passed
+    assert "exceeds HARD ceiling" in result.output
+    assert "big/SKILL.md" in result.output
+
+
 def test_step_intake_check_skipped_without_intake_dir(tmp_path: Path) -> None:
     """step_intake_check is skipped and passing when there is no intake directory."""
     result = precommit.step_intake_check(tmp_path)
@@ -397,6 +417,13 @@ def test_intake_check_is_a_default_on_registered_step() -> None:
     """intake_check is registered and runs without opt-in."""
     registered = {s.name: s for s in precommit._STEP_REGISTRY}
     assert registered["intake_check"].default_on
+
+
+def test_agent_word_cap_is_registered_but_opt_in() -> None:
+    """agent_word_cap is registered and off by default (dogfooded via enable)."""
+    registered = {s.name: s for s in precommit._STEP_REGISTRY}
+    assert "agent_word_cap" in registered
+    assert not registered["agent_word_cap"].default_on
 
 
 def test_step_commit_types_parity_skipped_when_hook_absent(

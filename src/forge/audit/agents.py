@@ -1142,6 +1142,27 @@ def _render_summary(agents: list[AgentDoc], findings: list[Finding]) -> str:
     return header + "\n" + "\n".join(rows)
 
 
+def word_cap_findings(root: Path) -> list[Finding]:
+    """Return the HARD word-cap findings over every agent and skill file.
+
+    Only the word ceiling is checked — the other audit findings stay
+    non-blocking and suite-enforced. Used by the ``agent_word_cap``
+    pre-commit step so an over-cap doc fails locally, not in CI.
+
+    Args:
+        root: Repo root.
+
+    Returns:
+        One HIGH finding per agent/skill file over :data:`WORD_CAP_HIGH`.
+    """
+    findings: list[Finding] = []
+    for path in _iter_agent_files(root):
+        findings.extend(_check_word_count(_parse_agent(path, root)))
+    skill_findings, _ = _skill_findings(root)
+    findings.extend(skill_findings)
+    return [f for f in findings if f.severity is Severity.HIGH]
+
+
 def run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int:
     """Walk every agent file and emit findings to ``code_health/audit_agents.log``.
 

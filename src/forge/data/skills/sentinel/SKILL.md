@@ -108,6 +108,10 @@ their actions); question replies route back into the frozen branch's
 resume flow. The main loop never blocks on an open PR. Where alerts
 land, and who reads them: `/forge-pr` Step 7.
 
+A watch job reaching terminal state re-invokes this session and is the
+delivery — report the event in the next reply before any other action,
+as `/forge-pr` Step 7 states.
+
 ## After each PR
 
 Re-sync the base (`git fetch origin` + update the local base) so the
