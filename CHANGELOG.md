@@ -20,6 +20,91 @@ fragment type (**Features / Changes / Fixes / Removed / Docs**).
 Follows [Keep a Changelog](https://keepachangelog.com/) in spirit;
 versions follow forge's rolling-next convention.
 
+## v23.4.0 — 2026-12-04
+
+### Changes
+- FOUNDATION §8 WHY-not-WHAT rule extended to config files (TOML/YAML) and all docs; config-comment header added to pyproject.toml
+
+## v23.3.1 — 2026-12-04
+
+### Changes
+- FOUNDATION §1 now requires external/web-research claims to be verified through `forge-knowledge-search` before being stated as fact
+- `forge-design-checker` Recipe 6 flags external claims in diffs (PR descriptions, issue bodies, plan comments) that lack knowledge-search verification
+
+## v23.3.0 — 2026-12-04
+
+### Features
+- New `/forge-post-pr` skill owns post-merge cleanup: `forge-pr-watch digest --prune-terminal`, `forge-metrics record --pr`, `forge-next-prep --prune-remote`, `issue-triage post-pr`
+- `/forge-next` no longer carries those steps; FOUNDATION §6 now names `/forge-post-pr` as the bounded post-merge form
+
+## v23.2.0 — 2026-12-04
+
+### Changes
+- `/forge-pr` Step 7 states the watch rule: a terminal `forge-pr-watch` job is the delivery, reported in the next reply before any other action; exit 0 = first watched event, not a failure
+- `/forge-sentinel` keeps only a one-line pointer to `/forge-pr` Step 7, no restated rule
+- New opt-in `agent_word_cap` pre-commit step fails locally when any agent/skill doc exceeds the 1500-word hard cap, so an over-cap doc never reaches CI
+- `forge-pr-watch await` no longer exits on new comments — they are logged and surfaced by `digest`, but only merged/closed, CI failure or CONFLICTING end the wait
+
+## v23.1.2 — 2026-12-04
+
+### Changes
+- `CLAUDE.md` startup rule: shells start in the repo root and cwd persists between calls — agents do not prefix commands with `cd <repo> &&`; out-of-repo git uses `git -C <path>` (FOUNDATION §11)
+
+## v23.1.1 — 2026-12-04
+
+### Changes
+- `CLAUDE.md` startup rules: the dev conda env is activated by the user before the session (agents assume it; stop and ask when `which python` resolves outside it) and `.plan/CONTINUATION.md` is read at the start of every session
+
+## v23.1.0 — 2026-12-04
+
+### Features
+- `forge-plan-check claimed [issue ...] [--json]` lists open issues whose `[sentinel] taken up` marker is still in execution
+- Bare issue IDs by default, one per line; `--json` adds author, date, branch
+- Same trust rule as `claim`: stranger markers ignored, unreadable access unknown
+
+## v23.0.1 — 2026-12-04
+
+### Fixes
+- `--from-commit-message` scans `base..HEAD` newest first, not `HEAD` alone
+- a base merge no longer buries a `[depth-N]`/`[full]` directive
+- no directive found now logs the resolved tier
+
+## v23.0.0 — 2026-12-04
+
+### ⚠️ Upgrade notes
+- Rename the shipped voice skills `/forge-caveman` → `/forge-terse` and `/forge-ultracave` → `/forge-terse-max` (aliases `/terse ultra`, `/terse status`)
+- Remove the unused shipped `/forge-megacave` skill (and the `/terse wenyan` alias)
+
+### Changes
+- Four shipped skills (`/pr`, `/next`, `/plan-batch`, `/sentinel`) are under the 1500-word HARD ceiling, now test-enforced beside the agent cap; the audit names HARD (fails) vs SOFT (advisory) ceilings
+- New `forge-plan-check claim <N> [--post --branch]` subcommand: collision check and claim posting; pickup re-check + claim marker + hard-skip now bind every session, not just `/sentinel`
+- FOUNDATION compaction: PR-description/squash mechanics, logging pattern, run-context detail, label schema, extension patterns and cost-ratio detail moved to `forge-docs/` pages and role docs, each with its own ceiling; new pages `pr-emergency.md`, `pr-stacked-and-base-sync.md`, `pr-permissions.md`, `pr-code-review.md`
+- Every shipped agent and skill doc carries its hard rules in a block at the top
+- `/forge-pr-comments` hard rule: review criticism of a reusable pattern is codified in the rule surface in the same PR (template/skill docs directly; FOUNDATION/CLAUDE.md proposed only)
+
+## v22.0.1 — 2026-12-03
+
+### Fixes
+- `forge-audit-agents` counts each document once — generated copies skipped, named
+- `FORGE_DOCS_CEILINGS` entries are stated decisions, not page sizes
+- Near-ceiling pages (≥95%) are reported; stale `cli-reference.md` fails CI here
+
+## v22.0.0 — 2026-12-03
+
+### ⚠️ Upgrade notes
+- Remove the shipped `forge-weekly-summary` agent and `/forge-weekly` skill
+
+## v21.2.0 — 2026-12-03
+
+### Fixes
+- The Backlog Index orders each tier by filing date, as required
+- Ordering by last activity ranked issues by when they were last triaged
+- **Action:** an Index line now reads `filed:`, not `activity:`
+- `track-order --with-untracked` ranks untracked issues as groups of one
+- A waiting, blocked or PR-covered subject is in-flight, never ranked
+- The triage `recommend-next` mode reads that order instead of deriving one
+- **Action:** `quick-win` and assignee no longer rank it; they are context
+
 ## v21.1.0 — 2026-12-02
 
 ### Fixes
