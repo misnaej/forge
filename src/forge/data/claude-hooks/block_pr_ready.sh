@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Block agent-initiated `gh pr ready` — the draft→ready transition is a
+# protocol step, not a free command.
+#
+# A PR becomes ready only after its wrap-up verifies the tree it names and
+# its squash-merge message is posted. `forge-pr-ready` enforces both before
+# calling `gh pr ready`; a raw call bypasses the check on harnesses where
+# hooks are advisory. The push is already gated the same way
+# (forge-commit --push-only refuses without a wrap-up naming HEAD).
+set -e
+INPUT=$(cat)
+# Shared command-parsing lib (fail closed when missing — exit 2 is the
+# only block signal in the PreToolUse contract).
+CMD_LIB="$(dirname "$0")/lib/command_utils.sh"
+if [ ! -r "$CMD_LIB" ]; then
+    echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
+    exit 2
+fi
+source "$CMD_LIB"
+COMMAND=$(parse_command_segment)
+# Anchors + their rationale live in the shared lib (one home for the
+# whole git-/gh-guard family).
+ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
+if [ ! -r "$ANCHOR_LIB" ]; then
+    # Fail CLOSED: a missing/unreadable lib (corrupted plugin cache) must
+    # block, not silently disarm the guard — only exit 2 blocks in the
+    # PreToolUse contract.
+    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
+    exit 2
+fi
+source "$ANCHOR_LIB"
+guard_begin
+
+# `gh pr ready` at a real invocation position (see GH_ANCHOR in
+# git_anchor.sh for the exact shape). A plain space ahead of `gh` with
+# no separator or wrapper token is NOT an invocation — that lets
+# `echo gh pr ready` through, which is harmless (we want to block actual
+# transitions, not text mentions of the command). Found on the
+# command-positions view (git_anchor.sh), so a quoted mention never fires
+# and `bash -c "gh pr ready 1"` does; a help request readies nothing.
+CMDPOS=$(command_positions "$COMMAND")
+if echo "$CMDPOS" | grep -qE "${GH_ANCHOR}pr[[:space:]]+${GH_OPTS}ready\b" \
+    && ! guard_help_only "$CMDPOS" "${GH_ANCHOR}pr[[:space:]]+${GH_OPTS}ready\b"; then
+    echo "BLOCKED: mark a PR ready with \`forge-pr-ready <N>\`, not a raw \`gh pr ready\`." >&2
+    echo "forge-pr-ready refuses unless PR #N carries a wrap-up comment whose verified-at names the current HEAD and a squash-merge comment — the same evidence the push gate demands. Have the user run: ! $COMMAND" >&2
+    exit 2
+fi
+
+exit 0

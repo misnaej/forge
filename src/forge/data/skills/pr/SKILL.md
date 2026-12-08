@@ -122,7 +122,7 @@ on the delta-mode short-circuit.
 
 `forge-pr-wrapup compose --base origin/<base> --design <f> --security <f>
 --docs <f> [--prior-art <f>]` writes `code_health/pr_wrapup.md`
-(`verified-at:` first line; judgment slots marked `<!-- forge:fill … -->`).
+(`verified-at:` first line; each judgment slot is an HTML-comment fill marker in the generated file).
 Delegate the slots and the squash-merge message to `pr-manager`
 (separate comment, never embedded). `validate` refuses unfilled slots; a
 file-adding diff requires the `prior-art-searched:` block (`compose`
@@ -153,8 +153,8 @@ in two fences; no AI attribution; own comment, posted last and kept last.
    English for the product user — no internals, consequence first; Summary
    and Changes carry the change, never release bookkeeping; a partly
    delivered issue is `Part of #N`, never a close keyword in the body.
-3. Draft opened in Step 0 → `gh pr ready <PR#>`.
-4. After a rework → back to draft; `gh pr ready` once Step 4 posts the
+3. Draft opened in Step 0 → `forge-pr-ready <PR#>`.
+4. After a rework → back to draft; `forge-pr-ready` once Step 4 posts the
    refreshed wrap-up.
 
 ## Step 4: Post with the CLIs (MANDATORY)
