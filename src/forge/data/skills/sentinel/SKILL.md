@@ -98,7 +98,7 @@ wrap-up naming HEAD, push (`forge-commit --push-only`), open a draft
 PR, post the questions as PR comments with the options considered and a
 recommendation, hand the PR to a background wait, and return to the
 watch loop. When the user replies: resume on that branch, apply the
-decisions, finalize through `/pr` (`gh pr ready`).
+decisions, finalize through `/pr` (`forge-pr-ready`).
 
 ## Background PR monitors
 

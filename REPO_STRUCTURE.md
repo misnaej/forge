@@ -24,6 +24,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - changelog_fragments.py: `forge-changelog` — changelog fragments (changelog.d/): per-PR `<slug>.<type>.md` files with level-only `bump:` front-matter, validated by the fragment gate and assembled into CHANGELOG.md once at release (single writer; zero merge conflicts by construction); `next-version` prints the computed next release, tag-aware (fragments already in a tag's tree assemble under that tag; only unreleased ones mint: latest tag + their max level) and `release` assembles per tag then under the minted version, writes plugin.json (when present), and stages everything (never commits); `restrand` subcommand mechanically repairs stranded entries in shared-heading repos (no manifest needed; stages, never commits); `auto-tag` cuts and pushes the tag-per-merge release tag in CI (fragments not in latest tag's tree -> max level -> next tag)
    - pr_delta.py: the finalization-path classification primitives — every threshold, glob, and predicate (delta, docs-only, regen-only, light-code) consumed by `forge-pr-plan`, the pr-manager agent, and the wrap-up publish hook — plus the closing-keyword finder and fence stripper the wrap-up CLIs share
    - pr_plan.py: `forge-pr-plan` — deterministic finalization-path classifier for the `/forge-pr` skill; composes the pr_delta primitives over the real diff and emits the JSON plan (mode/reporters/precommit_scope/reasons); `--freshness --pr N` is the read-only wrap-up-staleness verdict the FOUNDATION §6 monitor polls (and forge-emergency's repayment check reuses), with `--repo` and a structured `cause` field; `--evidence` also writes the review evidence pack
+   - pr_ready.py: `forge-pr-ready` — refuses `gh pr ready` unless the PR's wrap-up comment names the current HEAD and its squash-merge comment is posted (exit 2 on refusal)
    - pr_watch.py: `forge-pr-watch` — `await --pr N` polls after an arming check (five signals parseable) and exits on the first event a session must hear, so the exit delivers it; `digest` reads the alert logs; `stack` lists open PRs in dependency order; `await` self-skips in CI
    - pr_watch_log.py: the alert log and comment cursor behind `forge-pr-watch` — alert prefix and stamp, flattening, the per-PR monitor log path, append and read, and the seen-comment cursor load and save
    - plan_staleness.py: the single-plan checks behind `forge-plan-check` — mechanical premise and prerequisite checks for validated plans (FOUNDATION §14): `prerequisites` (every `Requires:` entry's work merged), `drift` (base-branch merges touching the plan's files since approval), `overlap` (open issues naming a merged PR's files); exit 0 clean / 1 finding / 2 unknown
@@ -208,6 +209,7 @@ harness's config by its converter:
 - block_protected_branches.sh: block direct pushes to the protected base branch (`[tool.forge].base_branch`)
 - block_no_verify.sh: keep the pre-commit gate from being skipped — block `--no-verify` (and its abbreviations), any change or override of `core.hooksPath` (config writes, `-c` / `--config-env`, `GIT_CONFIG_*` env), bypass-capable `alias.*` writes, and a commit / merge / pull whose resolved hooks folder has no executable pre-commit in a repo tracking `.githooks/pre-commit` (no bypass)
 - block_pr_merge.sh: block autonomous PR merges
+- block_pr_ready.sh: block a raw `gh pr ready` that bypasses the `forge-pr-ready` evidence gate (wrap-up naming HEAD + squash comment posted)
 - block_protected_files.sh: protect foundation-owned files
 - check_commit_format.sh: enforce conventional commit format
 - check_continuation_budget.sh: PostToolUse(Write|Edit) advisory hook — print `forge-continuation check` after writes to `.plan/CONTINUATION.md`; never blocks
@@ -354,6 +356,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_plan_tracks.py: tests for plan_tracks (`forge-plan-check` tracks, current, claimed and merge-order checks against a fake GitHub and a probe stub)
    - test_plan_check_cli.py: tests for plan_check_cli (`forge-plan-check` set subcommands' exit codes and dispatch)
    - test_pr_wrapup.py: tests for pr_wrapup (validate/compose/post lifecycle and the CLI)
+   - test_pr_ready.py: tests for pr_ready (gate refusals, gh invocation, exit codes)
    - test_pr_wrapup_compose.py: tests for pr_wrapup_compose (pure wrap-up rendering)
    - test_release_tag_invariant.py: enforcing test for the release-tag invariant in `docs/release-process.md` (every tag's own tree carries its version in the manifest and the changelog)
    - test_slow_tests_report.py: tests for slow_tests_report

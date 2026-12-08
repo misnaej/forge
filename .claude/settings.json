@@ -138,6 +138,11 @@
           },
           {
             "type": "command",
+            "command": "FORGE_HOOK_AGENT=forge-precommit-fixer ${CLAUDE_PROJECT_DIR}/.claude/hooks/block_pr_ready.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "FORGE_HOOK_AGENT=forge-precommit-fixer ${CLAUDE_PROJECT_DIR}/.claude/hooks/block_unverified_pr_create.sh",
             "timeout": 5
           },

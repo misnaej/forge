@@ -831,6 +831,21 @@ options:
                      logged. Ignored with --freshness.
 ```
 
+## forge-pr-ready
+
+```text
+usage: forge-pr-ready [-h] pr
+
+Refuse unless the PR's wrap-up names HEAD and its squash comment is posted,
+then run gh pr ready.
+
+positional arguments:
+  pr          Pull request number to ready.
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## forge-pr-review-comments
 
 ```text

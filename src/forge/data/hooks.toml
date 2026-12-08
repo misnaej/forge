@@ -26,6 +26,7 @@ hooks = [
   { script = "block_git_destructive.sh", timeout = 5 },
   { script = "block_amend_pushed_commit.sh", timeout = 5 },
   { script = "block_pr_merge.sh", timeout = 5 },
+  { script = "block_pr_ready.sh", timeout = 5 },
   { script = "block_unverified_pr_create.sh", timeout = 5 },
   { script = "block_branch_deletion.sh", timeout = 5 },
   { script = "block_no_verify.sh", timeout = 5 },

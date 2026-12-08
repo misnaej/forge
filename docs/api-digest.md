@@ -1927,6 +1927,15 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_resolve_repo(repo_arg: str | None) -> str | None` _(internal)_ — Resolve ``owner/repo`` from *repo_arg* or the checkout's origin remote.
 - `main(argv: list[str] | None = None) -> int` — Run the finalization-path classifier (or the freshness check) and emit JSON.
 
+## `forge.pr_ready`
+
+> _forge-pr-ready — mark a PR ready only when its verification evidence is posted._
+
+- `_head_sha(root: object) -> str | None` _(internal)_ — Return the checkout's full HEAD sha, or ``None`` outside a checkout.
+- `_gate(pr_number: int, head: str) -> str | None` _(internal)_ — Return why readying PR *pr_number* is refused, or ``None`` when allowed.
+- `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Build the argument parser.
+- `main() -> int` — Entry point for ``forge-pr-ready``.
+
 ## `forge.pr_review_comments`
 
 > _forge-pr-review-comments — read a PR's review comments in full._
