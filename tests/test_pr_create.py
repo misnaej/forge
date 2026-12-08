@@ -23,6 +23,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import subprocess
 import sys
@@ -248,6 +249,117 @@ def test_pr_create_publishes_quietly_when_the_body_file_is_unreadable(
 
     assert len(calls) == 1
     assert not [r for r in caplog.records if r.levelname == "WARNING"]
+
+
+@pytest.mark.parametrize("alias", ["-", "/dev/stdin", "/dev/fd/0"])
+def test_pr_create_normalizes_stdin_aliases_for_gh_and_reads_stdin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, alias: str
+) -> None:
+    """Every stdin alias reaches gh as `-` and is read for the local checks.
+
+    Regression bound for #1229: under Vibe, `gh --body-file /dev/stdin`
+    reads an empty stdin and creates a 0-char body, so the alias must be
+    rewritten before gh sees it — while `_read_body` still consumes stdin
+    so the length and close-keyword advisories apply to heredoc bodies.
+
+    Args:
+        alias: Stdin path alias to pass as `--body-file`.
+    """
+    repo = _publishable_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("a real body\n"))
+    monkeypatch.setattr(pr_create, "_base_sync_refusal", lambda *_a, **_kw: None)
+    _write_scan(repo, time.time())
+    monkeypatch.setattr(pr_create, "repo_root", lambda: repo)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "forge-pr-create",
+            "--base",
+            "main",
+            "--title",
+            "t",
+            "--body-file",
+            alias,
+        ],
+    )
+    calls = _stub_gh(monkeypatch)
+
+    assert pr_create.main() == 0
+
+    assert len(calls) == 1
+    body_index = calls[0].index("--body-file")
+    assert calls[0][body_index + 1] == "-"
+
+
+def test_pr_create_refuses_an_empty_stdin_body(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Behavior: an empty stdin body exits 2 with REFUSED, gh never called.
+
+    This is the Vibe 0-char-PR case caught locally instead: gh reading an
+    empty stdin must not be able to publish a description with no content.
+    """
+    repo = _publishable_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("   \n"))
+    monkeypatch.setattr(pr_create, "_base_sync_refusal", lambda *_a, **_kw: None)
+    _write_scan(repo, time.time())
+    monkeypatch.setattr(pr_create, "repo_root", lambda: repo)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "forge-pr-create",
+            "--base",
+            "main",
+            "--title",
+            "t",
+            "--body-file",
+            "/dev/stdin",
+        ],
+    )
+    calls = _stub_gh(monkeypatch)
+
+    with caplog.at_level("ERROR", logger=pr_create.__name__):
+        assert pr_create.main() == 2
+
+    assert calls == []
+    assert "REFUSED" in caplog.text
+    assert "empty" in caplog.text
+
+
+def test_pr_create_applies_the_length_refusal_to_a_stdin_body(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Behavior: 361 words piped on stdin exit 2, proving stdin is really read."""
+    repo = _publishable_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(" ".join(["w"] * 361) + "\n"))
+    monkeypatch.setattr(pr_create, "_base_sync_refusal", lambda *_a, **_kw: None)
+    _write_scan(repo, time.time())
+    monkeypatch.setattr(pr_create, "repo_root", lambda: repo)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "forge-pr-create",
+            "--base",
+            "main",
+            "--title",
+            "t",
+            "--body-file",
+            "/dev/stdin",
+        ],
+    )
+    calls = _stub_gh(monkeypatch)
+
+    with caplog.at_level("ERROR", logger=pr_create.__name__):
+        assert pr_create.main() == 2
+
+    assert calls == []
+    assert "REFUSED: PR description is 361 words, past the 360" in caplog.text
 
 
 @pytest.mark.parametrize(

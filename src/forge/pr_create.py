@@ -530,13 +530,34 @@ def _gate(root: Path, branch: str, base: str) -> tuple[str | None, bool]:
 #: past it refuses (:mod:`forge.text_budget`).
 PR_BODY_WORD_CEILING: Final[int] = 300
 
+#: ``--body-file`` values that mean stdin. ``gh`` reads ``-`` from stdin
+#: on every harness, but ``/dev/stdin`` is read empty by ``gh`` under some
+#: harnesses (Vibe), so every alias is normalised to ``-`` before it
+#: reaches ``gh`` — and read here so the local checks below still run.
+STDIN_BODY_ALIASES: Final[frozenset[str]] = frozenset({"-", "/dev/stdin", "/dev/fd/0"})
+
+
+def _is_stdin_body(body_file: str) -> bool:
+    """Return whether *body_file* is a stdin alias.
+
+    Args:
+        body_file: The ``--body-file`` value.
+
+    Returns:
+        ``True`` when the value names stdin in any accepted spelling.
+    """
+    return body_file in STDIN_BODY_ALIASES
+
 
 def _read_body(body_file: str) -> str | None:
     """Return the PR body's text, or ``None`` when it cannot be read here.
 
-    Stdin (``-``) and an unreadable file are left for ``gh`` to report, so
-    neither changes whether publication proceeds. One read serves every
-    body advisory below.
+    Stdin aliases (``-``, ``/dev/stdin``, ``/dev/fd/0``) are read from
+    ``sys.stdin`` so the length and close-keyword checks below apply to
+    heredoc bodies too — under some harnesses ``gh`` itself reads an empty
+    stdin, which is exactly the 0-char-body bug this read prevents. An
+    unreadable file is left for ``gh`` to report, so it changes nothing
+    here. One read serves every body advisory below.
 
     Args:
         body_file: The ``--body-file`` value, as ``gh`` will read it.
@@ -544,8 +565,11 @@ def _read_body(body_file: str) -> str | None:
     Returns:
         The body text, or ``None``.
     """
-    if body_file == "-":
-        return None
+    if _is_stdin_body(body_file):
+        try:
+            return sys.stdin.read()
+        except OSError:
+            return None
     try:
         return Path(body_file).read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
@@ -669,6 +693,9 @@ def main() -> int:
             offending,
         )
         return 2
+    # Normalise every stdin alias to `-` so gh reads stdin directly on
+    # every harness; /dev/stdin reaches gh unread under Vibe.
+    gh_body_file = "-" if _is_stdin_body(args.body_file) else args.body_file
     cmd = [
         "gh",
         "pr",
@@ -680,7 +707,7 @@ def main() -> int:
         "--title",
         args.title,
         "--body-file",
-        args.body_file,
+        gh_body_file,
         *(["--draft"] if args.draft else []),
         *extra,
     ]
@@ -709,6 +736,13 @@ def _body_refusal(body_file: str) -> str | None:
     body = _read_body(body_file)
     if body is None:
         return None
+    if not body.strip():
+        source = "stdin" if _is_stdin_body(body_file) else f"'{body_file}'"
+        return (
+            f"the PR body read from {source} is empty — under some harnesses "
+            "`gh` reads an empty stdin and would create a 0-char description. "
+            "Pipe or write a real body and retry."
+        )
     refusal = _body_length_refusal(body)
     if refusal is None:
         _warn_unlisted_closes(body)

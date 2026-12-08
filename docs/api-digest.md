@@ -1602,6 +1602,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_cve_scan_refusal(root: Path, base: str) -> str | None` _(internal)_ — Refuse a branch with no trustworthy CVE scan since it left *base*.
 - `_base_sync_refusal(root: Path, base: str, *, emergency: bool) -> str | None` _(internal)_ — Refuse a branch that is behind or conflicting with ``origin/<base>``.
 - `_gate(root: Path, branch: str, base: str) -> tuple[str | None, bool]` _(internal)_ — Return why publication is refused, and whether it is an emergency.
+- `_is_stdin_body(body_file: str) -> bool` _(internal)_ — Return whether *body_file* is a stdin alias.
 - `_read_body(body_file: str) -> str | None` _(internal)_ — Return the PR body's text, or ``None`` when it cannot be read here.
 - `_body_length_refusal(body: str) -> str | None` _(internal)_ — Return the refusal for a description far past its ceiling, or ``None``.
 - `_warn_unlisted_closes(body: str) -> None` _(internal)_ — Warn when the body would close an issue forge's summary does not list.
