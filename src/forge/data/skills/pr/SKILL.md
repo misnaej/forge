@@ -122,7 +122,7 @@ on the delta-mode short-circuit.
 
 `forge-pr-wrapup compose --base origin/<base> --design <f> --security <f>
 --docs <f> [--prior-art <f>]` writes `code_health/pr_wrapup.md`
-(`verified-at:` first line; judgment slots marked `<!-- forge:fill … -->`).
+(`verified-at:` first line; each judgment slot is an HTML-comment fill marker in the generated file).
 Delegate the slots and the squash-merge message to `pr-manager`
 (separate comment, never embedded). `validate` refuses unfilled slots; a
 file-adding diff requires the `prior-art-searched:` block (`compose`
