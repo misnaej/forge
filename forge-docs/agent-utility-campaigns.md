@@ -44,6 +44,13 @@ context re-sent every turn (visible as fixed-context-at-spawn waste in
 
 If none holds, do not wire the agent.
 
+**Double-check before adopting.** A single run per arm (n=1) is a pilot,
+not a verdict — an 8% token delta can be run-to-run noise. Before wiring
+an agent permanently, replicate: at least 3 runs per arm per task, and
+compare medians via `bench report`. Adopt only if the keep-rule criterion
+holds across the replicated runs, not on one lucky run. Record every run —
+kept or not — in the sandbox `results/`; the public page shows both.
+
 ## Running a campaign
 
 One campaign = one candidate agent × two usage points × with/without.
@@ -105,7 +112,8 @@ git commit && git push
 
 ### 6. Decide
 
-Apply the keep rule. If kept, open a PR adding the agent to the shipped
+Apply the keep rule on the **replicated** runs (≥3 per arm; medians via
+`bench report`). If kept, open a PR adding the agent to the shipped
 roster (`agents/` + `plugin-roster.toml` regen). If not kept, close the
 campaign with the numbers and do not wire.
 
