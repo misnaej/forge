@@ -145,6 +145,7 @@ documents the canonical agent shape (frontmatter, length budget,
 ownership model) — see [FOUNDATION §11](FOUNDATION.md#11-agent-boundary-protocol).
 
 - _TEMPLATE.md: symlink to `forge-docs/agent-authoring.md`, which holds the agent authoring template and ships to consumers; the path is kept because FOUNDATION, the audit and contributor docs name it. Editing this path edits the page. The underscore prefix excludes it from forge's own tooling, and both converters skip it by name, so no harness ever lists it as a spawnable agent
+- agent-design-checker.md: semantic reviewer for agent/skill doc changes — applies 10 design rules to diffs touching agents/ or skills/
 - design-checker.md: design review agent
 - docs-types-checker.md: docs and type-hint checker agent
 - issue-triage.md: GitHub issue triage agent

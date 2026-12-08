@@ -45,6 +45,7 @@ graph LR
   classDef orchestrator fill:#c7d2fe,stroke:#4338ca,color:#1e1b4b,stroke-width:2px
   classDef reporter stroke-dasharray:5 3
   classDef mutator stroke-width:3px
+  agent_design_checker["⚖️ forge-agent-design-checker<br/>AI agent"]
   design_checker["⚖️ forge-design-checker<br/>AI agent"]
   docs_types_checker["⚖️ forge-docs-types-checker<br/>AI agent"]
   issue_triage["⚖️ forge-issue-triage<br/>AI agent"]
