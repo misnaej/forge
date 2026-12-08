@@ -196,6 +196,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_check_header_contract(agent: AgentDoc, names: frozenset[str], *, header: str, rationale: str) -> list[Finding]` _(internal)_ — Flag an agent in *names* whose body never mentions *header*.
 - `_check_required_sections(agent: AgentDoc) -> list[Finding]` _(internal)_ — Flag missing canonical H2 sections.
 - `_check_section_order(agent: AgentDoc) -> list[Finding]` _(internal)_ — Flag required H2 sections appearing out of template order.
+- `_check_delegation_markers(agent: AgentDoc, known_agents: frozenset[str]) -> list[Finding]` _(internal)_ — Flag ``forge:`` markers naming agents that do not exist.
 - `_tokens(text: str) -> list[str]` _(internal)_ — Return whitespace-split lowercase tokens of *text*.
 - `_ngrams(tokens: list[str], n: int) -> set[str]` _(internal)_ — Return the set of *n*-token windows from *tokens*.
 - `_check_foundation_restatements(agent: AgentDoc, foundation_ngrams: set[str]) -> list[Finding]` _(internal)_ — Flag substrings of ``SHARED_TOKEN_MIN`` tokens shared with FOUNDATION.
@@ -209,11 +210,13 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_render_generated(skipped: list[str]) -> str` _(internal)_ — Render the generated-copy block appended to the log summary.
 - `_exclude_patterns(repo_root_path: Path) -> list[str]` _(internal)_ — Return the ``[tool.forge.audit_agents].exclude`` patterns.
 - `_effective_reporter_sets(repo_root_path: Path) -> tuple[frozenset[str], frozenset[str]]` _(internal)_ — Return the effective reporter / reporter-with-artifact name sets.
-- `_per_agent_findings(agent: AgentDoc, foundation_ngrams: set[str], reporters: frozenset[str], artifact_reporters: frozenset[str]) -> list[Finding]` _(internal)_ — Run every per-agent check and return the combined finding list.
+- `_per_agent_findings(agent: AgentDoc, foundation_ngrams: set[str], reporters: frozenset[str], artifact_reporters: frozenset[str], known_agents: frozenset[str] | None = None) -> list[Finding]` _(internal)_ — Run every per-agent check and return the combined finding list.
 - `_iter_skill_files(root: Path) -> list[Path]` _(internal)_ — Return every skill instruction file to measure, repo-relative order.
 - `_check_skill_word_count(path: str, body: str) -> list[Finding]` _(internal)_ — Flag a skill whose instruction text runs past the length budget.
 - `_skill_findings(root: Path) -> tuple[list[Finding], str]` _(internal)_ — Measure every skill file and render its summary block.
 - `_render_summary(agents: list[AgentDoc], findings: list[Finding]) -> str` _(internal)_ — Render the per-agent summary table for the log header.
+- `word_cap_findings(root: Path) -> list[Finding]` — Return the HARD word-cap findings over every agent and skill file.
+- `delegation_marker_findings(root: Path, paths: list[Path]) -> list[Finding]` — Return delegation-marker findings for the given agent files only.
 - `run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int` — Walk every agent file and emit findings to ``code_health/audit_agents.log``.
 - `main() -> int` — CLI entry point for ``forge-audit-agents``.
 
@@ -984,6 +987,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `list_marker_comments(pr_number: int, marker: str, *, anchored: bool = False) -> list[dict[str, object]] | None` — Return this identity's comments on *pr_number* carrying *marker*, oldest first.
 - `list_review_comments(pr_number: int) -> list[dict[str, object]] | None` — Return every review comment on *pr_number*, from every page, oldest first.
 - `post_new_comment(pr_number: int, body: str) -> int` — Post *body* as a new comment on PR ``pr_number``.
+- `post_issue_comment(number: int, body: str) -> str | None` — Post *body* as a new comment on issue *number*; return its URL.
 - `delete_comment(comment_id: int) -> bool` — Delete one issue comment by id.
 - `patch_comment(comment_id: int, body: str) -> bool` — Replace one issue comment's body in place.
 
@@ -1017,7 +1021,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `capturing_to_step_log(repo_root: Path, name: str) -> Iterator[None]` — Tee root-logger output into ``code_health/<name>.log`` for the block.
 - `gh_api(*args: str, timeout: int = GH_TIMEOUT_S) -> str | None` — Run ``gh api`` with *args* and return stripped stdout, or ``None``.
 - `own_login() -> str | None` — Return the GitHub login ``gh`` is authenticated as, once per process.
-- `_run_git(*args: str, cwd: Path | None = None) -> str` _(internal)_ — Run a git command and return stdout.
+- `_run_git(*args: str, cwd: Path | None = None) -> str` _(internal)_ — Run git with *args* in *cwd*; return stripped stdout, or ``""`` on failure.
 - `network_git_env(cwd: Path | None) -> dict[str, str]` — Return the variables a git call that reaches a remote runs with.
 - `_log_git_timeout(args: tuple[str, ...], timeout: float | None) -> None` _(internal)_ — Log the one-line ``git <verb> timed out`` notice, without a traceback.
 - `run_git(*args: str, cwd: Path | None = None, check: bool = True, log_errors: bool = True, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str` — Run ``git`` with *args* in *cwd* and return stripped stdout.
@@ -1073,7 +1077,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `diff_names_z(cwd: Path | None, *diff_args: str, check: bool = False) -> list[str]` — Return the paths ``git diff --name-only`` reports, named exactly.
 - `is_ancestor(root: Path | None, ancestor_ref: str, descendant_ref: str) -> bool` — Return whether *ancestor_ref* is an ancestor of *descendant_ref*.
 - `added_or_moved_files(*, repo_root: Path | None = None, base_branch: str = 'main', suffix: str = '.py') -> list[str]` — Return files ADDED or RENAMED vs the base branch (``--diff-filter=AR``).
-- `get_modified_files(*, suffix: str = '.py', prefix: str | tuple[str, ...] | None = None, repo_root: Path | None = None, base_branch: str = 'main', include_unstaged: bool = True) -> list[str]` — Get list of modified files from git.
+- `get_modified_files(*, suffix: str = '.py', prefix: str | tuple[str, ...] | None = None, repo_root: Path | None = None, base_branch: str = 'main', include_unstaged: bool = True) -> list[str]` — Files changed vs the base branch: branch commits, staged, optionally unstaged.
 - `get_tracked_files(*, suffix: str = '.py', prefix: str | tuple[str, ...] | None = None, repo_root: Path | None = None) -> list[str]` — Get all git-tracked files matching the suffix/prefix filters.
 - `get_untracked_files(*, suffix: str = '.py', prefix: str | tuple[str, ...] | None = None, repo_root: Path | None = None) -> list[str]` — Get untracked, non-gitignored files matching the suffix/prefix filters.
 - `path_escapes_repo(repo_root: Path, path: str) -> bool` — Return True if *path* resolves outside *repo_root*.
@@ -1415,6 +1419,10 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_run_drift(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Resolve and refresh the base ref, then run the drift check.
 - `_run_current(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Resolve and refresh the base ref, then run the set currency check.
 - `_run_merge_order(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — List open PRs on the base, fetch their heads, then probe and order them.
+- `_claim_body(branch: str) -> str` _(internal)_ — Return the frozen claim marker body for *branch*.
+- `_claim_post_refusal(args: argparse.Namespace, source: GitHubSource) -> str | None` _(internal)_ — Return the refusal reason for a claim post, or None when it may proceed.
+- `_run_claim(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — Run the claim check, posting the frozen marker when ``--post`` is given.
+- `_run_claimed(args: argparse.Namespace, source: GitHubSource) -> Report` _(internal)_ — List the in-execution claims as bare IDs, or as JSON with ``--json``.
 - `main(argv: list[str] | None = None, source: GitHubSource | None = None) -> int` — Run one ``forge-plan-check`` subcommand and print its report.
 
 ## `forge.plan_staleness`
@@ -1460,6 +1468,11 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_requires_texts(issue: Issue, plan: Comment | None) -> list[str]` _(internal)_ — Return the texts whose ``Requires:`` lines count: body, then plan.
 - `_statuses(source: GitHubSource, refs: Iterable[int], report: Report) -> dict[int, RefStatus]` _(internal)_ — Look up each prerequisite, recording an unknown line per failure.
 - `check_prerequisites(source: GitHubSource, number: int) -> Report` — Check that every prerequisite of issue *number* has landed.
+- `class ClaimScan` — The sentinel-marker scan of one issue's comments, trust rule applied.
+  - `active_ids(self) -> frozenset[int]` — Return the ids of claims no later PR-opened marker retires.
+- `scan_claims(comments: Sequence[Comment], is_writer: Callable[[str], bool | None]) -> ClaimScan` — Split *comments*' sentinel markers into trusted buckets.
+- `claim_detail(comment: Comment) -> tuple[str, str]` — Return the ``(branch, date)`` parsed out of a taken-up marker's body.
+- `check_claim(source: GitHubSource, number: int) -> Report` — Read issue *number*'s claim state: is it free for a session to take?
 - `_recheck_start(issue: Issue, plan_time: datetime, is_writer: Callable[[str], bool | None], report: Report) -> datetime | None` _(internal)_ — Return the drift window's start: the plan, or a newer recheck clearance.
 - `_drift_window(issue: Issue, plan: Comment | None, since: datetime | None, report: Report, is_writer: Callable[[str], bool | None]) -> tuple[list[str], datetime] | None` _(internal)_ — Return the paths and cut-off drift checks, or None after a refusal.
 - `_report_classified(merge: Merge, head: str, classify: Callable[[str], PathClass], report: Report) -> None` _(internal)_ — Record one merge by the kind of files it changed.
@@ -1521,6 +1534,10 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_verdict_line(number: int, part: Report) -> str` _(internal)_ — Return the one-line per-issue verdict of the ``current`` check.
 - `_is_weak_line(line: str) -> bool` _(internal)_ — Return whether *line* records a merge of only generated or shared files.
 - `check_current(source: GitHubSource, numbers: Sequence[int], *, log_merges: Callable[[list[str]], list[Merge] | None], classify: Callable[[str], PathClass] | None = None) -> Report` — Run the drift check of each issue since it was filed, listing history once.
+- `class ClaimedIssue` — One open issue whose pickup claim is in execution.
+- `_scan_issue_claims(number: int, comments: Sequence, is_writer: WriterCheck, report: Report) -> list[ClaimedIssue]` _(internal)_ — Scan one issue's comments for in-execution claims, noting the report.
+- `collect_claims(source: GitHubSource, numbers: Sequence[int] | None = None) -> tuple[list[ClaimedIssue], Report]` — List the issues whose claim marker is in execution, under the trust rule.
+- `check_claimed(source: GitHubSource, numbers: Sequence[int] | None = None) -> Report` — Which issues are currently picked up, as a set check over open issues.
 - `class _Entanglement` _(internal)_ — What the probes found about one PR: partner PR number to the reason.
   - `weight(self) -> tuple[int, int, int]` — Order PRs entangled with nothing first and the most entangled last.
 - `_probe_base(pr: OpenPR, base_ref: str, probe: Callable[[str, str], bool | None], report: Report) -> bool | None` _(internal)_ — Probe *pr* against the base, recording the outcome.
@@ -2087,6 +2104,9 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_test_naming(repo_root: Path) -> StepResult` — Run ``verify-forge-test-naming`` over the resolved scope.
 - `step_repo_structure(repo_root: Path) -> StepResult` — Run ``verify-forge-repo-structure``; hard-fail if missing (FOUNDATION §2).
 - `step_intake_check(repo_root: Path) -> StepResult` — Validate the intake entries — ``forge-intake check``, in process.
+- `step_agent_word_cap(repo_root: Path) -> StepResult` — Fail the hook when any agent/skill doc exceeds the HARD word cap.
+- `step_agent_design_check(repo_root: Path) -> StepResult` — Run delegation-marker + semantic checks on changed agent/skill files.
+- `_changed_agent_files(repo_root: Path) -> list[Path]` _(internal)_ — Return agent/skill files changed vs the merge base.
 - `step_commit_types_parity(repo_root: Path) -> StepResult` — Run ``forge-gen-commit-types --check`` — managed-block parity guard.
 - `step_config_doc_check(repo_root: Path) -> StepResult` — Run ``forge-gen-config-doc --check`` — config-doc key-table drift guard.
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
@@ -2289,7 +2309,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 > _forge-smart-test — change-driven test runner with depth tiers._
 
 - `_smart_test_config(repo_root: Path) -> dict[str, object]` _(internal)_ — Return the ``[tool.forge.smart_test]`` table, or ``{}`` when absent.
-- `_depth_from_commit(repo_root: Path, cfg: dict[str, object]) -> str | None` _(internal)_ — Read a depth directive from ``HEAD``'s commit message, if present.
+- `_depth_from_commit(repo_root: Path, base_ref: str, cfg: dict[str, object]) -> str | None` _(internal)_ — Read a depth directive from the branch's commits, newest first.
 - `_parse_depth(raw: str) -> int | str` _(internal)_ — Map a ``--depth`` token to an int tier or the ``full`` sentinel.
 - `_with_run_log(repo_root: Path, header: str, run: Callable[[RunLog], tuple[int, str]]) -> int` _(internal)_ — Run *run* holding the log lock, with the log stamped up front.
 - `_run_full(repo_root: Path, cfg: dict[str, object], changed: set[str], *, all_tests: bool = False, telemetry: bool = False) -> tuple[int, str]` _(internal)_ — Run the ``full`` tier with lifecycle deselection and metrics.
@@ -2372,6 +2392,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `resolve_base_ref(repo_root: Path, override: str | None = None) -> str` — Resolve the ref to diff ``HEAD`` against for change detection.
 - `effective_base_ref(repo_root: Path, base_ref: str, *, explicit: bool) -> tuple[str | None, str]` — Return the ref to diff against once ``HEAD`` itself is accounted for.
 - `head_commit_message(repo_root: Path) -> str` — Return ``HEAD``'s full commit message (subject + body).
+- `commit_messages_in_range(repo_root: Path, base_ref: str) -> list[str]` — Return the commit messages in ``base_ref..HEAD``, newest first.
 - `_changed_files_all_sources(repo_root: Path, base_ref: str) -> set[str]` _(internal)_ — Union every changed path across the four change sources.
 - `changed_python_files(repo_root: Path, base_ref: str) -> set[str]` — Return repo-relative ``.py`` files changed vs *base_ref*.
 - `changed_non_python_files(repo_root: Path, base_ref: str, *, ignore_globs: tuple[str, ...] = ()) -> set[str]` — Return changed non-``.py`` files the selector cannot map to tests.

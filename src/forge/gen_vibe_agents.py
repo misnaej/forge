@@ -45,7 +45,6 @@ logger = logging.getLogger(__name__)
 CLAUDE_MD_REFERENCE = "CLAUDE.md"
 AGENTS_MD_REFERENCE = "AGENTS.md"
 
-# Pattern to match CLAUDE.md references
 CLAUDE_MD_PATTERN = re.compile(r"CLAUDE\.md")
 
 
@@ -151,7 +150,6 @@ def _copy_skills(src_dir: Path, dest_dir: Path) -> tuple[int, list[str]]:
         if not skill_file.exists():
             continue
 
-        # Read original content
         content = skill_file.read_text(encoding="utf-8")
 
         # Update references, and rename the skill to its published name
@@ -211,7 +209,6 @@ def _check_agent_references(src_dir: Path) -> list[str]:
     """
     references: list[str] = []
 
-    # Check skills
     skills_dir = src_dir / "skills"
     if skills_dir.exists():
         for skill_dir in skills_dir.iterdir():
@@ -219,7 +216,6 @@ def _check_agent_references(src_dir: Path) -> list[str]:
                 skill_file = skill_dir / "SKILL.md"
                 references.extend(_check_file_references(skill_file))
 
-    # Check agents
     agents_dir = src_dir / "agents"
     if agents_dir.exists():
         for agent_file in agents_dir.glob("*.md"):

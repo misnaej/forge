@@ -45,6 +45,7 @@ graph LR
   classDef orchestrator fill:#c7d2fe,stroke:#4338ca,color:#1e1b4b,stroke-width:2px
   classDef reporter stroke-dasharray:5 3
   classDef mutator stroke-width:3px
+  agent_design_checker["⚖️ forge-agent-design-checker<br/>AI agent"]
   design_checker["⚖️ forge-design-checker<br/>AI agent"]
   docs_types_checker["⚖️ forge-docs-types-checker<br/>AI agent"]
   documentation_rules["⚖️ forge-documentation-rules<br/>AI agent"]
@@ -321,14 +322,18 @@ graph LR
   cli_forge_next_prep[("forge-next-prep<br/>CLI")]
   cli_forge_changelog[("forge-changelog<br/>CLI")]
   sk_next(["/forge-next<br/>skill"])
+  sk_post_pr(["/forge-post-pr<br/>skill"])
   main_agent -->|runs| sk_next
+  main_agent -->|runs post-merge| sk_post_pr
   sk_next -->|invokes| cli_forge_next_prep
+  sk_post_pr -->|invokes| cli_forge_next_prep
   main_agent -->|invokes| cli_forge_changelog
   class human person
   class main_agent orchestrator
   class cli_forge_next_prep cli
   class cli_forge_changelog cli
   class sk_next skill
+  class sk_post_pr skill
 ```
 
 ## Backlog
@@ -351,18 +356,21 @@ graph LR
   issue_triage["⚖️ forge-issue-triage<br/>AI agent"]
   issue_triage_forge["⚖️ issue-triage-forge<br/>AI agent"]
   sk_next(["/forge-next<br/>skill"])
+  sk_post_pr(["/forge-post-pr<br/>skill"])
   sk_triage(["/forge-triage<br/>skill"])
   sk_plan_issue(["/forge-plan-issue<br/>skill"])
   sk_plan_batch(["/forge-plan-batch<br/>skill"])
   sk_sentinel(["/forge-sentinel<br/>skill"])
   sk_pr(["/forge-pr<br/>skill"])
   main_agent -->|runs| sk_next
+  main_agent -->|runs post-merge| sk_post_pr
   main_agent -->|runs| sk_triage
   main_agent -->|runs| sk_plan_issue
   main_agent -->|runs| sk_plan_batch
   main_agent -->|runs| sk_sentinel
   issue_triage_forge -->|delegates| issue_triage
   sk_next -->|invokes| issue_triage
+  sk_post_pr -->|invokes post-pr mode| issue_triage
   sk_triage -->|invokes| issue_triage
   sk_plan_issue -->|records validated plan via| issue_triage
   sk_plan_batch -->|screens the queue via| issue_triage
@@ -378,6 +386,7 @@ graph LR
   class issue_triage_forge agent
   class issue_triage_forge mutator
   class sk_next skill
+  class sk_post_pr skill
   class sk_triage skill
   class sk_plan_issue skill
   class sk_plan_batch skill
@@ -431,21 +440,18 @@ graph LR
   main_agent -->|runs| sk_memory_audit
   sk_report_to_forge(["/forge-report-to-forge<br/>skill"])
   cli_forge_agent_profile[("forge-agent-profile<br/>CLI")]
-  sk_caveman(["/forge-caveman<br/>skill"])
-  sk_ultracave(["/forge-ultracave<br/>skill"])
-  sk_megacave(["/forge-megacave<br/>skill"])
+  sk_terse(["/forge-terse<br/>skill"])
+  sk_terse_max(["/forge-terse-max<br/>skill"])
   main_agent -->|runs| sk_report_to_forge
-  main_agent -->|runs| sk_caveman
-  main_agent -->|runs| sk_ultracave
-  main_agent -->|runs| sk_megacave
+  main_agent -->|runs| sk_terse
+  main_agent -->|runs| sk_terse_max
   sk_report_to_forge -->|invokes| cli_forge_agent_profile
   class human person
   class main_agent orchestrator
   class sk_memory_audit skill
   class sk_report_to_forge skill
-  class sk_caveman skill
-  class sk_ultracave skill
-  class sk_megacave skill
+  class sk_terse skill
+  class sk_terse_max skill
   class cli_forge_agent_profile cli
 ```
 
@@ -457,7 +463,7 @@ upstream. User-invoked only — no proactive detection. For an agent or
 skill defect it also quotes the `forge-agent-profile` summary for that
 agent as timing evidence.
 
-The `/forge-caveman`, `/forge-ultracave` and `/forge-megacave` skills are vendored from
+The `/forge-terse` and `/forge-terse-max` skills are vendored from
 JuliusBrussee/caveman v4.0.1 (Apache-2.0, attribution in
 `src/forge/data/VENDORED.md`). They set a terse output voice for the
 session; in Claude Code the `caveman_mode` hook activates them

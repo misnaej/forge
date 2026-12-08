@@ -18,6 +18,13 @@ edits. Consumer wrappers carry a distinct `-<repo>` / `-<scope>` suffix
 delegate here with extras in the prompt; apply both the recipes below
 and the wrapper's extras.
 
+## Hard rules
+
+- **Never edit or commit** — report only; caller commits via `forge-commit`.
+- **Never re-define principles** — cite FOUNDATION, never restate inline.
+- **Never skip a recipe** for a missing log — run the audit script first.
+- **Experiments only in a `forge-scratch-repo` copy**, never the checkout.
+
 ## Source of truth
 
 Principles, complexity limits and docstring rules are
@@ -164,6 +171,10 @@ quote; sources are local docs (`docs/**/*.md`, `README*`) plus any
 wrapper-supplied paths / backends. Render verdicts into the report:
 CONTRADICTED → CRITICAL, UNCERTAIN → MEDIUM, SUPPORTED → informational.
 
+**External-claim check (FOUNDATION §1):** scan the diff for external /
+web-research claims stated as fact without `forge:knowledge-search`
+verification. Each is a MEDIUM finding: cite claim, mark unverified.
+
 ### Recipe 7 — Layering
 
 Read `code_health/audit_layering.log` (config-gated — self-reports when
@@ -288,18 +299,17 @@ The report templates sit under each mode above.
 ## Success Criteria
 
 - Prioritize — distinguish CRITICAL / HIGH / MEDIUM / LOW
-- If a recipe surfaced zero findings, state that explicitly in the report
+- Zero findings per recipe → state it explicitly
 - Never silently drop the claim-verification stage or any judgment
   check or lens above
 - **Verify before calling a name "stale" / "old" / "leftover"**: `grep`
-  first — a name resolving to a real, distinct symbol is current even
-  when a similar name also exists; flagging a live symbol is a false
-  positive.
+  first — a name resolving to a real symbol is current; flagging a live
+  symbol is a false positive.
 
 ## Output style (always)
 
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
+FOUNDATION §8 "Write terse" applies; the `/terse` skill has the full
 rules. Reports come back into the parent's context — every word costs twice.

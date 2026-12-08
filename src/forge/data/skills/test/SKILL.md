@@ -6,6 +6,12 @@ user-invocable: true
 
 # Test-Writing Flow
 
+## Hard rules
+
+- **Chain in order** — test-advisor, test-writer, advisor review, precommit-fixer.
+- **Loop back to the writer** when review flags issues.
+- **Never commit here** — run `/commit` after tests pass review.
+
 Write tests for the target in `$ARGUMENTS` (a module, a path, or a feature
 description) by chaining the forge test agents in order. This flow only
 sequences forge-owned agents + the forge testing-documentation policy —

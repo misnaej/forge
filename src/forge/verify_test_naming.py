@@ -271,12 +271,10 @@ class TestNamingVerifier(ast.NodeVisitor):
             True if the function is a pytest fixture.
         """
         for decorator in node.decorator_list:
-            # Check for @fixture or @pytest.fixture
             if isinstance(decorator, ast.Name) and decorator.id == "fixture":
                 return True
             if isinstance(decorator, ast.Attribute) and decorator.attr == "fixture":
                 return True
-            # Check for @fixture() or @pytest.fixture()
             if isinstance(decorator, ast.Call):
                 if (
                     isinstance(decorator.func, ast.Name)
@@ -381,9 +379,7 @@ class TestNamingVerifier(ast.NodeVisitor):
             node: AST FunctionDef node.
             decorator: AST Call node for parametrize decorator.
         """
-        # Find 'ids' keyword argument
         for keyword in decorator.keywords:
-            # Check if it's a list
             if keyword.arg == "ids" and isinstance(keyword.value, ast.List):
                 for _i, elt in enumerate(keyword.value.elts):
                     if isinstance(elt, ast.Constant) and isinstance(elt.value, str):
@@ -488,7 +484,6 @@ def _check_file_name_alignment(filepath: Path) -> list[Issue]:
     if is_helper_module(filepath):
         return issues
 
-    # Test file should be named test_<module>.py
     if not filepath.name.startswith("test_"):
         issues.append(
             Issue(
@@ -521,9 +516,8 @@ def _check_duplicate_file_names(all_files: list[Path]) -> list[Issue]:
         if filepath.name in ("conftest.py", "__init__.py"):
             continue
 
-        # Normalize: remove test_ prefix, convert to lowercase
         if filepath.name.startswith("test_"):
-            base_name = filepath.name[5:].lower()  # Remove 'test_'
+            base_name = filepath.name[5:].lower()
         else:
             base_name = filepath.name.lower()
 

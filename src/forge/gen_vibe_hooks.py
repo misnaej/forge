@@ -301,7 +301,6 @@ def _translate_hooks_to_vibe(
             repo_root=repo_root,
         )
 
-        # event_config is a list of matcher configs
         for matcher, group_hooks in _iter_matcher_groups(event_config):
             entries, unenforced = _translate_matcher_group(
                 claude_event, matcher, group_hooks, ctx

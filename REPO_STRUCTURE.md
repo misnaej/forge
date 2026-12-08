@@ -27,7 +27,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - pr_watch.py: `forge-pr-watch` — `await --pr N` polls after an arming check (five signals parseable) and exits on the first event a session must hear, so the exit delivers it; `digest` reads the alert logs; `stack` lists open PRs in dependency order; `await` self-skips in CI
    - pr_watch_log.py: the alert log and comment cursor behind `forge-pr-watch` — alert prefix and stamp, flattening, the per-PR monitor log path, append and read, and the seen-comment cursor load and save
    - plan_staleness.py: the single-plan checks behind `forge-plan-check` — mechanical premise and prerequisite checks for validated plans (FOUNDATION §14): `prerequisites` (every `Requires:` entry's work merged), `drift` (base-branch merges touching the plan's files since approval), `overlap` (open issues naming a merged PR's files); exit 0 clean / 1 finding / 2 unknown
-   - plan_tracks.py: the set checks behind `forge-plan-check` — `tracks` (open issues sharing files with each other and with open PRs, existing `track:*` labels, per-file sharing), `current` (each issue's drift since filing, base history listed once), `merge-order` (`git merge-tree` probes of open PRs against the base and each other, capped, with a suggested order and refresh-after notes)
+   - plan_tracks.py: the set checks behind `forge-plan-check` — `tracks` (open issues sharing files with each other and with open PRs, existing `track:*` labels, per-file sharing), `current` (each issue's drift since filing, base history listed once), `claimed` (open issues whose taken-up marker is still in execution, same trust rule as `claim`), `merge-order` (`git merge-tree` probes of open PRs against the base and each other, capped, with a suggested order and refresh-after notes)
    - plan_check_cli.py: `forge-plan-check` — the thin argparse dispatcher over plan_staleness and plan_tracks (the only module importing both)
    - backlog_index.py: `forge-backlog-index` — renders the pinned 📋 Backlog Index body from live GitHub state (tiers, status lanes, trimming to the body limit) and writes it only when every guard passes; `--dry-run` prints the body and writes nothing
    - plan_staleness_gh.py: GitHub reads for `forge-plan-check` — the issue / comment / prerequisite-status / merged-PR / open-PR records and `GhSource`, the fail-closed `gh api` adapter behind plan_staleness's `GitHubSource` Protocol
@@ -145,6 +145,7 @@ documents the canonical agent shape (frontmatter, length budget,
 ownership model) — see [FOUNDATION §11](FOUNDATION.md#11-agent-boundary-protocol).
 
 - _TEMPLATE.md: symlink to `forge-docs/agent-authoring.md`, which holds the agent authoring template and ships to consumers; the path is kept because FOUNDATION, the audit and contributor docs name it. Editing this path edits the page. The underscore prefix excludes it from forge's own tooling, and both converters skip it by name, so no harness ever lists it as a spawnable agent
+- agent-design-checker.md: semantic reviewer for agent/skill doc changes — applies 10 design rules to diffs touching agents/ or skills/
 - design-checker.md: design review agent
 - docs-types-checker.md: docs and type-hint checker agent
 - documentation-rules.md: documentation-rules reporter (FOUNDATION §8) — kept at the writing point by the first agent-utility campaign (525k vs 571k new tokens on the docs bench task)
@@ -172,15 +173,15 @@ These files live under the package data so a source distribution carries them; t
 Slash-command skills auto-discovered by the Claude Code plugin. Each
 subdirectory holds a single SKILL.md:
 
-- caveman/: vendored terse-voice skill level 1 (Apache-2.0, © 2026 Julius Brussee — src/forge/data/VENDORED.md); /forge-caveman manual in Vibe
-- ultracave/: vendored terse-voice skill level 2 (same provenance)
-- megacave/: vendored terse-voice skill level 3 (same provenance)
+- terse/: vendored terse-voice skill level 1 (Apache-2.0, © 2026 Julius Brussee — src/forge/data/VENDORED.md); /forge-terse manual in Vibe
+- terse-max/: vendored terse-voice skill level 2 (same provenance)
 - c4/: build a C4 architecture model — reason out context/containers/components into c4.toml, then run forge-gen-c4
 - commit/: standard commit flow
 - fix/: invoke precommit-fixer to clear all pre-commit failures
 - memory-audit/: audit agent memory against the repo's rule surface
-- next/: clean up state and pick next task
+- next/: sync main, resume Requires:-linked sequences, pick next task
 - perf/: opt-in perf read-side — analyze ledgers/baseline, file findings as issues (report), re-check open performance issues (watch)
+- post-pr/: post-merge cleanup only — pr-watch digest, metrics record, branch pruning, post-pr triage
 - plan-batch/: coordinator that drafts several screened issues at once via drafter agents forbidden to mutate anything, relaying each draft for explicit validation
 - plan-issue/: human-validated planning for one issue — records a plan-validated execution spec + plan-ready label
 - pr/: full PR finalization flow
@@ -292,6 +293,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_hook_helpers.py: tests for _hook_helpers shared drift-check helper
    - test_post_merge.py: tests for post_merge (forge-post-merge CLI)
    - test_post_checkout.py: tests for post_checkout (forge-post-checkout CLI)
+   - test_post_pr_skill_split.py: migration test pinning the /forge-post-pr vs /forge-next skill split
    - test_install_labels.py: tests for install_labels
    - test_next_prep.py: tests for next_prep
    - test_emergency.py: tests for emergency (forge-emergency start/status/record-pr/end, claim/commit/release lifecycle, ledger parsing, TTL clamping)
@@ -349,7 +351,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_pr_watch_log.py: tests for pr_watch_log (alert append and read, flattening, comment cursor load and save)
    - test_backlog_index.py: tests for backlog_index (tier rendering, trimming to the body limit, title neutralising, write guards)
    - test_plan_staleness.py: tests for plan_staleness and plan_staleness_gh (`forge-plan-check` prerequisites, drift and overlap against a fake GitHub and a real throwaway repo; the adapter's fail-closed reads)
-   - test_plan_tracks.py: tests for plan_tracks (`forge-plan-check` tracks, current and merge-order checks against a fake GitHub and a probe stub)
+   - test_plan_tracks.py: tests for plan_tracks (`forge-plan-check` tracks, current, claimed and merge-order checks against a fake GitHub and a probe stub)
    - test_plan_check_cli.py: tests for plan_check_cli (`forge-plan-check` set subcommands' exit codes and dispatch)
    - test_pr_wrapup.py: tests for pr_wrapup (validate/compose/post lifecycle and the CLI)
    - test_pr_wrapup_compose.py: tests for pr_wrapup_compose (pure wrap-up rendering)
@@ -404,6 +406,10 @@ repos by `install-forge-claude-md` (guarded there by a README notice + the
 - agent-authoring.md: how to author an agent — required frontmatter and body sections, tool sets and model per role, the canonical skeleton (a symlink to the agent authoring template, which stays canonical at its own path for contributors)
 - agent-contracts.md: the contracts an agent obeys while it runs (reporter `verified-at:` header, evidence pack, report-by-exception, wait-for-helpers, guard-block rule, report-only) — shipped because the agent authoring template, which holds the authoring half, is not installed on either harness
 - token-optimization.md: token/cost runbook — provider cache pricing with source URLs, cache scope and `/clear`/compaction, forge cache-hazard audit, measurement, ranked levers
+- pr-emergency.md: the armed-`forge-emergency` publication path — human-armed only, what it defers, repayment after delivery (`/pr` Step 0.9 points here)
+- pr-stacked-and-base-sync.md: the base-sync gate verdicts, stacked-PR mechanics and the stranded-changelog check (`/pr` Step 0.5 points here)
+- pr-permissions.md: permission-rule promotion criteria and local settings tidying, shared by `/pr` Step 3.5 and `/next` Phase 1
+- pr-code-review.md: the offer-once contract for the billed `code-review` built-in and the triage contract for pasted findings (`/pr` Step 1 points here)
 
 ## Documentation (`docs/`)
 

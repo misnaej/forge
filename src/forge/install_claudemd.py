@@ -272,6 +272,10 @@ FORGE_DOCS_PAGES = (
     "instruction-compaction.md",
     "agent-contracts.md",
     "agent-authoring.md",
+    "pr-emergency.md",
+    "pr-stacked-and-base-sync.md",
+    "pr-permissions.md",
+    "pr-code-review.md",
     "agent-utility-campaigns.md",
 )
 FORGE_DOCS_README = "README.md"

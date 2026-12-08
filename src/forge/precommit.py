@@ -86,6 +86,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from forge import config, intake, pip_audit_json
+from forge.audit import agents as agents_audit
 from forge.audit.common import select_like_audit
 from forge.changelog import (
     changelog_version_findings,
@@ -1056,6 +1057,98 @@ def step_intake_check(repo_root: Path) -> StepResult:
         return StepResult(name="intake_check", passed=False, output=output)
     count = len(intake.discover(intake_dir))
     return StepResult(name="intake_check", passed=True, output=f"{count} entries OK")
+
+
+def step_agent_word_cap(repo_root: Path) -> StepResult:
+    """Fail the hook when any agent/skill doc exceeds the HARD word cap.
+
+    Opt-in (``default_on=False``) like the other dogfooded gates; forge
+    enables it via ``[tool.forge.precommit] enable``. The cap is
+    suite-enforced regardless; this step enforces it locally so an
+    over-cap doc never reaches CI. Runs in process and passes vacuously
+    when a repo has no agent or skill docs.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` failing on any HARD word-cap finding.
+    """
+    findings = agents_audit.word_cap_findings(repo_root)
+    if findings:
+        output = "\n".join(f"{f.path}: {f.message}" for f in findings)
+        return StepResult(name="agent_word_cap", passed=False, output=output)
+    return StepResult(
+        name="agent_word_cap",
+        passed=True,
+        output="all agent/skill docs under the hard word cap",
+    )
+
+
+def step_agent_design_check(repo_root: Path) -> StepResult:
+    """Run delegation-marker + semantic checks on changed agent/skill files.
+
+    Opt-in (``default_on=False``). Fires only when ``agents/`` or
+    ``skills/`` files are in the diff; runs the mechanical delegation-
+    marker resolution check from ``forge-audit-agents``. The semantic
+    review (10 rules) is delegated to the ``agent-design-checker`` agent
+    at PR finalization. Passes vacuously when no agent/skill files changed.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` failing on unresolved delegation markers in
+        changed files.
+    """
+    changed = _changed_agent_files(repo_root)
+    if not changed:
+        return StepResult(
+            name="agent_design_check",
+            passed=True,
+            output="no agent/skill files changed — skipped",
+            skipped=True,
+        )
+    findings = agents_audit.delegation_marker_findings(repo_root, changed)
+    if findings:
+        output = "\n".join(f"{f.path}: {f.message}" for f in findings)
+        return StepResult(name="agent_design_check", passed=False, output=output)
+    return StepResult(
+        name="agent_design_check",
+        passed=True,
+        output=(
+            f"{len(changed)} changed agent/skill file(s): delegation markers resolve"
+        ),
+    )
+
+
+def _changed_agent_files(repo_root: Path) -> list[Path]:
+    """Return agent/skill files changed vs the merge base.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        Absolute paths of changed agent/skill ``*.md`` files.
+    """
+    base = merge_base_with_head(repo_root, "origin/main")
+    if not base:
+        return []
+    result = subprocess.run(
+        ["git", "diff", "--name-only", f"{base}...HEAD"],
+        cwd=repo_root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    changed: list[Path] = []
+    for line in result.stdout.splitlines():
+        p = repo_root / line
+        if p.suffix == ".md" and (
+            "/agents/" in line or "/skills/" in line or line.startswith("agents/")
+        ):
+            changed.append(p)
+    return changed
 
 
 def step_commit_types_parity(repo_root: Path) -> StepResult:
@@ -3589,6 +3682,8 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
     StepDef("intake_check", step_intake_check),
     StepDef("cli_wiring", step_cli_wiring),
     StepDef("agent_doc", step_agent_doc),
+    StepDef("agent_word_cap", step_agent_word_cap, default_on=False),
+    StepDef("agent_design_check", step_agent_design_check, default_on=False),
     StepDef("commit_types_parity", step_commit_types_parity),
     StepDef("config_doc_check", step_config_doc_check),
     StepDef("vendored_integrity", step_vendored_integrity),

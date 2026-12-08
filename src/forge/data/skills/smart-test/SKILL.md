@@ -6,6 +6,13 @@ user-invocable: true
 
 # /forge:smart-test — change-scoped test run
 
+## Hard rules
+
+- **Fail-fast** — a lower depth must pass before a higher one runs.
+- **Never escalate past a failing depth** — fix and rerun first.
+- **`full` is the only no-false-negatives tier** — force it for broad refactors.
+- **Selection is approximate** — never report it as a coverage guarantee.
+
 Run the tests affected by the current change set at a chosen import depth,
 via the `forge-smart-test` CLI. Depth grows the blast radius: `0` runs only
 tests that import a changed module directly, `1` adds one import hop, `2`
@@ -42,7 +49,9 @@ pass before higher ones run (fail-fast).
      changed line (runtime links static analysis misses); needs a per-test
      map (`pytest --cov-context=test`). Enables `coverage_validate`.
    - `--from-commit-message` reads a `[depth-N]` / `[full]` directive from
-     `HEAD`'s message and overrides `--depth` (CI convenience).
+     the branch's own commits (`base..HEAD`, newest first — a base-merge
+     commit at the tip does not bury it) and overrides `--depth`; when no
+     directive is found the resolved tier is logged (CI convenience).
    - `--telemetry` samples RSS/CPU during the run via `forge-telemetry`
      (`code_health/telemetry.log` + `.png`; needs the `[telemetry]`
      extra — degrades to an unprofiled run when absent).

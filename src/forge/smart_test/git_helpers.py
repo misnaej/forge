@@ -191,9 +191,7 @@ def effective_base_ref(
 def head_commit_message(repo_root: Path) -> str:
     """Return ``HEAD``'s full commit message (subject + body).
 
-    Used by ``--from-commit-message`` to read a depth directive (e.g.
-    ``[depth-2]`` / ``[full]``) a CI job left in the commit. Returns an
-    empty string when there is no commit yet.
+    Returns an empty string when there is no commit yet.
 
     Args:
         repo_root: Git repo root.
@@ -202,6 +200,35 @@ def head_commit_message(repo_root: Path) -> str:
         The commit message, or ``""`` when unavailable.
     """
     return run_git("log", "-1", "--format=%B", cwd=repo_root, check=False)
+
+
+def commit_messages_in_range(repo_root: Path, base_ref: str) -> list[str]:
+    """Return the commit messages in ``base_ref..HEAD``, newest first.
+
+    The walk behind ``--from-commit-message``: a branch that syncs its
+    base by merging leaves a merge commit at ``HEAD`` whose body is
+    empty, so reading only ``HEAD``'s message misses a directive left in
+    an earlier commit of the branch. Scanning the whole range newest
+    first keeps a tip directive winning while a buried one still lands.
+    Merge-commit messages are scanned like any other. ``base_ref`` comes
+    from :func:`resolve_base_ref`, which never returns a flag-shaped
+    value, so the range argument cannot be option-injected.
+
+    Args:
+        repo_root: Git repo root.
+        base_ref: Ref the branch diverged from; the range is
+            ``base_ref..HEAD``.
+
+    Returns:
+        Full commit messages (subject + body), newest first; empty when
+        the range is empty or git cannot answer.
+    """
+    out = run_git(
+        "log", "--format=%x1e%B", f"{base_ref}..HEAD", cwd=repo_root, check=False
+    )
+    if not out:
+        return []
+    return [part.strip("\n") for part in out.split("\x1e") if part.strip("\n")]
 
 
 def _changed_files_all_sources(repo_root: Path, base_ref: str) -> set[str]:

@@ -168,6 +168,7 @@ PRE_PR_SLACK: Final = timedelta(days=1)
 #: Reporters every finalization pass runs once; their run counts give
 #: the review rounds.
 REPORTER_TYPES: Final = (
+    generated_name("agent-design-checker"),
     generated_name("design-checker"),
     generated_name("security-checker"),
     generated_name("docs-types-checker"),

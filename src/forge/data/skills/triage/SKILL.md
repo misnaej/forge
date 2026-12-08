@@ -6,6 +6,12 @@ user-invocable: true
 
 # Issue Triage
 
+## Hard rules
+
+- **Delegate all backlog mutation to `forge:issue-triage`**.
+- **Default to triage mode** when `$ARGUMENTS` is empty.
+- **GitHub is the canonical backlog** — never write a markdown backlog file.
+
 Run the `issue-triage` agent to manage the issue backlog:
 
 ```

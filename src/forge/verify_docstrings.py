@@ -504,7 +504,6 @@ class DocstringVerifier(ast.NodeVisitor):
                 continue
             params.append(arg.arg)
 
-        # *args
         if args.vararg:
             params.append(f"*{args.vararg.arg}")
 
@@ -607,7 +606,6 @@ class DocstringVerifier(ast.NodeVisitor):
         # Check if function has return statements with values
         has_return_value = self._has_return_value(node)
 
-        # Check if docstring has Returns section
         has_returns_section = _has_section(docstring, "Returns", "Return")
 
         # If function returns None explicitly or has no return
@@ -882,9 +880,7 @@ class DocstringVerifier(ast.NodeVisitor):
             True if function has @pytest.fixture decorator.
         """
         for decorator in node.decorator_list:
-            # Unwrap call form: @pytest.fixture(scope=...) → inspect the func
             target = decorator.func if isinstance(decorator, ast.Call) else decorator
-            # Handle @pytest.fixture / @pytest.fixture(...)
             if (
                 isinstance(target, ast.Attribute)
                 and isinstance(target.value, ast.Name)
@@ -892,7 +888,6 @@ class DocstringVerifier(ast.NodeVisitor):
                 and target.attr == "fixture"
             ):
                 return True
-            # Handle direct @fixture / @fixture(...) (if imported as fixture)
             if isinstance(target, ast.Name) and target.id == "fixture":
                 return True
         return False
@@ -930,7 +925,6 @@ class DocstringVerifier(ast.NodeVisitor):
         if non_pytest_params:
             return False  # Has real parameters, needs Args section
 
-        # Check if body is simple (< 5 statements excluding docstring)
         body_statements = len(node.body)
 
         # Filter out docstring

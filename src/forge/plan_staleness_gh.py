@@ -50,7 +50,8 @@ class Issue:
 
     ``author`` is the login that opened the issue — what the §14
     eligibility rule asks about — and is empty when GitHub reports none
-    (a deleted account).
+    (a deleted account). ``state`` is ``open`` or ``closed``; the open
+    listing always reports ``open``.
     """
 
     number: int
@@ -61,6 +62,7 @@ class Issue:
     title: str = ""
     updated_at: str = ""
     author: str = ""
+    state: str = "open"
 
 
 @dataclass(frozen=True)
@@ -296,7 +298,7 @@ class GhSource:
                 f"repos/{{owner}}/{{repo}}/issues/{number}",
                 "--jq",
                 '{number, body: (.body // ""), labels: [.labels[].name], created_at,'
-                ' author: (.user.login // "")}',
+                ' state, author: (.user.login // "")}',
             )
         )
         if data is None:
@@ -308,6 +310,7 @@ class GhSource:
                 labels=tuple(str(n) for n in data["labels"]),
                 created_at=str(data["created_at"]),
                 author=str(data.get("author") or ""),
+                state=str(data.get("state") or "open"),
             )
         except (KeyError, TypeError, ValueError):
             return None

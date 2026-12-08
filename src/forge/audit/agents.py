@@ -54,6 +54,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from forge.audit.common import (
     Finding,
@@ -81,15 +82,20 @@ logger = logging.getLogger(__name__)
 
 
 # Length thresholds — see agents/_TEMPLATE.md "Length budget".
-WORD_CAP_HIGH = 1500  # Above this → HIGH severity finding.
-WORD_CAP_MEDIUM = 800  # Above this → MEDIUM finding (trim candidate).
+WORD_CAP_HIGH = 1500  # HARD ceiling: above → HIGH finding, test-enforced.
+WORD_CAP_MEDIUM = 800  # SOFT ceiling: above → MEDIUM finding, advisory only.
+
+#: The template-mandated "Output style (always)" block is boilerplate, not
+#: authored content — excluded from both agent and skill budgets.
+_OUTPUT_STYLE_RE: Final = re.compile(
+    r"(?ms)^## Output style \(always\)\n.*?(?=^## |\Z)"
+)
 
 # Minimum substring length (in whitespace-split tokens) that counts as
 # "shared" between an agent body and FOUNDATION.md or another agent.
 # Smaller → more false positives on common phrases. Larger → misses
 # partial restatements. 8 is one clause / short sentence.
 SHARED_TOKEN_MIN = 8
-
 REQUIRED_FRONTMATTER_KEYS = ("name", "description", "tools", "model")
 REQUIRED_SECTIONS = (
     "Workflow",
@@ -100,18 +106,19 @@ REQUIRED_SECTIONS = (
 )
 REPORTER_FORBIDDEN_TOOLS = ("Write", "Edit")
 
+
 # Explicit allowlist of agent names subject to the reporter-agent contracts
 # (no mutating tools; emit `verified-at:` header). Heuristic detection via
 # description text fails on phrases like "does not fix" or "Verify and fix"
 # (negations / hybrid verbs) — name-based classification is unambiguous and
 # matches the agents `_TEMPLATE.md` calls out as reporters.
 REPORTER_AGENT_NAMES = (
+    "agent-design-checker",
     "design-checker",
     "docs-types-checker",
     "knowledge-search",
     "security-checker",
 )
-
 # Reporter-shape agents that legitimately mutate as part of producing an
 # artifact (see _TEMPLATE.md "Tool sets per role" → Reporter-with-artifact).
 # These agents still emit the `verified-at:` header (their report IS the
@@ -220,7 +227,6 @@ def _split_frontmatter(text: str) -> tuple[dict[str, str | tuple[str, ...]], str
                 fm[key] = value
                 i += 1
                 continue
-            # Multi-line list collection.
             items: list[str] = []
             i += 1
             while i < len(lines) and (
@@ -273,10 +279,7 @@ def _check_word_count(agent: AgentDoc) -> list[Finding]:
     """
     # The required "Output style (always)" block is template-mandated
     # boilerplate, not authored content — exclude it from the budget.
-    body = re.sub(
-        r"(?ms)^## Output style \(always\)\n.*?(?=^## |\Z)", "", agent.body_no_code
-    )
-    count = instruction_word_count(body)
+    count = instruction_word_count(_OUTPUT_STYLE_RE.sub("", agent.body_no_code))
     if count > WORD_CAP_HIGH:
         return [
             Finding(
@@ -285,8 +288,9 @@ def _check_word_count(agent: AgentDoc) -> list[Finding]:
                 path=agent.path,
                 line=0,
                 message=(
-                    f"word_count={count} exceeds hard cap {WORD_CAP_HIGH} "
-                    "— trim required (see forge-docs/agent-authoring.md)"
+                    f"word_count={count} exceeds HARD ceiling {WORD_CAP_HIGH} "
+                    "(test-enforced — fails the suite); trim required "
+                    "(see forge-docs/agent-authoring.md)"
                 ),
             )
         ]
@@ -298,8 +302,8 @@ def _check_word_count(agent: AgentDoc) -> list[Finding]:
                 path=agent.path,
                 line=0,
                 message=(
-                    f"word_count={count} above ceiling {WORD_CAP_MEDIUM} "
-                    "— trim candidate"
+                    f"word_count={count} above SOFT ceiling {WORD_CAP_MEDIUM} "
+                    "(advisory warning, never fails) — trim candidate"
                 ),
             )
         ]
@@ -575,6 +579,47 @@ def _check_section_order(agent: AgentDoc) -> list[Finding]:
                 + " (see _TEMPLATE.md)"
             ),
         ),
+    ]
+
+
+# ``forge:<name>`` markers name other agents/skills in prose; every converter
+# rewrites them to the harness prefix at generation time. A marker naming a
+# non-existent agent is a dead reference — the reader cannot resolve it.
+_DELEGATION_MARKER_RE: Final = re.compile(r"forge:([a-z][a-z0-9-]*)")
+
+#: Agent names that legitimately appear as ``forge:`` markers but are not
+#: agent files (e.g. skill names referenced in prose).
+_KNOWN_NON_AGENT_MARKERS: Final = frozenset()
+
+
+def _check_delegation_markers(
+    agent: AgentDoc, known_agents: frozenset[str]
+) -> list[Finding]:
+    """Flag ``forge:`` markers naming agents that do not exist.
+
+    Args:
+        agent: Parsed agent doc.
+        known_agents: Stems of all known agent files (shipped + consumer).
+
+    Returns:
+        One MEDIUM finding per unresolved marker, with the marker text.
+    """
+    markers = set(_DELEGATION_MARKER_RE.findall(agent.body_no_code))
+    unknown = sorted(m for m in markers if m not in known_agents)
+    if not unknown:
+        return []
+    return [
+        Finding(
+            audit="agents",
+            severity=Severity.MEDIUM,
+            path=agent.path,
+            line=0,
+            message=(
+                "delegation marker(s) name no known agent: "
+                + ", ".join(f"forge:{m}" for m in unknown)
+                + " — every forge: marker must resolve to an existing agent"
+            ),
+        )
     ]
 
 
@@ -954,6 +999,7 @@ def _per_agent_findings(
     foundation_ngrams: set[str],
     reporters: frozenset[str],
     artifact_reporters: frozenset[str],
+    known_agents: frozenset[str] | None = None,
 ) -> list[Finding]:
     """Run every per-agent check and return the combined finding list.
 
@@ -962,6 +1008,8 @@ def _per_agent_findings(
         foundation_ngrams: Pre-computed FOUNDATION n-grams.
         reporters: Effective reporter names.
         artifact_reporters: Effective reporter-with-artifact names.
+        known_agents: Stems of all known agent files; ``None`` skips the
+            delegation-marker check.
 
     Returns:
         Flat list of findings, in check order.
@@ -992,6 +1040,8 @@ def _per_agent_findings(
     findings.extend(_check_required_sections(agent))
     findings.extend(_check_section_order(agent))
     findings.extend(_check_foundation_restatements(agent, foundation_ngrams))
+    if known_agents is not None:
+        findings.extend(_check_delegation_markers(agent, known_agents))
     return findings
 
 
@@ -1032,7 +1082,9 @@ def _check_skill_word_count(path: str, body: str) -> list[Finding]:
     Returns:
         Zero or one finding, at the same severities as an agent doc.
     """
-    count = instruction_word_count(body)
+    # The "Output style (always)" block is template boilerplate — strip it
+    # from skill counts too, so the two budgets measure the same thing.
+    count = instruction_word_count(_OUTPUT_STYLE_RE.sub("", body))
     if count > WORD_CAP_HIGH:
         return [
             Finding(
@@ -1041,8 +1093,9 @@ def _check_skill_word_count(path: str, body: str) -> list[Finding]:
                 path=path,
                 line=0,
                 message=(
-                    f"word_count={count} exceeds hard cap {WORD_CAP_HIGH} "
-                    "— skill instructions load in full on every invocation"
+                    f"word_count={count} exceeds HARD ceiling {WORD_CAP_HIGH} "
+                    "(test-enforced — fails the suite) — skill instructions "
+                    "load in full on every invocation"
                 ),
             )
         ]
@@ -1054,8 +1107,8 @@ def _check_skill_word_count(path: str, body: str) -> list[Finding]:
                 path=path,
                 line=0,
                 message=(
-                    f"word_count={count} above ceiling {WORD_CAP_MEDIUM} "
-                    "— trim candidate"
+                    f"word_count={count} above SOFT ceiling {WORD_CAP_MEDIUM} "
+                    "(advisory warning, never fails) — trim candidate"
                 ),
             )
         ]
@@ -1135,6 +1188,51 @@ def _render_summary(agents: list[AgentDoc], findings: list[Finding]) -> str:
     return header + "\n" + "\n".join(rows)
 
 
+def word_cap_findings(root: Path) -> list[Finding]:
+    """Return the HARD word-cap findings over every agent and skill file.
+
+    Only the word ceiling is checked — the other audit findings stay
+    non-blocking and suite-enforced. Used by the ``agent_word_cap``
+    pre-commit step so an over-cap doc fails locally, not in CI.
+
+    Args:
+        root: Repo root.
+
+    Returns:
+        One HIGH finding per agent/skill file over :data:`WORD_CAP_HIGH`.
+    """
+    findings: list[Finding] = []
+    for path in _iter_agent_files(root):
+        findings.extend(_check_word_count(_parse_agent(path, root)))
+    skill_findings, _ = _skill_findings(root)
+    findings.extend(skill_findings)
+    return [f for f in findings if f.severity is Severity.HIGH]
+
+
+def delegation_marker_findings(root: Path, paths: list[Path]) -> list[Finding]:
+    """Return delegation-marker findings for the given agent files only.
+
+    Used by the ``agent_design_check`` pre-commit step, which scopes to
+    changed files rather than the full set.
+
+    Args:
+        root: Repo root.
+        paths: Absolute paths of agent files to check.
+
+    Returns:
+        MEDIUM findings for ``forge:`` markers naming no known agent.
+    """
+    all_paths = _iter_agent_files(root)
+    known = frozenset(Path(p).stem for p in all_paths)
+    findings: list[Finding] = []
+    for p in paths:
+        if not p.is_file():
+            continue
+        agent = _parse_agent(p, root)
+        findings.extend(_check_delegation_markers(agent, known))
+    return findings
+
+
 def run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int:
     """Walk every agent file and emit findings to ``code_health/audit_agents.log``.
 
@@ -1205,10 +1303,13 @@ def run(scope: Scope, roots: list[Path], config: AgentsConfig) -> int:
     agents = [_parse_agent(p, root) for p in agent_paths]
 
     reporters, artifact_reporters = _effective_reporter_sets(root)
+    known_agents = frozenset(Path(a.path).stem for a in agents)
     findings = []
     for agent in agents:
         findings.extend(
-            _per_agent_findings(agent, foundation_ngrams, reporters, artifact_reporters)
+            _per_agent_findings(
+                agent, foundation_ngrams, reporters, artifact_reporters, known_agents
+            )
         )
     findings.extend(_cross_agent_duplicate_findings(agents))
 

@@ -9,23 +9,23 @@
 [skills]
 names = [
     "c4",
-    "caveman",
     "commit",
     "fix",
-    "megacave",
     "memory-audit",
     "next",
     "perf",
     "plan-batch",
     "plan-issue",
+    "post-pr",
     "pr",
     "pr-comments",
     "report-to-forge",
     "sentinel",
     "smart-test",
+    "terse",
+    "terse-max",
     "test",
     "triage",
-    "ultracave",
 ]
 
 [hooks]
@@ -72,6 +72,7 @@ names = [
 
 [agents]
 names = [
+    "agent-design-checker",
     "design-checker",
     "docs-types-checker",
     "documentation-rules",

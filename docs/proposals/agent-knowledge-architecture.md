@@ -117,14 +117,14 @@ not belong there.
 
 | # | Content | Words | Who acts on it | Confidence | Harness |
 |---|---|---|---|---|---|
-| E1 | `FOUNDATION.md` §6 "Squash-merge messages" and "PR descriptions" | 454 | One role. §3 forbids anyone else: "PR descriptions or squash messages → `forge-pr-manager`" | High. One clause must stay for all: a close keyword closes the whole issue, which planning roles also rely on | Both |
-| E2 | `FOUNDATION.md` §9 "Logging Pattern" | 157 | Only a repo that adopted `common.logging`. The compaction doc names this exact case ("a logging convention with the module"). Forge spends 74 more words in `CLAUDE.md` saying it does not apply | High | Both |
-| E3 | `FOUNDATION.md` §15 "Runtime Context Awareness" | 342 | Whoever writes a forge tool, hook or step. The decision rule matters to skills that self-skip, but see M9: an agent cannot evaluate the predicate | Medium | Both |
-| E4 | `FOUNDATION.md` §11 "Canonical agent shape" and "Claude Code hook path convention"; §16 | 472 | Whoever authors an agent, hook or wrapper | Medium | Both |
-| E5 | `FOUNDATION.md` §14 label schema, Backlog Index, plan-readiness mechanics, decision trail | about 800 of 980 | `forge-issue-triage` and the three planning skills. The label list is a complete enumeration, which the compaction doc says moves | Medium. The untrusted-text rule and the `Requires:` rule are universal and stay | Both |
-| E6 | `FOUNDATION.md` §18 "Cost Goals" | 286 | Three reviewers and one optimizer agent; the section itself calls it "a review lens" | Medium | Both |
-| E7 | `CLAUDE.md` single-role or rationale-only bullets: closed-issue tier labels (50), `forge-internal` (182), `needs-forge-report` (76), hook version sidecar (87), `pip_audit` history (98), `docstring_coverage` (31), CLI wiring (148) | 672, 27% of the file | The triage wrapper, or nobody at decision time: the CLI-wiring rule is enforced by a step whose failure message can carry it, which is what `CLAUDE.md`'s own first bullet asks for | High for the count, medium for each move | Both (flattened into `AGENTS.md`) |
-| E8 | `skills/pr/SKILL.md`: emergency short-circuit (196), stacked PRs (128), `code-review` offer (192 plus one paragraph of Step 2), permission promotion (285) | about 850 of 4863 | Paid on every `/forge-pr` run; each applies to a minority of runs | High for the count | Both; two of the four steps name Claude Code features and are dead weight on Vibe |
+| E1 ✓ | `FOUNDATION.md` §6 "Squash-merge messages" and "PR descriptions" | 454 | One role. §3 forbids anyone else: "PR descriptions or squash messages → `forge-pr-manager`" | High. One clause must stay for all: a close keyword closes the whole issue, which planning roles also rely on | Both |
+| E2 ✓ | `FOUNDATION.md` §9 "Logging Pattern" | 157 | Only a repo that adopted `common.logging`. The compaction doc names this exact case ("a logging convention with the module"). Forge spends 74 more words in `CLAUDE.md` saying it does not apply | High | Both |
+| E3 ✓ | `FOUNDATION.md` §15 "Runtime Context Awareness" | 342 | Whoever writes a forge tool, hook or step. The decision rule matters to skills that self-skip, but see M9: an agent cannot evaluate the predicate | Medium | Both |
+| E4 ✓ | `FOUNDATION.md` §11 "Canonical agent shape" and "Claude Code hook path convention"; §16 | 472 | Whoever authors an agent, hook or wrapper | Medium | Both |
+| E5 ✓ | `FOUNDATION.md` §14 label schema, Backlog Index, plan-readiness mechanics, decision trail | about 800 of 980 | `forge-issue-triage` and the three planning skills. The label list is a complete enumeration, which the compaction doc says moves | Medium. The untrusted-text rule and the `Requires:` rule are universal and stay | Both |
+| E6 ✓ | `FOUNDATION.md` §18 "Cost Goals" | 286 | Three reviewers and one optimizer agent; the section itself calls it "a review lens" | Medium | Both |
+| E7 ✓ | `CLAUDE.md` single-role or rationale-only bullets: closed-issue tier labels (50), `forge-internal` (182), `needs-forge-report` (76), hook version sidecar (87), `pip_audit` history (98), `docstring_coverage` (31), CLI wiring (148) | 672, 27% of the file | The triage wrapper, or nobody at decision time: the CLI-wiring rule is enforced by a step whose failure message can carry it, which is what `CLAUDE.md`'s own first bullet asks for | High for the count, medium for each move | Both (flattened into `AGENTS.md`) |
+| E8 ✓ | `skills/pr/SKILL.md`: emergency short-circuit (196), stacked PRs (128), `code-review` offer (192 plus one paragraph of Step 2), permission promotion (285) | about 850 of 4863 | Paid on every `/forge-pr` run; each applies to a minority of runs | High for the count | Both; two of the four steps name Claude Code features and are dead weight on Vibe |
 
 **What it costs.** E1–E6 are about 2500 of FOUNDATION's 8917 words, paid by
 every session and every subagent in every consumer repo. Not all of it can
@@ -189,11 +189,11 @@ Measured against the destinations table in the compaction doc.
 | # | Content | Is in | Belongs in | Confidence | Harness |
 |---|---|---|---|---|---|
 | L1 | Run-time imperatives for reporters (see F1) | `agents/_TEMPLATE.md`, an author-time document of 2565 words that also holds the frontmatter table, the skeleton and model tiering | A run-time contract that is installed with the agents, or the agent docs themselves; the template keeps the author-time half | High | Both |
-| L2 | A CI workflow recipe and a flag table (`skills/smart-test/SKILL.md`, "CI recipe" and step 2) | A skill loaded to run tests locally | `forge-docs/ci-recipe.md`, which §15 calls "the one shipped CI recipe", and `forge-smart-test --help`. The skill's YAML already differs from the shipped recipe (`--from-commit-message` against `--depth 2`) | High | Both |
-| L3 | Permission-rule policy: what to promote, what never to (`skills/pr/SKILL.md` Step 3.5) and what to tidy (`skills/next/SKILL.md` step 4) | Two skills | One referenced page, each skill keeping its trigger sentence | Medium | Claude Code only; the text still ships to Vibe |
-| L4 | Rationale and version history: "(since v1.1.3)", "Configurable since v2.3.0", the hook sidecar explanation | `CLAUDE.md`, always loaded | A referenced page. §8 also asks that prose describe current state, not history | High | Both |
-| L5 | Cookbook text a tool or a page already owns: the OWASP table and pattern lists in `agents/security-checker.md` (`docs/security.md` is its stated source of truth); docstring format examples in `agents/docs-types-checker.md:148-220` | Agent docs at 893 and 1050 words, both over the 800 ceiling | The referenced page, or nowhere: a model already knows Google-style docstrings | Medium | Both |
-| L6 | A decision stated weaker in a lower layer: `skills/pr/SKILL.md:587` "Do NOT auto-merge unless the user explicitly asks" | A skill | Nowhere. §2 already says merging is the user's action and `block_pr_merge` blocks it; the skill's wording implies an agent may merge when asked | High | Both |
+| L2 ✓ | A CI workflow recipe and a flag table (`skills/smart-test/SKILL.md`, "CI recipe" and step 2) | A skill loaded to run tests locally | `forge-docs/ci-recipe.md`, which §15 calls "the one shipped CI recipe", and `forge-smart-test --help`. The skill's YAML already differs from the shipped recipe (`--from-commit-message` against `--depth 2`) | High | Both |
+| L3 ✓ | Permission-rule policy: what to promote, what never to (`skills/pr/SKILL.md` Step 3.5) and what to tidy (`skills/next/SKILL.md` step 4) | Two skills | One referenced page, each skill keeping its trigger sentence | Medium | Claude Code only; the text still ships to Vibe |
+| L4 ✓ | Rationale and version history: "(since v1.1.3)", "Configurable since v2.3.0", the hook sidecar explanation | `CLAUDE.md`, always loaded | A referenced page. §8 also asks that prose describe current state, not history | High | Both |
+| L5 ✓ | Cookbook text a tool or a page already owns: the OWASP table and pattern lists in `agents/security-checker.md` (`docs/security.md` is its stated source of truth); docstring format examples in `agents/docs-types-checker.md:148-220` | Agent docs at 893 and 1050 words, both over the 800 ceiling | The referenced page, or nowhere: a model already knows Google-style docstrings | Medium | Both |
+| L6 ✓ | A decision stated weaker in a lower layer: `skills/pr/SKILL.md:587` "Do NOT auto-merge unless the user explicitly asks" | A skill | Nowhere. §2 already says merging is the user's action and `block_pr_merge` blocks it; the skill's wording implies an agent may merge when asked | High | Both |
 
 ### Class 6 — Unowned, orphaned, or false
 
@@ -350,6 +350,57 @@ what is true now is here.
   ships with the compaction increment, because four skills still violate
   the cap today and the test would redden the suite until they are under
   it.
+- **E1** — FOUNDATION §6 keeps the close-keyword rule and the squash
+  content rules; the description mechanics (ceiling, sections, Summary
+  lead) and the squash word limits, fences and posting mechanics moved to
+  the `/forge-pr` skill spine.
+- **E2** — §9 keeps the entry-point rule and the forbidden forms; the full
+  logging pattern moved to `forge-docs/configuration.md` "Logging
+  convention", and forge's `CLAUDE.md` names its entry point with a
+  pointer, as §9 requires.
+- **E3** — §15 keeps the decision rule; the predicate list and the
+  divergent-behavior definition moved to `forge-docs/configuration.md`
+  "Runtime context".
+- **E4** — §11 and §16 keep the boundary rules (ownership split, the HARD
+  1500 / SOFT 800 ceilings named as different kinds, the prefix rule) and
+  point to `forge-docs/agent-authoring.md` for the template, tool sets and
+  the A/B/C extension patterns.
+- **E5** — the label schema enumeration moved to
+  `forge-docs/backlog-tracks.md` "Label schema", with a pointer in the
+  `forge-issue-triage` agent doc; the `Requires:` and untrusted-text
+  rules stay in §14.
+- **E6** — §18 keeps the three goals and the review-lens rule; the ratio
+  definitions moved to `forge-docs/metrics.md` and
+  `forge-docs/token-optimization.md`.
+- **E7** — the triage bullets (`forge-internal`, `needs-forge-report`,
+  closed-issue tier labels) moved to the `issue-triage-forge` wrapper,
+  which owns them; version-history clauses were stripped from
+  `CLAUDE.md` per §8's current-state rule.
+- **E8** — the four pr-skill steps moved to four `forge-docs/pr-*.md`
+  pages (emergency, stacked/base-sync, permissions, code-review), each
+  with its own ceiling; the skill keeps rule-stating pointers and is
+  under the 1500-word HARD ceiling.
+- **L2** — the smart-test skill's CI block now uses the same flags as the
+  shipped recipe and points at `forge-docs/ci-recipe.md`.
+- **L3** — permission policy consolidated into
+  `forge-docs/pr-permissions.md`, shared by `/forge-pr` and `/forge-next`,
+  each keeping its trigger sentence.
+- **L4** — the "(since v…)" clauses are stripped from `CLAUDE.md`.
+- **L5** — the over-800 agent docs got the advisory trim (single-run
+  cookbook moved or pointed at its owning page); the SOFT ceiling stays
+  advisory, never failing.
+- **L6** — the "Do NOT auto-merge" line is deleted from the pr skill;
+  §2 owns merging and `block_pr_merge` enforces it.
+- **G2** — the compaction moved single-role passages into role docs and
+  on-demand pages, and every pointer states the rule it names, so no
+  agent reaches a rule only through a link.
+- **G7** — shipped agent and skill docs now carry a `## Hard rules` block
+  at the very top (the enforceable contract) with procedure below, and
+  author-time guidance stays in the template and forge-docs pages.
+- **G8, test half** — the four over-cap skills are under the 1500-word
+  HARD ceiling and `test_shipped_skills_stay_under_word_hard_cap` fails
+  the suite on any violation, beside the agent cap test; the audit names
+  HARD (test-enforced) vs SOFT (advisory) ceilings in its findings.
 
 ## Part 2 — Goals
 
@@ -380,12 +431,12 @@ check.
 | # | Goal | Checkable form | Measured by |
 |---|---|---|---|
 | G1 | **One owner per rule.** A rule is stated in full once. Every other mention is one clause plus the owner's name | Each numeric limit, section list, label list and output format has one declared owner; a second full statement is a finding. Start with what is cheap to detect: numbers and literal formats that also exist as code constants (45, 300, the summary labels, the reply forms) | New check. The existing 8-word overlap cannot do it. Baseline: R1–R12 |
-| G2 | **Reach equals the acting set.** Every role that acts on an imperative loads it without following a pointer | For each agent doc: no link whose target is another agent's doc or a skill is the only statement of a rule the agent must apply. For each shipped agent that a repo wraps: count call sites that bypass the wrapper | New check for the first half. The second is a grep today: 8 call sites (F3). Otherwise unmeasurable; a role-by-rule table would have to be kept by hand |
+| G2 ✓ | **Reach equals the acting set.** Every role that acts on an imperative loads it without following a pointer | For each agent doc: no link whose target is another agent's doc or a skill is the only statement of a rule the agent must apply. For each shipped agent that a repo wraps: count call sites that bypass the wrapper | New check for the first half. The second is a grep today: 8 call sites (F3). Otherwise unmeasurable; a role-by-rule table would have to be kept by hand |
 | G3 | **Cost follows audience.** Always-loaded text is acted on by two or more roles, in a repo that opted into nothing | Each `##`/`###` section of `FOUNDATION.md` carries a declared audience (all, or named roles); a single-role section over a small word limit is a finding. The same test for each step of a skill: runs on most invocations, or sits behind a pointer | Extend `tests/test_foundation_budget.py` to report words per section (the per-section table in this audit took one short script). Audience itself is unmeasurable without the declaration |
 | G4 | **Mechanical before prose.** An instruction whose inputs are the tree, GitHub state or caller text is a command; prose keeps only the judgment and names it | Count raw `gh` and `git` command lines inside fenced blocks of agents and skills; the count only goes down. Each remaining one names the judgment it serves | New check; baseline not taken (see "Not settled"). The design-checker lens covers new diffs only |
 | G5 | **A pointer resolves where it is read.** Every link, path, section name, hook name and CLI name in a shipped document resolves from the generated location, in a repo that has only what forge installs | Resolve every markdown link from each harness's generated agent and skill locations against the installed file set, or forbid relative links in shipped docs and require root-relative paths into the installed set; resolve every `§N "name"` against FOUNDATION's headings and bold leads | New check, a natural extension of `verify-forge-agent-doc`. Baseline: 0 of 58 links on either harness, 84 of 85 section names |
 | G6 | **An enforcement claim is true.** "X refuses", "X blocks", "CI scans" names a thing that exists and does that | Existence is checkable: the named hook is in `hooks.toml`, the named CLI in `[project.scripts]`, the named test on disk. The verb is not; the durable fix is to render such sentences from the constant or the tool's own output rather than write them | Existence: new check. Verb: unmeasurable today. Baseline: O2, O3, O4, R1 |
-| G7 | **One layer per document.** Author-time guidance, run-time contract, policy and mechanics do not share a file | `_TEMPLATE.md` holds no sentence an agent must obey at run time; whatever an agent must obey is in a file installed beside it. A skill holds no CI recipe or flag table | Partly `forge-audit-agents` (required sections). The run-time/author-time split needs a new check or a file split that makes it structural |
+| G7 ✓ | **One layer per document.** Author-time guidance, run-time contract, policy and mechanics do not share a file | `_TEMPLATE.md` holds no sentence an agent must obey at run time; whatever an agent must obey is in a file installed beside it. A skill holds no CI recipe or flag table | Partly `forge-audit-agents` (required sections). The run-time/author-time split needs a new check or a file split that makes it structural |
 | G8 | **Budgets count once and bite where they say.** One document, one count; a ceiling is set by decision, not by the current size | The audit skips generated copies of a source it already read. The skill hard cap is tested the way the agent cap is. A ceiling within a few percent of the page it guards is reported | Fix to `forge-audit-agents`; one more test beside `tests/audit/test_agents.py:529`; a report line in `tests/test_foundation_budget.py` |
 | G9 | **A local override is structure, not memory.** Where a repo diverges from a shipped agent, the divergence is a config key the CLI reads (§16 Pattern C) or a wrapper every call site reaches | No always-loaded sentence contradicts a shipped agent doc or a shipped prompt. Detectable case by case, not in general | Unmeasurable in general. Baseline: F3, F4 |
 | G10 | **Removal reaches the rule surface.** When a mechanism is deleted, no instruction still names it | A short list of retired names (commands, labels, features) grepped across the surface in pre-commit; an entry is added in the PR that removes the mechanism (§7 "A change removes what it supersedes") | New check. Baseline: the plugin, named in at least five rule-surface files (O5, O6) |

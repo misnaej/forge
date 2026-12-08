@@ -27,7 +27,9 @@ from tests._plan_fakes import (
     make_open_issue,
     make_open_pr,
     pr_head,
+    pr_opened_comment,
     report_lines,
+    taken_up_comment,
 )
 
 
@@ -525,6 +527,94 @@ def test_current_verdict_for_only_generated_or_shared_changes(path: str) -> None
     assert report_lines(report, "current: #10") == [
         "current: #10 only generated or shared files changed since filing"
     ]
+
+
+# --------------------------------------------------------------------------
+# claimed
+# --------------------------------------------------------------------------
+
+
+def _claimed_issue(number: int, *comments: Comment) -> Issue:
+    """Build an open plan-ready issue carrying *comments* after its plan.
+
+    Args:
+        number: Issue number.
+        *comments: Extra comments (claim markers) on the issue.
+
+    Returns:
+        The issue.
+    """
+    issue = make_open_issue(number, "src/x/a.py", labels=(ps.PLAN_READY,))
+    return replace(issue, comments=(*issue.comments, *comments))
+
+
+def test_claimed_lists_active_stale_stranger_and_unclaimed_across_issues() -> None:
+    """Behavior: each open issue's claim state under its own ``issue:`` line."""
+    active = _claimed_issue(1, taken_up_comment(cid=11, branch="feat/a"))
+    stale = _claimed_issue(
+        2,
+        taken_up_comment(cid=21),
+        pr_opened_comment(cid=22, when="2026-12-03T10:00:00Z"),
+    )
+    stranger = _claimed_issue(3, taken_up_comment(cid=31, author="stranger"))
+    free = _claimed_issue(4)
+    gh = FakeGitHub(
+        open_listing=[active, stale, stranger, free],
+        permissions={**PLAN_PERMISSIONS, "stranger": "read"},
+    )
+
+    claimed, report = pt.collect_claims(gh)
+
+    assert claimed == [pt.ClaimedIssue(1, "maintainer", "2026-12-01", "feat/a")]
+    assert report.exit_code == ps.EXIT_FINDING
+    assert report_lines(report, "claimed: #1") == [
+        "claimed: #1 taken up by maintainer on 2026-12-01 — in execution"
+    ]
+    assert any("stale claim: comment 21" in line for line in report.lines)
+    assert any("ignored marker comment 31" in line for line in report.lines)
+    assert report_lines(report, "claim: #4") == ["claim: #4 is unclaimed"]
+
+    full = pt.check_claimed(gh)
+    assert report_lines(full, "claimed:")[-1] == "claimed: 1 issue(s) in execution"
+
+
+def test_claimed_with_explicit_numbers_reads_each_issue() -> None:
+    """Behavior: named issues are checked via issue()/comments(), not the listing."""
+    issue = _claimed_issue(5, taken_up_comment(cid=51))
+    gh = FakeGitHub(
+        open_listing=[],
+        issues={5: issue},
+        comment_lists={5: list(issue.comments)},
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    claimed, report = pt.collect_claims(gh, [5])
+
+    assert [c.number for c in claimed] == [5]
+    assert report.exit_code == ps.EXIT_FINDING
+
+
+def test_claimed_unknown_when_the_listing_or_an_issue_cannot_be_read() -> None:
+    """Behavior: an unreadable open listing or named issue exits 2, never free."""
+    gh = FakeGitHub(permissions=PLAN_PERMISSIONS)
+
+    _, report = pt.collect_claims(gh)
+    assert report.exit_code == ps.EXIT_UNKNOWN
+    _, report_named = pt.collect_claims(gh, [9])
+    assert report_named.exit_code == ps.EXIT_UNKNOWN
+
+
+def test_claimed_unknown_when_a_marker_authors_access_is_unreadable() -> None:
+    """Behavior: a marker by an unlookupable author is unknown, not a claim."""
+    gh = FakeGitHub(
+        open_listing=[_claimed_issue(7, taken_up_comment(cid=71, author="ghost"))],
+        permissions=PLAN_PERMISSIONS,
+    )
+
+    claimed, report = pt.collect_claims(gh)
+
+    assert claimed == []
+    assert report.exit_code == ps.EXIT_UNKNOWN
 
 
 # --------------------------------------------------------------------------

@@ -17,6 +17,12 @@ Orchestrator for the full PR lifecycle: delegates verification to the three chec
 
 **Checkers and ad-hoc verifiers are report-only** per the `forge-docs/agent-contracts.md` "Report-only toward the repo and the PR"; remediation returns here (see Scope Boundaries), and they never post to the PR.
 
+## Hard rules
+
+- **Never merge PRs** (FOUNDATION §2).
+- **Never commit** — caller runs `forge-commit`.
+- **Delegates never post to PRs.**
+
 ## Workflow
 
 The caller's prompt names a `## Task:` section; all are independently callable. In `/pr`: **Fill Wrap-up Slots → Write Squash-Merge Message**, and Step 4 posts both with the CLIs; called directly, **Verification (Wrap-up)** posts them itself.
@@ -129,7 +135,7 @@ unverified, never assumed.
 
 1. **The three checkers** via Task — one design/security/docs report each; skip per pre-run coverage, all three under delta mode.
 2. **`precommit-fixer` in `mode: strict`** — unless the caller supplied pre-commit results for the current `HEAD`; otherwise ALWAYS, because docstring fixes shift line lengths (`strict`'s `pip_audit` escalation: `/pr` Step 2).
-3. **Deferred changelog** (`precommit_enforce = false`, no `CHANGELOG.md` entry in the diff): author it now — MANDATORY per `/pr` Step 3 (bullet convention: `docs/consumer-release.md`); commit via `forge-commit -m "<msg>" <files>`, disclosed per Output; wrap-up line "wrote CHANGELOG bullet: <text>".
+3. **Deferred changelog** (`precommit_enforce = false`, no `CHANGELOG.md` entry in the diff): author it now — MANDATORY per `/pr` Step 3 (the repo's changelog convention owns the bullet format); commit via `forge-commit -m "<msg>" <files>`, disclosed per Output; wrap-up line "wrote CHANGELOG bullet: <text>".
 4. **Compose, fill and post the wrap-up**: `forge-pr-wrapup compose --base origin/<base> --pr <PR#> --design <file> --security <file> --docs <file> [--prior-art <file>]`, fill its slots (task above), then `forge-pr-wrapup post --pr <PR#>` — never a raw `gh pr comment` (the `block_raw_wrapup_post` hook refuses it). What `post` refuses and refreshes: [`/pr` Step 4](../skills/pr/SKILL.md#step-4-post-with-the-clis-mandatory) — do not restate; on exit 3 report the fix it names.
 5. **Post the squash-merge message as a separate PR comment, LAST** (task above) — MANDATORY in every wrap-up. It goes after the wrap-up because the person merging copies it out of the bottom of the conversation (FOUNDATION §6); anything posted later is followed by a `forge-pr-squash-comment --pr <PR#>` re-post, which the `keep_squash_comment_last` hook fires on its own.
 
@@ -196,5 +202,5 @@ Each task's report returned; both finalization comments posted; every side effec
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
+FOUNDATION §8 "Write terse" applies; the `/terse` skill has the full
 rules. Reports come back into the parent's context — every word costs twice.

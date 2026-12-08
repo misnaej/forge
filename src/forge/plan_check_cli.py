@@ -10,27 +10,38 @@ are documented in those two modules.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import sys
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from forge.config import load_config, read_tool_forge_section
+from forge.gh_comments import (
+    ValidationError,
+    post_issue_comment,
+    validate_no_ai_attribution,
+)
 from forge.git_utils import (
     configure_cli_logging,
     emit,
     fetch_quietly,
+    own_login,
     repo_root,
     resolve_base_branch_ref,
 )
 from forge.plan_staleness import (
+    EXIT_CLEAN,
+    TAKEN_UP_MARKER,
     Report,
+    check_claim,
     check_drift,
     check_overlap,
     check_prerequisites,
     git_merge_log,
     parse_timestamp,
 )
-from forge.plan_staleness_gh import GhSource
+from forge.plan_staleness_gh import WRITE_PERMISSIONS, GhSource
 from forge.plan_tracks import (
     TrackOrderCfg,
     check_current,
@@ -39,6 +50,7 @@ from forge.plan_tracks import (
     check_track_order,
     check_tracks,
     check_tracks_from_pr,
+    collect_claims,
     fetch_pr_heads,
     git_merge_probe,
     track_order_cfg_from_table,
@@ -48,7 +60,6 @@ from forge.pr_delta import path_classifier
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from datetime import datetime
     from pathlib import Path
 
     from forge.plan_staleness import GitHubSource
@@ -212,6 +223,32 @@ def _build_parser() -> argparse.ArgumentParser:
         "one, so the order covers the whole backlog. Ignored when track "
         "names are given.",
     )
+    claim = sub.add_parser(
+        "claim",
+        help="Collision check over taken-up claims on an issue; "
+        "--post claims it after a clean check.",
+    )
+    claim.add_argument("issue", type=int)
+    claim.add_argument(
+        "--post",
+        action="store_true",
+        help="Post the frozen taken-up marker after a clean read check.",
+    )
+    claim.add_argument("--branch", help="Branch name; required with --post.")
+    claimed = sub.add_parser(
+        "claimed",
+        help="Open issues whose taken-up claim is still in execution; "
+        "prints bare issue IDs, one per line, unless --json is given.",
+    )
+    claimed.add_argument(
+        "issues", type=int, nargs="*", help="Issues to check (default: all open)."
+    )
+    claimed.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the in-execution claims as a JSON array with author, "
+        "date and branch per issue.",
+    )
     return parser
 
 
@@ -357,6 +394,116 @@ def _run_merge_order(args: argparse.Namespace, source: GitHubSource) -> Report:
     return _local_note(report, base_ref)
 
 
+def _claim_body(branch: str) -> str:
+    """Return the frozen claim marker body for *branch*.
+
+    Args:
+        branch: Branch the claim names.
+
+    Returns:
+        The ``[sentinel] taken up — branch <name>, <date>`` line.
+    """
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    return f"{TAKEN_UP_MARKER} — branch {branch}, {today}"
+
+
+def _claim_post_refusal(args: argparse.Namespace, source: GitHubSource) -> str | None:
+    """Return the refusal reason for a claim post, or None when it may proceed.
+
+    Args:
+        args: Parsed command-line arguments.
+        source: GitHub reader to query.
+
+    Returns:
+        The refusal line, or None when the issue is open and the caller
+        has write access.
+    """
+    issue = source.issue(args.issue)
+    if issue is None or issue.state != "open":
+        return f"refused: issue #{args.issue} is not open"
+    me = own_login()
+    if me is None:
+        return "refused: could not determine the gh login"
+    permission = source.permission(me)
+    if permission is None or permission not in WRITE_PERMISSIONS:
+        return f"refused: {me} lacks write access on this repo"
+    return None
+
+
+def _run_claim(args: argparse.Namespace, source: GitHubSource) -> Report:
+    """Run the claim check, posting the frozen marker when ``--post`` is given.
+
+    The read check gates the post: a finding (another session holds the
+    issue) or an unknown refuses it. The post itself refuses a closed
+    issue, a caller without write access, and a marker the attribution
+    check rejects.
+
+    Args:
+        args: Parsed command-line arguments.
+        source: GitHub reader to query.
+
+    Returns:
+        The report; ``posted: <url>`` on a successful claim.
+    """
+    report = check_claim(source, args.issue)
+    if not args.post:
+        return report
+    if report.exit_code != EXIT_CLEAN:
+        report.note("refused: not posting over the finding or unknown above")
+        return report
+    refusal = _claim_post_refusal(args, source)
+    if refusal is not None:
+        report.unknown(refusal)
+        return report
+    body = _claim_body(args.branch)
+    try:
+        validate_no_ai_attribution(body)
+    except ValidationError as exc:
+        report.unknown(f"refused: the marker trips the attribution check: {exc}")
+        return report
+    url = post_issue_comment(args.issue, body)
+    if url is None:
+        report.unknown(f"unknown: could not post the claim on #{args.issue}")
+        return report
+    report.note(f"posted: {url}")
+    return report
+
+
+def _run_claimed(args: argparse.Namespace, source: GitHubSource) -> Report:
+    """List the in-execution claims as bare IDs, or as JSON with ``--json``.
+
+    Stdout carries only the machine-readable listing (one bare issue ID
+    per line, or a JSON array), so the output stays pipeable; the report's
+    unknowns go to the log and its exit code is the subcommand's.
+
+    Args:
+        args: Parsed command-line arguments.
+        source: GitHub reader to query.
+
+    Returns:
+        The report behind the listing.
+    """
+    claimed, report = collect_claims(source, args.issues or None)
+    if args.json:
+        payload = [
+            {
+                "number": c.number,
+                "author": c.author,
+                "claimed_at": c.claimed_at,
+                "branch": c.branch,
+            }
+            for c in claimed
+        ]
+        emit(json.dumps(payload, indent=2))
+    else:
+        for claim in claimed:
+            emit(str(claim.number))
+    for line in report.lines:
+        if line.startswith("unknown:"):
+            logger.warning("%s", line)
+    return report
+
+
 def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> int:
     """Run one ``forge-plan-check`` subcommand and print its report.
 
@@ -367,10 +514,15 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
     Returns:
         0 clean, 1 finding, 2 unknown or refused.
     """
-    args = _build_parser().parse_args(argv)
+    parser = _build_parser()
+    args = parser.parse_args(argv)
+    if args.command == "claim" and args.post and not args.branch:
+        parser.error("--branch is required with --post")
     gh: GitHubSource = source if source is not None else GhSource()
     runners = {
         "prerequisites": lambda: check_prerequisites(gh, args.issue),
+        "claim": lambda: _run_claim(args, gh),
+        "claimed": lambda: _run_claimed(args, gh),
         "drift": lambda: _run_drift(args, gh),
         "overlap": lambda: check_overlap(gh, args.pr, classify=_overlap_classifier()),
         "tracks": lambda: (
@@ -389,7 +541,10 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
         ),
     }
     report = runners[args.command]()
-    emit(report.render())
+    # ``claimed`` emits its own machine-readable listing; rendering the
+    # report on top would break the bare-ID pipe.
+    if args.command != "claimed":
+        emit(report.render())
     return report.exit_code
 
 

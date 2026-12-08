@@ -22,6 +22,14 @@ configured set of sources, produce a summary with per-claim provenance, and
 This agent is broader than literature search: it works for any source type
 (web, academic databases, local docs, MCP server query results, code).
 
+## Hard rules
+
+- **No claim without a verbatim quote** — hallucination is a hard failure.
+- **Quote exactly** — truncate with `[…]`, never paraphrase inside a quote.
+- **Never silently drop a source** — inaccessible sources go under Limitations.
+- **Fact ≠ interpretation** — speculation is FLAGGED, never VERIFIED.
+- **Report only** — inform, never prescribe or edit.
+
 ## Your Task
 
 Given a query and a set of source types, return a summary in which **every
@@ -204,5 +212,5 @@ Limitations).
 Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
-FOUNDATION §8 "Write terse" applies; the `/caveman` skill has the full
+FOUNDATION §8 "Write terse" applies; the `/terse` skill has the full
 rules. Reports come back into the parent's context — every word costs twice.

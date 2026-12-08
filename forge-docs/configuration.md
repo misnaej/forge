@@ -589,7 +589,7 @@ speed/coverage trade-off: [`forge-docs/smart-test.md`](smart-test.md).
 | `lifecycle_skip_days` | Quiet window (days) after which an untouched development-marked test file leaves ordinary full runs (lifecycle-skipped, always reported; `--all-tests` re-includes). | You want a faster/slower demotion clock for stale development tests. |
 | `nonpython_ignore` | fnmatch globs for changed non-Python paths that cannot affect tests; anything else escalates the run to full (safe fallback). | You have non-Python paths the default list doesn't cover. |
 | `safe_fallback` | What a changed non-Python path outside `nonpython_ignore` does: `escalate` (run the full suite), `warn` (log every such path and keep the selected depth), `off` (ignore them; one warning says so). A changed conftest outside the test roots always escalates. An unknown value escalates with a warning. | Full-suite escalations cost more than the under-selection risk you accept — see the smart-test doc's "Safe fallback". |
-| `commit_directive_re` | Regex for `--from-commit-message` to read a depth directive from `HEAD`'s message (named groups `n` / `full`). | Your CI tags commits with a different directive syntax. |
+| `commit_directive_re` | Regex for `--from-commit-message` to read a depth directive from the branch's commits, `base..HEAD` newest first (named groups `n` / `full`). | Your CI tags commits with a different directive syntax. |
 
 ## `[tool.forge.telemetry]` — resource profiling
 
@@ -1188,3 +1188,59 @@ names the native sections like `[tool.interrogate]` it reads, and lists a
 **Suggested setup** block for recommended-but-unset keys — so you (or an agent)
 know precisely what to add. Run it after `install-forge-bootstrap`, after a
 `forge-upgrade`, or any time you're unsure what forge is reading.
+
+---
+
+## Logging convention
+
+The rule (FOUNDATION §9): use your repo's documented logging entry point —
+your `CLAUDE.md` names it when you do not adopt `common.logging`. This page
+holds the pattern.
+
+- **In modules:** `logger = get_logger(__name__)` from `common.logging`.
+  Never attach handlers in modules.
+- **In entry-point scripts:** configure the root logger once, early, before
+  heavy imports — `setup_logging(log_file=output_dir / "logs" / "pipeline.log")`.
+  Module loggers propagate to root → one log file for every package.
+- **Logs next to data:** a sub-process writing to a directory adds a local
+  file handler; messages go to BOTH the local file AND the root logger.
+
+### Forbidden
+
+- `logging.basicConfig(...)` — use `setup_logging()`.
+- `logging.getLogger(...)` directly — use `get_logger(...)` from
+  `common.logging`.
+- `logger: Logger | None = None` function params — propagation handles it.
+- `logger = logger or get_logger(...)` fallbacks — same reason.
+- Handlers on module loggers — only entry points configure handlers.
+
+Tests: pytest `caplog` for log assertions; never create file loggers in
+tests.
+
+---
+
+## Runtime context — `forge.run_context`
+
+The rule (FOUNDATION §15): every forge tool, hook, CLI and pre-commit step
+with divergent interactive vs non-interactive behavior **MUST** consult
+`forge.run_context`, never inline its own `$CI`-style check. The module owns
+detection for the whole repo:
+
+- `is_ci()` — true only when a `_CI_MARKERS` environment variable is set.
+- `is_non_interactive()` — true without a human at the terminal (any
+  `_CI_MARKERS`, or `sys.stdin.isatty()` false). Conservative: in doubt,
+  true (over-suppressing dev-loop aids beats hard-failing in CI).
+- `git_auth_mode()` — best-effort usable auth context (`ssh`,
+  `https-token`, `https-anonymous`, `none`), so callers pick a URL form the
+  runner can authenticate with instead of blocking on a credential prompt.
+- `progress_logger(step_name)` — start / done banners with elapsed time
+  around long substeps; CI logs show boundaries, hangs stay visible.
+
+"Divergent behavior" = any of: prompting or recommending manual action;
+hard-failing on a prerequisite expected-missing in CI; running inside a
+`post-checkout` / `post-merge` hook that may fire before forge-scripts is
+installed; one line of output before minutes of work; hard-coding a URL
+form / auth method the runner may lack. Enforcement is greppable:
+CI-relevant files import `forge.run_context`; review rejects inline
+`os.environ.get("CI")` checks; new CI markers go in `_CI_MARKERS` — one
+place, every tool.

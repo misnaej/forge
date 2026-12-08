@@ -49,8 +49,8 @@ from forge.smart_test.dependencies import (
 from forge.smart_test.git_helpers import (
     changed_non_python_files,
     changed_python_files,
+    commit_messages_in_range,
     effective_base_ref,
-    head_commit_message,
     resolve_base_ref,
 )
 from forge.smart_test.run_log import (
@@ -90,30 +90,38 @@ def _smart_test_config(repo_root: Path) -> dict[str, object]:
     return _config.read_tool_forge_section(repo_root, "smart_test")
 
 
-def _depth_from_commit(repo_root: Path, cfg: dict[str, object]) -> str | None:
-    """Read a depth directive from ``HEAD``'s commit message, if present.
+def _depth_from_commit(
+    repo_root: Path, base_ref: str, cfg: dict[str, object]
+) -> str | None:
+    """Read a depth directive from the branch's commits, newest first.
 
     Matches ``[depth-N]`` / ``[full]`` (or a consumer regex from
-    ``commit_directive_re``) and maps it to a ``--depth`` token. Lets CI
-    drive the tier from the commit without re-implementing the grep.
+    ``commit_directive_re``) against each message in ``base_ref..HEAD``
+    and returns the first match, so a directive on ``HEAD`` still wins
+    while one buried under a base-merge commit is still found. Lets CI
+    drive the tier from the branch without re-implementing the grep.
 
     Args:
         repo_root: Git repo root.
+        base_ref: Ref the branch diverged from (see
+            :func:`forge.smart_test.git_helpers.resolve_base_ref`).
         cfg: The ``[tool.forge.smart_test]`` table (for ``commit_directive_re``).
 
     Returns:
         A depth token (``"0"``/``"1"``/``"2"``/``"full"``), or ``None`` when
-        the message carries no directive.
+        no commit in the range carries a directive.
     """
     pattern = cfg.get("commit_directive_re")
     regex = pattern if isinstance(pattern, str) else _DEPTH_DIRECTIVE_RE
-    match = re.search(regex, head_commit_message(repo_root), re.IGNORECASE)
-    if not match:
-        return None
-    groups = match.groupdict()
-    if groups.get("full"):
-        return _FULL
-    return groups.get("n")
+    for message in commit_messages_in_range(repo_root, base_ref):
+        match = re.search(regex, message, re.IGNORECASE)
+        if not match:
+            continue
+        groups = match.groupdict()
+        if groups.get("full"):
+            return _FULL
+        return groups.get("n")
+    return None
 
 
 def _parse_depth(raw: str) -> int | str:
@@ -494,7 +502,9 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--from-commit-message",
         action="store_true",
-        help="Override --depth from a [depth-N]/[full] directive in HEAD's message.",
+        help="Override --depth from a [depth-N]/[full] directive in the branch's "
+        "commits (base..HEAD, newest first); logs the resolved tier when none "
+        "is found.",
     )
     parser.add_argument(
         "--coverage-json",
@@ -819,13 +829,21 @@ def _resolve_run_inputs(
         ``(depth_raw, base_ref, changed)`` — the depth token or ``"full"``,
         the effective base ref, and the changed ``.py`` paths.
     """
+    base_ref = resolve_base_ref(repo_root, args.base)
     depth_token = args.depth
-    if args.from_commit_message and (directive := _depth_from_commit(repo_root, cfg)):
-        depth_token = directive
-        logger.info("Depth '%s' set from commit-message directive.", depth_token)
+    if args.from_commit_message:
+        directive = _depth_from_commit(repo_root, base_ref, cfg)
+        if directive:
+            depth_token = directive
+            logger.info("Depth '%s' set from commit-message directive.", depth_token)
+        else:
+            logger.info(
+                "No depth directive in %s..HEAD; running at --depth '%s'.",
+                base_ref,
+                depth_token,
+            )
     depth_raw = _parse_depth(depth_token)
 
-    base_ref = resolve_base_ref(repo_root, args.base)
     # An override counts as explicit only when resolve_base_ref honoured it;
     # a rejected one (unresolvable or flag-shaped) fell back to auto-detection.
     effective, reason = effective_base_ref(
