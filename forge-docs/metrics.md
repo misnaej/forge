@@ -135,6 +135,12 @@ any target repo outside the maintainer's account (`--dry-run` stays open
 to everyone). The public variant has no dates at all (no over-time chart,
 no merge days), no PR keys, no names and no repo ids: forge's own repo
 shows as `forge` and every other repo merges into one `external` series.
+The page also carries the bench section: a new-tokens-per-task chart and a
+per-run table from `bench_runs` (no run ids, no days, no sandbox path),
+plus an agent-utility campaigns table with keep / not-kept verdicts read
+from `--campaigns FILE` (the sandbox's `results/campaigns/campaigns.json`)
+or, when absent, from the bench clone's copy when it is clean on `main` —
+so every campaign, kept or not, shows on the page after each publish.
 PRs are grouped by forge version and put in an order fixed by a hash of each PR's key, so their
 order dates nothing and an unchanged database republishes identical files
 (nothing is pushed). It keeps forge version, tool, model, and the token,

@@ -147,6 +147,7 @@ ownership model) — see [FOUNDATION §11](FOUNDATION.md#11-agent-boundary-proto
 - _TEMPLATE.md: symlink to `forge-docs/agent-authoring.md`, which holds the agent authoring template and ships to consumers; the path is kept because FOUNDATION, the audit and contributor docs name it. Editing this path edits the page. The underscore prefix excludes it from forge's own tooling, and both converters skip it by name, so no harness ever lists it as a spawnable agent
 - design-checker.md: design review agent
 - docs-types-checker.md: docs and type-hint checker agent
+- documentation-rules.md: documentation-rules reporter (FOUNDATION §8) — kept at the writing point by the first agent-utility campaign (525k vs 571k new tokens on the docs bench task)
 - issue-triage.md: GitHub issue triage agent
 - knowledge-search.md: grounded knowledge retrieval agent
 - merge-resolver.md: resolves the conflicts `forge-update-branch` stops on (exit 3) by reading both sides, escalates what it cannot determine, finishes with `--continue`
@@ -398,7 +399,8 @@ repos by `install-forge-claude-md` (guarded there by a README notice + the
 - precommit-fixer.md: rationale behind `forge-precommit-fixer`'s rules — the loop and its evidence, narrow re-verify vs closing run, why tests re-run after a code or test edit, test-code caution, report-only steps
 - git-safety.md: procedure behind FOUNDATION §2's git rules — gate kinds, guard bypass, destructive git forms, base sync (`forge-update-branch`, stacked branches)
 - integration-staleness.md: how a running session ends up on old generated agents, how to spot it, and how to recover
-- metrics.md: `forge-metrics` — what is recorded per merged PR, what is not stored, where the database and the repo-id map live, legacy migration
+- metrics.md: `forge-metrics` — what is recorded per merged PR, what is not stored, where the database and the repo-id map live, legacy migration; also the bench and public-page sections
+- agent-utility-campaigns.md: routine A/B procedure for testing whether a candidate agent pays for its fixed context — two checkouts per campaign, bench with/without at writing and review points, keep rule, campaign records in the forge-bench sandbox
 - agent-authoring.md: how to author an agent — required frontmatter and body sections, tool sets and model per role, the canonical skeleton (a symlink to the agent authoring template, which stays canonical at its own path for contributors)
 - agent-contracts.md: the contracts an agent obeys while it runs (reporter `verified-at:` header, evidence pack, report-by-exception, wait-for-helpers, guard-block rule, report-only) — shipped because the agent authoring template, which holds the authoring half, is not installed on either harness
 - token-optimization.md: token/cost runbook — provider cache pricing with source URLs, cache scope and `/clear`/compaction, forge cache-hazard audit, measurement, ranked levers

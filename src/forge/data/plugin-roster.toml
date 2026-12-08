@@ -74,6 +74,7 @@ names = [
 names = [
     "design-checker",
     "docs-types-checker",
+    "documentation-rules",
     "issue-triage",
     "knowledge-search",
     "merge-resolver",

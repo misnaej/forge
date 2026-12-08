@@ -47,6 +47,7 @@ graph LR
   classDef mutator stroke-width:3px
   design_checker["⚖️ forge-design-checker<br/>AI agent"]
   docs_types_checker["⚖️ forge-docs-types-checker<br/>AI agent"]
+  documentation_rules["⚖️ forge-documentation-rules<br/>AI agent"]
   issue_triage["⚖️ forge-issue-triage<br/>AI agent"]
   precommit_fixer["⚖️ forge-precommit-fixer<br/>AI agent"]
   security_checker["⚖️ forge-security-checker<br/>AI agent"]
@@ -65,6 +66,7 @@ graph LR
   precommit_fixer -->|enforces| _4_pre_commit_gate
   precommit_fixer -->|enforces| _5_ruff
   docs_types_checker -->|enforces| _8_docs_standards
+  documentation_rules -->|enforces| _8_docs_standards
   test_writer -->|owns| _8_testing_standards
   test_advisor -->|reviews against| _8_testing_standards
   security_checker -->|enforces| docs_security_md
@@ -73,6 +75,8 @@ graph LR
   class design_checker reporter
   class docs_types_checker agent
   class docs_types_checker mutator
+  class documentation_rules agent
+  class documentation_rules reporter
   class issue_triage agent
   class issue_triage mutator
   class precommit_fixer agent
@@ -118,6 +122,7 @@ graph LR
   sk_commit(["/forge-commit<br/>skill"])
   design_checker["⚖️ forge-design-checker<br/>AI agent"]
   docs_types_checker["⚖️ forge-docs-types-checker<br/>AI agent"]
+  documentation_rules["⚖️ forge-documentation-rules<br/>AI agent"]
   sk_fix(["/forge-fix<br/>skill"])
   cli_forge_precommit[("forge-precommit<br/>CLI")]
   cli_forge_smart_test[("forge-smart-test<br/>CLI")]
@@ -148,6 +153,7 @@ graph LR
   sk_perf -.->|delegates token drain reports| token_optimizer
   main_agent -->|runs| sk_test
   main_agent -. §3 pre-write review .-> design_checker
+  main_agent -. writing docs .-> documentation_rules
   main_agent -. §3 before creating files .-> prior_art
   precommit_fixer -->|delegates| docs_types_checker
   precommit_fixer -->|delegates| design_checker
@@ -180,6 +186,8 @@ graph LR
   class design_checker reporter
   class docs_types_checker agent
   class docs_types_checker mutator
+  class documentation_rules agent
+  class documentation_rules reporter
   class sk_fix skill
   class cli_forge_precommit cli
   class cli_forge_smart_test cli
