@@ -57,7 +57,7 @@ Campaign = dict[str, Any]
 
 
 #: The files a publish generates from the database.
-PAGE_FILES: Final = ("index.html", "metrics.json")
+PAGE_FILES: Final = ("index.html", "bench.html", "campaigns.html", "metrics.json")
 #: Every file a page repo may track; anything else makes publish refuse.
 ALLOWED_FILES: Final = frozenset({*PAGE_FILES, "README.md", ".nojekyll"})
 PAGE_BRANCH: Final = "main"
@@ -156,6 +156,44 @@ def public_rows(rows: list[PrRow], forge_repo_id: str | None) -> list[PrRow]:
     return public_order(relabelled)
 
 
+def _nav(active: str) -> str:
+    """The shared top navigation across the public pages.
+
+    Args:
+        active: The current page's file name.
+
+    Returns:
+        The nav HTML.
+    """
+    links = [
+        ("index.html", "PR metrics"),
+        ("bench.html", "Bench runs"),
+        ("campaigns.html", "Agent campaigns"),
+    ]
+    items = "".join(
+        '<li><a href="{href}"{cls}>{label}</a></li>'.format(
+            href=href, cls=' class="here"' if href == active else "", label=label
+        )
+        for href, label in links
+    )
+    return f'<nav class="site"><ul>{items}</ul></nav>'
+
+
+def _public_page(title: str, intro: str, body: str, active: str) -> str:
+    """A public page with the shared site nav above the intro.
+
+    Args:
+        title: Page title.
+        intro: Line under the title.
+        body: Page content, already escaped.
+        active: The current page's file name, for the nav highlight.
+
+    Returns:
+        The page.
+    """
+    return html_page(title, intro, f"{_nav(active)}{body}")
+
+
 def _bench_section(bench_rows: Sequence[BenchRow]) -> str:
     """The public bench section: token chart plus a per-run table, no dates.
 
@@ -212,16 +250,32 @@ def _bench_section(bench_rows: Sequence[BenchRow]) -> str:
         for r in sorted(bench_rows, key=lambda r: (r.task_id, r.forge_version, r.run_n))
     )
     return (
-        "<h2>Bench campaigns</h2>"
-        '<p class="muted">Fixed tasks run in a private sandbox; medians of new '
-        "tokens per task and version, then every recorded run. No names, no "
-        "dates, no sandbox path.</p>"
         f"{chart}"
         '<div class="wrap"><table class="public"><thead><tr><th>task</th>'
         "<th>version</th><th>run</th><th>new tokens</th><th>cache</th>"
         "<th>active</th><th>rounds</th><th>lines</th><th>checks</th><th>PR</th>"
         f"<th>pre-commit</th></tr></thead><tbody>{body_rows}</tbody></table></div>"
     )
+
+
+def render_bench_html(bench_rows: Sequence[BenchRow]) -> str:
+    """The public bench page: token chart plus a per-run table, no dates.
+
+    Args:
+        bench_rows: Recorded benchmark runs.
+
+    Returns:
+        The page.
+    """
+    intro = (
+        "Fixed tasks run by hand in a private sandbox repo, one full PR "
+        "workflow per run. Median new tokens per task and forge version, then "
+        "every recorded run. No names, no dates, no sandbox path. Generated "
+        "by forge-metrics publish; new runs appear here on the next publish."
+    )
+    empty = '<p class="muted">No bench runs recorded yet.</p>'
+    body = _bench_section(bench_rows) or empty
+    return _public_page("Forge bench runs", intro, body, "bench.html")
 
 
 def _campaigns_section(campaigns: Sequence[Campaign]) -> str:
@@ -246,31 +300,54 @@ def _campaigns_section(campaigns: Sequence[Campaign]) -> str:
         for c in campaigns
     )
     return (
-        "<h2>Agent-utility campaigns</h2>"
-        '<p class="muted">A/B runs of candidate agents (wired in vs not, at '
-        "writing and review points). Verdicts are keep / not kept, decided on "
-        "tokens, review rounds and bugs caught.</p>"
         '<div class="wrap"><table class="public"><thead><tr><th>campaign</th>'
         f"<th>task</th><th>verdict</th><th>arms (new tokens)</th></tr></thead>"
         f"<tbody>{body_rows}</tbody></table></div>"
     )
 
 
-def render_public_html(
-    rows: list[PrRow],
-    *,
-    bench_rows: Sequence[BenchRow] = (),
-    campaigns: Sequence[Campaign] | None = None,
-) -> str:
-    """The public page: by-version charts, per-PR numbers, bench campaigns.
+_CAMPAIGNS_ABOUT = (
+    "<h2>About these experiments</h2>"
+    "<p>Each campaign tests one candidate agent on a fixed bench task, wired "
+    "in vs not, at the writing and the review usage point. Every run is a full "
+    "forge workflow in a private sandbox repo, so runs are comparable. The "
+    "keep rule: an agent is kept only if it pays for its fixed context — "
+    "fewer new tokens, fewer review rounds, or bugs caught only when wired. "
+    "A single run per arm is a pilot; adoption requires replication (at least "
+    "3 runs per arm, medians compared). Kept and not-kept campaigns are both "
+    "listed here — the verdicts, not just the wins, are the data. Procedure: "
+    "forge-docs/agent-utility-campaigns.md in the forge repo; raw runs in the "
+    "sandbox's results/benchmarks.json. More runs are collected on the "
+    "maintainer's machine and republished here with subsequent PRs.</p>"
+)
+
+
+def render_campaigns_html(campaigns: Sequence[Campaign]) -> str:
+    """The public campaigns page: verdicts table plus experiment description.
+
+    Args:
+        campaigns: Campaign records from the sandbox's campaigns file.
+
+    Returns:
+        The page.
+    """
+    intro = (
+        "Agent-utility A/B campaigns: candidate agents wired in vs not, at "
+        "writing and review points, with keep / not-kept verdicts. No names, "
+        "no dates. Generated by forge-metrics publish."
+    )
+    body = f"{_CAMPAIGNS_ABOUT}{_campaigns_section(campaigns)}"
+    return _public_page("Forge agent campaigns", intro, body, "campaigns.html")
+
+
+def render_public_html(rows: list[PrRow]) -> str:
+    """The public index page: by-version charts, per-PR numbers, section links.
 
     No merge day, no ordinal and no over-time chart reach it; repos show
-    only as ``forge`` or ``external``. Bench rows carry no name or date.
+    only as ``forge`` or ``external``.
 
     Args:
         rows: PRs in :func:`public_order`.
-        bench_rows: Recorded benchmark runs, shown in the bench section.
-        campaigns: Campaign verdict records, shown in the campaigns table.
 
     Returns:
         The page.
@@ -288,14 +365,17 @@ def render_public_html(
         '<div class="wrap"><table class="public"><thead><tr><th>version</th>'
         f"<th>repo</th><th>tool</th><th>model</th>{PR_HEADER}</tr></thead>"
         f"<tbody>{body_rows}</tbody></table></div>"
-        f"{_bench_section(bench_rows)}{_campaigns_section(campaigns or [])}"
+        "<h2>Sections</h2><ul>"
+        '<li><a href="bench.html">Bench runs</a> — fixed sandbox tasks per version</li>'
+        '<li><a href="campaigns.html">Agent campaigns</a> — A/B verdicts</li>'
+        "</ul>"
     )
     intro = (
         f"{len(rows)} merged PRs built with forge, by forge version: forge's "
         "own repo and every other repo as one external series. No names and no "
         "dates. Generated by forge-metrics publish."
     )
-    return html_page("Forge PR metrics", intro, body)
+    return _public_page("Forge PR metrics", intro, body, "index.html")
 
 
 def public_payload(
@@ -390,9 +470,9 @@ def public_files(
         ordered, schema=schema, bench_rows=bench_rows, campaigns=campaigns
     )
     return {
-        "index.html": render_public_html(
-            ordered, bench_rows=bench_rows, campaigns=campaigns
-        ),
+        "index.html": render_public_html(ordered),
+        "bench.html": render_bench_html(bench_rows),
+        "campaigns.html": render_campaigns_html(campaigns or []),
         "metrics.json": json.dumps(payload, indent=2) + "\n",
     }
 

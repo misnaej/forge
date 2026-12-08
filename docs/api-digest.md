@@ -1832,9 +1832,13 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_scatter_key(row: PrRow) -> str` _(internal)_ — A stable, merge-order-free sort key: a hash of the row's own PR key.
 - `public_order(rows: list[PrRow]) -> list[PrRow]` — *rows* grouped by forge version (release order), scattered in each group.
 - `public_rows(rows: list[PrRow], forge_repo_id: str | None) -> list[PrRow]` — *rows* relabelled ``forge`` / ``external`` and in :func:`public_order`.
+- `_nav(active: str) -> str` _(internal)_ — The shared top navigation across the public pages.
+- `_public_page(title: str, intro: str, body: str, active: str) -> str` _(internal)_ — A public page with the shared site nav above the intro.
 - `_bench_section(bench_rows: Sequence[BenchRow]) -> str` _(internal)_ — The public bench section: token chart plus a per-run table, no dates.
+- `render_bench_html(bench_rows: Sequence[BenchRow]) -> str` — The public bench page: token chart plus a per-run table, no dates.
 - `_campaigns_section(campaigns: Sequence[Campaign]) -> str` _(internal)_ — The public campaigns table: agent A/B verdicts, no dates.
-- `render_public_html(rows: list[PrRow], *, bench_rows: Sequence[BenchRow] = (), campaigns: Sequence[Campaign] | None = None) -> str` — The public page: by-version charts, per-PR numbers, bench campaigns.
+- `render_campaigns_html(campaigns: Sequence[Campaign]) -> str` — The public campaigns page: verdicts table plus experiment description.
+- `render_public_html(rows: list[PrRow]) -> str` — The public index page: by-version charts, per-PR numbers, section links.
 - `public_payload(rows: list[PrRow], *, schema: int, bench_rows: Sequence[BenchRow] = (), campaigns: Sequence[Campaign] | None = None) -> dict[str, Any]` — The public page's rows as JSON: no keys, names or dates.
 - `public_files(rows: list[PrRow], *, schema: int, forge_repo_id: str | None, bench_rows: Sequence[BenchRow] = (), campaigns: Sequence[Campaign] | None = None) -> dict[str, str]` — The public page and data, in one shared scrambled order.
 - `write_files(files: Mapping[str, str], dest: Path) -> list[Path]` — Write *files* into *dest*, creating it.

@@ -690,6 +690,10 @@ _HTML_STYLE = """
   --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767; } }
 body { background: var(--bg); color: var(--fg); margin: 0 auto; max-width: 960px;
   padding: 16px; font: 14px/1.5 system-ui, sans-serif; }
+nav.site ul { display: flex; gap: 16px; list-style: none; padding: 0;
+  border-bottom: 1px solid var(--rule); margin: 0 0 16px; }
+nav.site a { color: var(--main); text-decoration: none; }
+nav.site a.here { font-weight: 600; }
 svg { width: 100%; height: auto; border-bottom: 1px solid var(--rule); }
 svg.chart { min-width: 560px; border: 0; }
 .main { fill: var(--main); } .helper { fill: var(--helper); }
