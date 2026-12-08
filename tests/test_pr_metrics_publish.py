@@ -111,15 +111,18 @@ class _FailingClone:
 
 
 def test_public_files_hold_no_dates_keys_or_repo_ids() -> None:
-    """Behavior: no date, PR key or repo id (full or short) in either file."""
+    """Behavior: no date, PR key or repo id (full or short) in any file."""
     for name, text in _files().items():
         assert not _DATE.search(text), name
         assert '"a1"' not in text, name
         for repo_id in (_REPO_A, _REPO_B):
             assert repo_id[:6] not in text, name
-        assert FORGE_LABEL in text, name
-        assert OTHER_LABEL in text, name
-    assert "over time" not in _files()["index.html"]
+    index = _files()["index.html"]
+    assert FORGE_LABEL in index
+    assert OTHER_LABEL in index
+    assert "over time" not in index
+    for section in ("bench.html", "campaigns.html"):
+        assert f'href="{section}"' in index
 
 
 def test_every_other_repo_merges_into_external() -> None:

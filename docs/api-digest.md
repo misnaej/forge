@@ -1714,7 +1714,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_next_run_n(conn: sqlite3.Connection, task_id: str) -> int` _(internal)_ — One past the highest recorded run number of *task_id*.
 - `_bench_start(conn: sqlite3.Connection, data: Path, args: argparse.Namespace) -> int` _(internal)_ — Run ``bench start``: prepare the clone, print the prompt and the command.
 - `_share(conn: sqlite3.Connection, clone: Path) -> None` _(internal)_ — Share every local benchmark run to the sandbox's results files.
-- `_bench(conn: sqlite3.Connection, args: argparse.Namespace) -> int` _(internal)_ — Run ``bench init``, ``start``, ``finish`` or ``report``.
+- `_bench_status(conn: sqlite3.Connection) -> int` _(internal)_ — Print the run in progress (if any) and one line per recorded run.
+- `_bench(conn: sqlite3.Connection, args: argparse.Namespace) -> int` _(internal)_ — Run ``bench init``, ``start``, ``finish``, ``report`` or ``status``.
 - `_publish(conn: sqlite3.Connection, args: argparse.Namespace) -> int` _(internal)_ — Run ``publish``: write the public files locally, or push them.
 - `_refuse(exc: MetricsError | BenchError | PublishError) -> int` _(internal)_ — Report a refusal the user can act on, without a traceback.
 - `_run_subcommand(conn: sqlite3.Connection, root: Path, secret: str, args: argparse.Namespace) -> int` _(internal)_ — Run the subcommand *args* names against the open database.
@@ -1831,9 +1832,15 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_scatter_key(row: PrRow) -> str` _(internal)_ — A stable, merge-order-free sort key: a hash of the row's own PR key.
 - `public_order(rows: list[PrRow]) -> list[PrRow]` — *rows* grouped by forge version (release order), scattered in each group.
 - `public_rows(rows: list[PrRow], forge_repo_id: str | None) -> list[PrRow]` — *rows* relabelled ``forge`` / ``external`` and in :func:`public_order`.
-- `render_public_html(rows: list[PrRow]) -> str` — The public page: by-version charts and per-PR numbers, no dates.
-- `public_payload(rows: list[PrRow], *, schema: int) -> dict[str, Any]` — The public page's rows as JSON: no keys, names or dates.
-- `public_files(rows: list[PrRow], *, schema: int, forge_repo_id: str | None) -> dict[str, str]` — The public page and data, in one shared scrambled order.
+- `_nav(active: str) -> str` _(internal)_ — The shared top navigation across the public pages.
+- `_public_page(title: str, intro: str, body: str, active: str) -> str` _(internal)_ — A public page with the shared site nav above the intro.
+- `_bench_section(bench_rows: Sequence[BenchRow]) -> str` _(internal)_ — The public bench section: token chart plus a per-run table, no dates.
+- `render_bench_html(bench_rows: Sequence[BenchRow]) -> str` — The public bench page: token chart plus a per-run table, no dates.
+- `_campaigns_section(campaigns: Sequence[Campaign]) -> str` _(internal)_ — The public campaigns table: agent A/B verdicts, no dates.
+- `render_campaigns_html(campaigns: Sequence[Campaign]) -> str` — The public campaigns page: verdicts table plus experiment description.
+- `render_public_html(rows: list[PrRow]) -> str` — The public index page: by-version charts, per-PR numbers, section links.
+- `public_payload(rows: list[PrRow], *, schema: int, bench_rows: Sequence[BenchRow] = (), campaigns: Sequence[Campaign] | None = None) -> dict[str, Any]` — The public page's rows as JSON: no keys, names or dates.
+- `public_files(rows: list[PrRow], *, schema: int, forge_repo_id: str | None, bench_rows: Sequence[BenchRow] = (), campaigns: Sequence[Campaign] | None = None) -> dict[str, str]` — The public page and data, in one shared scrambled order.
 - `write_files(files: Mapping[str, str], dest: Path) -> list[Path]` — Write *files* into *dest*, creating it.
 - `pages_url(slug: str) -> str` — Where GitHub Pages serves a project repo.
 - `enable_pages_command(slug: str) -> str` — The one-time ``gh`` command serving *slug*'s ``main`` with Pages.

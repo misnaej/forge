@@ -82,10 +82,12 @@ from forge.pr_metrics_bench import (
     BenchError,
     RunRequest,
     bench_data,
+    default_clone_dir,
     finish_run,
     init_sandbox,
     integration_command,
     load_tasks,
+    read_marker,
     read_sandbox,
     session_line,
     start_run,
@@ -1353,6 +1355,13 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="Write index.html and metrics.json to DIR instead; no network.",
     )
+    page.add_argument(
+        "--campaigns",
+        type=Path,
+        metavar="FILE",
+        help="Campaign verdicts JSON (results/campaigns/campaigns.json) to "
+        "include in the page's campaigns table.",
+    )
     bench = sub.add_parser(
         "bench",
         help="Run fixed tasks by hand in a sandbox repo to compare forge versions.",
@@ -1399,6 +1408,10 @@ def _add_bench_commands(bench: argparse.ArgumentParser) -> None:
         help="Read every machine's runs from the sandbox repo, not this database.",
     )
     report.add_argument("--clone", type=Path, help="Sandbox clone for --from-sandbox.")
+    steps.add_parser(
+        "status",
+        help="Show the run in progress and every recorded run, per-run numbers.",
+    )
 
 
 def _record(
@@ -1563,8 +1576,44 @@ def _share(conn: sqlite3.Connection, clone: Path) -> None:
         emit("forge-metrics bench: results committed to the sandbox (results/)")
 
 
+def _bench_status(conn: sqlite3.Connection) -> int:
+    """Print the run in progress (if any) and one line per recorded run.
+
+    Args:
+        conn: The metrics database.
+
+    Returns:
+        Exit code.
+    """
+    marker = read_marker()
+    if marker is None:
+        emit("no run in progress; start one with `forge-metrics bench start <task>`")
+    else:
+        emit(
+            f"IN PROGRESS: {marker.task_id} run {marker.run_n} on {marker.branch} "
+            f"(forge {marker.forge_version}, started {marker.started_at}, "
+            f"clone {marker.clone})"
+        )
+    rows = load_bench_rows(conn)
+    if not rows:
+        emit("no runs recorded yet")
+        return 0
+    emit("")
+    emit("task     run version  new     rounds lines checks pr   tests precommit")
+    for r in rows:
+        new_k = f"{r.new_tokens / 1000:.0f}k"
+        rounds = "-" if r.review_rounds is None else str(r.review_rounds)
+        emit(
+            f"{r.task_id:<8} {r.run_n:<3} {r.forge_version:<7} {new_k:<6} {rounds:<6} "
+            f"{r.additions + r.deletions:<5} {r.checks_passed}/{r.checks_total:<4} "
+            f"{'y' if r.pr_opened else 'n':<3} {'y' if r.tests_green else 'n':<5} "
+            f"{'pass' if r.precommit_ok else 'fail'}"
+        )
+    return 0
+
+
 def _bench(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    """Run ``bench init``, ``start``, ``finish`` or ``report``.
+    """Run ``bench init``, ``start``, ``finish``, ``report`` or ``status``.
 
     Args:
         conn: The metrics database.
@@ -1573,14 +1622,18 @@ def _bench(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     Returns:
         Exit code.
     """
-    if args.bench_command == "report" and not args.from_sandbox:
-        emit(render_bench_report(load_bench_rows(conn, task=args.task)))
+    if args.bench_command == "status":
+        return _bench_status(conn)
+    if args.bench_command == "report":
+        if args.from_sandbox:
+            require_cli("gh", caller="forge-metrics", hint="Install GitHub CLI (gh).")
+            runs = sandbox_rows(args.clone, task=args.task)
+        else:
+            runs = load_bench_rows(conn, task=args.task)
+        emit(render_bench_report(runs))
         return 0
     require_cli("gh", caller="forge-metrics", hint="Install GitHub CLI (gh).")
     try:
-        if args.bench_command == "report":
-            emit(render_bench_report(sandbox_rows(args.clone, task=args.task)))
-            return 0
         with bench_data() as data:
             if args.bench_command == "start":
                 return _bench_start(conn, data, args)
@@ -1614,11 +1667,24 @@ def _publish(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         Exit code.
     """
     # Read the local mapping only to tell forge's own repo apart; neither the
-    # slug nor any per-repo id reaches the public files.
+    # slug nor any per-repo id reaches the public files. Bench runs carry no
+    # name, path or branch; campaign verdicts come from --campaigns, or from
+    # the bench clone's campaigns file when it sits clean on main.
+    campaigns: list[dict[str, Any]] = []
+    campaigns_file = args.campaigns or (
+        default_clone_dir() / "results" / "campaigns" / "campaigns.json"
+    )
+    if campaigns_file.is_file():
+        loaded = json.loads(campaigns_file.read_text(encoding="utf-8"))
+        raw = loaded.get("campaigns") if isinstance(loaded, dict) else None
+        if isinstance(raw, list):
+            campaigns = [c for c in raw if isinstance(c, dict)]
     files = public_files(
         load_rows(conn),
         schema=SCHEMA_VERSION,
         forge_repo_id=lookup_repo_id(_FORGE_GITHUB_REPO),
+        bench_rows=load_bench_rows(conn),
+        campaigns=campaigns,
     )
     if args.dry_run:
         for path in write_files(files, args.dry_run):

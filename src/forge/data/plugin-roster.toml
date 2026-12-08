@@ -75,6 +75,7 @@ names = [
     "agent-design-checker",
     "design-checker",
     "docs-types-checker",
+    "documentation-rules",
     "issue-triage",
     "knowledge-search",
     "merge-resolver",

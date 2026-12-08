@@ -276,6 +276,7 @@ FORGE_DOCS_PAGES = (
     "pr-stacked-and-base-sync.md",
     "pr-permissions.md",
     "pr-code-review.md",
+    "agent-utility-campaigns.md",
 )
 FORGE_DOCS_README = "README.md"
 # Distinct from BLOCK_NAME: the mirrored-docs README is its own managed
