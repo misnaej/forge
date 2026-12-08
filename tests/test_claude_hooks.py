@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -118,3 +119,52 @@ def test_fixer_recon_guard_allows_api_digest_regen() -> None:
         "block_fixer_recon.sh", _FIXER, "forge-gen-api-digest", _FIXER
     )
     assert result.returncode == 0
+
+
+# Hooks whose declare -F completeness check for the command-utils lib sits
+# immediately after `source "$CMD_LIB"`, before parse_command_segment runs.
+_STALE_LIB_HOOKS = [
+    "block_branch_deletion.sh",
+    "block_continuation_delete.sh",
+    "block_fixer_recon.sh",
+    "block_force_push.sh",
+    "block_git_destructive.sh",
+    "block_install_deps.sh",
+    "block_protected_branches.sh",
+    "block_raw_ruff.sh",
+    "check_commit_format.sh",
+]
+
+
+@pytest.mark.parametrize("script", _STALE_LIB_HOOKS)
+def test_hook_fails_closed_on_stale_command_utils_lib(
+    script: str, tmp_path: Path
+) -> None:
+    """Behavior: a lib lacking parse_command_segment exits 2 with BLOCKED, not 127.
+
+    Regression bound for #1208: the declare -F check must sit between
+    `source "$CMD_LIB"` and the first helper call — otherwise a stale lib
+    makes the undefined-function call exit 127, which the PreToolUse
+    contract does not read as a block.
+
+    Args:
+        script: The guard under test.
+        tmp_path: Pytest's per-test temporary directory holding the hook
+            copy and its stale lib.
+    """
+    hook_dir = tmp_path / "hooks"
+    (hook_dir / "lib").mkdir(parents=True)
+    shutil.copy(shipped_path("claude-hooks") / script, hook_dir / script)
+    # A stale lib: readable, but defines no helper the hook calls.
+    (hook_dir / "lib" / "command_utils.sh").write_text("# stale lib\n")
+    payload = {"tool_input": {"command": "git status"}}
+    result = subprocess.run(
+        [str(hook_dir / script)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert "BLOCKED" in result.stderr
+    assert "command-utils lib" in result.stderr

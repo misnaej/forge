@@ -14,6 +14,13 @@ if [ ! -r "$CMD_LIB" ]; then
     exit 2
 fi
 source "$CMD_LIB"
+# Fail CLOSED on a lib that predates a helper this hook calls: an
+# undefined function returns 127, which the PreToolUse contract does
+# not read as a block.
+if ! declare -F parse_command_segment > /dev/null; then
+    echo "BLOCKED: the command-utils lib at $CMD_LIB lacks a helper this hook needs (older or damaged plugin copy) — refusing the command rather than running unguarded." >&2
+    exit 2
+fi
 COMMAND=$(parse_command_segment)
 # Anchors and the command-positions views live in the shared lib (one home
 # for every guard that locates a command).
