@@ -533,11 +533,14 @@ def occurrence_header(group: list[Entry]) -> str:
         ``Occurrences: N, on M branch(es)``, with the share recorded
         before the intake named when there is one.
     """
-    branches = len({e.branch for e in group if e.branch != MIGRATED_BRANCH})
+    named = {e.branch for e in group if e.branch not in (MIGRATED_BRANCH, "unknown")}
+    unbranched = sum(1 for e in group if e.branch == "unknown")
     carried = sum(e.occurrences for e in group if e.branch == MIGRATED_BRANCH)
     parts = []
-    if branches:
-        parts.append(f"on {branches} branch{'es' if branches > 1 else ''}")
+    if named:
+        parts.append(f"on {len(named)} branch{'es' if len(named) > 1 else ''}")
+    if unbranched:
+        parts.append(f"{unbranched} with no branch recorded")
     if carried:
         parts.append(f"{carried} recorded before the intake")
     return f"Occurrences: {occurrence_count(group)}, " + ", ".join(parts)
