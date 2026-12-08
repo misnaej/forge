@@ -153,8 +153,8 @@ in two fences; no AI attribution; own comment, posted last and kept last.
    English for the product user — no internals, consequence first; Summary
    and Changes carry the change, never release bookkeeping; a partly
    delivered issue is `Part of #N`, never a close keyword in the body.
-3. Draft opened in Step 0 → `gh pr ready <PR#>`.
-4. After a rework → back to draft; `gh pr ready` once Step 4 posts the
+3. Draft opened in Step 0 → `forge-pr-ready <PR#>`.
+4. After a rework → back to draft; `forge-pr-ready` once Step 4 posts the
    refreshed wrap-up.
 
 ## Step 4: Post with the CLIs (MANDATORY)
