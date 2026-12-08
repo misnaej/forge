@@ -647,8 +647,16 @@ def test_group_orders_largest_first() -> None:
             [("feat/a", ""), ("migrated", "3")],
             "Occurrences: 4, on 1 branch, 3 recorded before the intake",
         ),
+        (
+            [("", ""), ("", ""), ("", "")],
+            "Occurrences: 3, 3 with no branch recorded",
+        ),
+        (
+            [("feat/a", ""), ("", ""), ("", "")],
+            "Occurrences: 3, on 1 branch, 2 with no branch recorded",
+        ),
     ],
-    ids=["one", "two", "migrated", "mixed"],
+    ids=["one", "two", "migrated", "mixed", "unbranched", "mixed-unbranched"],
 )
 def test_occurrence_header_strings(
     members: list[tuple[str, str]], expected: str
