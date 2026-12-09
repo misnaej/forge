@@ -82,10 +82,13 @@ pip install -e ".[dev]"
 # forge plugin at the release plugin.json names, so merging a release
 # moves the plugin on the next pull; only the session restart stays
 # manual.
-echo -e "${YELLOW}→${NC} install-forge-bootstrap --skip claude-md"
-install-forge-bootstrap --skip claude-md || {
-    echo -e "${YELLOW}install-forge-bootstrap reported failures.${NC} Review output above."
-}
+# 5b. Harness installs are mandatory, not best-effort: a session started
+# without .claude/ or .vibe/ runs with no slash skills and no guard
+# hooks. Bootstrap owns the full step list (claude, vibe, ...) and exits
+# non-zero when any step fails, so under set -e a failed harness install
+# aborts setup loudly instead of starting a guard-less session.
+echo -e "${YELLOW}→${NC} install-forge-bootstrap --skip claude-md (fatal on step failure)"
+install-forge-bootstrap --skip claude-md
 
 echo ""
 echo -e "${GREEN}Setup complete.${NC}"
