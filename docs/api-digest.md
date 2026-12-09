@@ -624,6 +624,9 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `clean_details(root: Path, *, days: int, yes: bool) -> int` — Delete old, unreferenced detail files beside the note.
 - `reset_note(root: Path, *, force: bool = False) -> int` — Replace the written section with a skeleton and regenerate the panel.
 - `_live_work_signals(root: Path, text: str) -> list[str]` _(internal)_ — Return live-work signals visible in the current panel text.
+- `_is_legacy_note(text: str) -> bool` _(internal)_ — Return whether *text* still carries a retired ledger heading.
+- `_collapse_landed_lines(root: Path, text: str) -> str` _(internal)_ — Collapse written lines naming landed work to ``- PR #N merged``.
+- `handoff(root: Path) -> int` — Run the pre-``/clear`` handoff ritual.
 - `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Build the ``forge-continuation`` argument parser.
 - `main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> int` — Run ``forge-continuation``.
 

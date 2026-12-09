@@ -1,0 +1,1 @@
+feat(continuation): add `forge-continuation handoff` subcommand — refreshes the panel with PR state, collapses landed-`#N` lines to `- PR #N merged`, runs `check --strict`, and prints `handoff complete — /clear is safe now` or the blockers (#1238)

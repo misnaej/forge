@@ -91,11 +91,12 @@ Ask which task (1, 2, 3, or none). On confirmation:
 ## Phase 6: Carry CONTINUATION state forward
 
 Never delete `.plan/CONTINUATION.md` — rewrite in place:
-`forge-continuation state --with-pr` refreshes the status panel, then
-rewrite the written section for the new task. Every run:
-`forge-continuation check` (budget report), a trimming pass with the
-user (the note owes orientation, not a log), and `forge-memory-audit
-status` for the record.
+`forge-continuation handoff` refreshes the status panel with PR state,
+collapses landed-`#N` lines to `- PR #N merged`, and prints the
+safe-to-clear verdict or blockers; then rewrite the written section for
+the new task. Every run: `forge-continuation check` (budget report), a
+trimming pass with the user (the note owes forward memory, not a log),
+and `forge-memory-audit status` for the record.
 
 ## Task-selection precedence — one ordered rule
 

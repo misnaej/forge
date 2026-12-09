@@ -415,13 +415,13 @@ options:
 ## forge-continuation
 
 ```text
-usage: forge-continuation [-h] {state,check,clean,reset} ...
+usage: forge-continuation [-h] {state,check,clean,reset,handoff} ...
 
 Keep .plan/CONTINUATION.md's generated status panel current and check its
 written section's line budget.
 
 positional arguments:
-  {state,check,clean,reset}
+  {state,check,clean,reset,handoff}
     state               Rewrite the status panel; every byte outside it stays
                         identical.
     check               Report the written section's line/item usage against
@@ -435,6 +435,10 @@ positional arguments:
     reset               Replace the written section with a skeleton and
                         regenerate the panel; refuses on live work unless
                         --force.
+    handoff             Pre-/clear ritual: refresh the panel with PR state,
+                        collapse landed-#N lines to `- PR #N merged`, run
+                        check --strict, and print the safe-to-clear verdict or
+                        the blockers.
 
 options:
   -h, --help            show this help message and exit
