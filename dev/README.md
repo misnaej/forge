@@ -12,7 +12,8 @@ actually hold, forge needs to run them against its own code. That's what
 
 - `setup.sh` — idempotent bootstrap: create conda env, editable-install
   the pip package with test deps, wire git hooks via
-  `.githooks/install.sh`, run `forge-doctor`. One command:
+  `.githooks/install.sh`, run `install-forge-bootstrap` (a failed step
+  aborts setup), run `forge-doctor`. One command:
   ```bash
   ./dev/setup.sh
   ```
