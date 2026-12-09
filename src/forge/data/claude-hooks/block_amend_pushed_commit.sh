@@ -25,7 +25,7 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
-source "$CMD_LIB"
+source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
 COMMAND=$(parse_command_segment)
 REPO_ROOT=$(jq -r '.cwd // empty' <<< "$INPUT")
 # Trust only an absolute payload cwd (same validation as

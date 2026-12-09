@@ -155,7 +155,12 @@ def test_hook_fails_closed_on_stale_command_utils_lib(
     hook_dir = tmp_path / "hooks"
     (hook_dir / "lib").mkdir(parents=True)
     shutil.copy(shipped_path("claude-hooks") / script, hook_dir / script)
-    # A stale lib: readable, but defines no helper the hook calls.
+    shutil.copy(
+        shipped_path("claude-hooks") / "git_anchor.sh", hook_dir / "git_anchor.sh"
+    )
+    # A stale lib: readable, but defines no helper the hooks call. The
+    # fail-closed check lives once in git_anchor.sh, right after it sources
+    # this lib.
     (hook_dir / "lib" / "command_utils.sh").write_text("# stale lib\n")
     payload = {"tool_input": {"command": "git status"}}
     result = subprocess.run(
