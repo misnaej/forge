@@ -84,7 +84,7 @@ Ask which task (1, 2, 3, or none). On confirmation:
 - **re-check and claim the issue**: `forge-plan-check drift <N>`,
   `forge-plan-check prerequisites <N>`, `forge-plan-check claim <N>` all
   exit 0, then `forge-plan-check claim <N> --post --branch <branch>`;
-- dispatch the background `forge:memory-audit` when the harness names a
+- dispatch the background `/memory-audit` skill when the harness names a
   memory directory (propose-only report to
   `code_health/memory-audit-proposals.md`).
 
