@@ -111,6 +111,10 @@ if [ ! -r "$CMD_LIB" ]; then
     exit 2
 fi
 source "$CMD_LIB"
+# Fail CLOSED in the ONE place every guard reaches after sourcing the lib:
+# a lib that predates a helper every guard calls would otherwise exit 127
+# at the first call, which the PreToolUse contract does not read as a block.
+declare -F parse_command_segment > /dev/null || { echo "BLOCKED: the command-utils lib at $CMD_LIB lacks parse_command_segment (older or damaged plugin copy) — refusing the command rather than running unguarded." >&2; exit 2; }
 
 # GUARD_REDIR is one or more redirection words: an optional fd number or
 # `{name}`, the operator (`<<<` `<<` `<<-` `<>` `>>` `>|` `>&` `<&` `&>>`
