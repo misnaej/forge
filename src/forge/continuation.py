@@ -45,9 +45,11 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -558,9 +560,9 @@ def _collapse_landed_lines(root: Path, text: str) -> str:
     span = panel_span(text)
     if span is None:
         return text
-    written = written_section(text)
+    tail = text[span[1] :]
     lines_with_refs = [
-        {int(m) for m in _REF_RE.findall(line)} for line in written.splitlines()
+        {int(m) for m in _REF_RE.findall(line)} for line in tail.splitlines()
     ]
     numbers = sorted({n for nums in lines_with_refs if nums for n in nums})
     if not numbers:
@@ -568,18 +570,45 @@ def _collapse_landed_lines(root: Path, text: str) -> str:
     landed = _landed_references(root, numbers)
     if not landed:
         return text
-    new_written_lines: list[str] = []
-    for line in written.splitlines():
+    new_tail_lines: list[str] = []
+    for line in tail.splitlines():
         if _COLLAPSED_LINE_RE.match(line):
-            new_written_lines.append(line)
+            new_tail_lines.append(line)
             continue
         refs = {int(m) for m in _REF_RE.findall(line)}
         if refs & landed:
-            new_written_lines.extend(f"- PR #{n} merged" for n in sorted(refs & landed))
+            new_tail_lines.extend(f"- PR #{n} merged" for n in sorted(refs & landed))
         else:
-            new_written_lines.append(line)
-    new_written = "\n".join(new_written_lines)
-    return text[: span[0]] + text[span[0] : span[1]] + new_written
+            new_tail_lines.append(line)
+    return text[: span[1]] + "\n".join(new_tail_lines)
+
+
+def _write_note_atomically(path: Path, text: str) -> bool:
+    """Write the note via mkstemp+rename, refusing a symlink at *path*.
+
+    Args:
+        path: The note's path.
+        text: The full new content.
+
+    Returns:
+        ``True`` on success; ``False`` when *path* is a symlink (a planted
+        link must never receive the note).
+    """
+    if path.is_symlink():
+        emit(f"handoff: refusing to write through a symlink at {path}")
+        return False
+    fd, staging_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    staging = Path(staging_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        staging.replace(path)
+    except BaseException:
+        staging.unlink(missing_ok=True)
+        raise
+    return True
 
 
 def handoff(root: Path) -> int:
@@ -599,32 +628,50 @@ def handoff(root: Path) -> int:
     if is_ci():
         logger.info("forge-continuation: CI run — handoff skipped.")
         return 0
-    rc = refresh_state(root, with_pr=True)
-    if rc != 0:
+    if refresh_state(root, with_pr=True) != 0:
         emit("handoff: status panel refused the write — fix markers first.")
         return 1
-    path = root / CONTINUATION_PATH
-    if path.is_file():
-        text = path.read_text(encoding="utf-8")
-        if marker_problems(text):
-            emit("handoff: panel markers are broken — refusing to collapse.")
-            return 1
-        if _is_legacy_note(text):
-            emit(
-                "handoff: legacy format detected — run `forge-continuation state` "
-                "once to migrate, then rerun handoff."
-            )
-            return 1
-        collapsed = _collapse_landed_lines(root, text)
-        if collapsed != text:
-            path.write_text(collapsed, encoding="utf-8")
-            emit("handoff: collapsed landed-PR lines to `- PR #N merged`.")
-    check_rc = check_note(root, strict=True)
-    if check_rc == 0:
+    prep_rc = _prepare_handoff_note(root)
+    if prep_rc != 0:
+        return prep_rc
+    if check_note(root, strict=True) == 0:
         emit("handoff complete — /clear is safe now")
         return 0
     emit("handoff: blockers remain — see check --strict output above.")
     return 1
+
+
+def _prepare_handoff_note(root: Path) -> int:
+    """Collapse landed-PR lines in the note's written section, in place.
+
+    Args:
+        root: Repo root.
+
+    Returns:
+        ``0`` when the note is absent, clean, or collapsed; ``1`` when the
+        markers are broken, the note is legacy format, or the write was
+        refused (symlink).
+    """
+    path = root / CONTINUATION_PATH
+    if not path.is_file():
+        return 0
+    text = path.read_text(encoding="utf-8")
+    if marker_problems(text):
+        emit("handoff: panel markers are broken — refusing to collapse.")
+        return 1
+    if _is_legacy_note(text):
+        emit(
+            "handoff: legacy format detected — run `forge-continuation state` "
+            "once to migrate, then rerun handoff."
+        )
+        return 1
+    collapsed = _collapse_landed_lines(root, text)
+    if collapsed == text:
+        return 0
+    if not _write_note_atomically(path, collapsed):
+        return 1
+    emit("handoff: collapsed landed-PR lines to `- PR #N merged`.")
+    return 0
 
 
 def _build_parser() -> argparse.ArgumentParser:

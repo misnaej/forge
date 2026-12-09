@@ -626,7 +626,9 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_live_work_signals(root: Path, text: str) -> list[str]` _(internal)_ — Return live-work signals visible in the current panel text.
 - `_is_legacy_note(text: str) -> bool` _(internal)_ — Return whether *text* still carries a retired ledger heading.
 - `_collapse_landed_lines(root: Path, text: str) -> str` _(internal)_ — Collapse written lines naming landed work to ``- PR #N merged``.
+- `_write_note_atomically(path: Path, text: str) -> bool` _(internal)_ — Write the note via mkstemp+rename, refusing a symlink at *path*.
 - `handoff(root: Path) -> int` — Run the pre-``/clear`` handoff ritual.
+- `_prepare_handoff_note(root: Path) -> int` _(internal)_ — Collapse landed-PR lines in the note's written section, in place.
 - `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Build the ``forge-continuation`` argument parser.
 - `main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> int` — Run ``forge-continuation``.
 

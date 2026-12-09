@@ -561,6 +561,31 @@ def test_handoff_refuses_on_legacy_note(
     assert "legacy format detected" in out
 
 
+def test_handoff_collapse_preserves_text_before_the_panel(
+    ignored_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A note with prose before BEGIN_MARKER keeps it exactly once after collapse."""
+    monkeypatch.setattr(cont, "read_pr_state", lambda _root: None)
+    cont.main(["state"], repo_root=ignored_repo)
+    path = ignored_repo / cs.CONTINUATION_PATH
+    text = path.read_text(encoding="utf-8")
+    span = cs.panel_span(text)
+    assert span is not None
+    prefixed = "# Continuation Log\n\n" + text
+    path.write_text(prefixed + "\n- Fixed issue #7\n", encoding="utf-8")
+    monkeypatch.setattr(cont, "github_slug", lambda _: "o/r")
+    _fake_gh_landed(
+        monkeypatch, '{"data":{"repository":{"i0":{"state":"CLOSED"},"p0":null}}}'
+    )
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 0
+    new_text = path.read_text(encoding="utf-8")
+    assert new_text.count("# Continuation Log") == 1
+    assert "- PR #7 merged" in new_text
+    assert "- Fixed issue #7" not in new_text
+
+
 def test_handoff_in_ci_is_a_noop(
     ignored_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

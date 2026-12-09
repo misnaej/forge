@@ -94,8 +94,7 @@ a confirmed TTY prompt) it deletes and logs each file. It never touches
 
 Reference, don't restate: when a PR's wrap-up holds detail the next session
 needs, write `- Wrap-up: PR #N` (or `- Detail: .plan/<file>`) — never copy
-the wrap-up prose into the note. `forge-continuation check` additionally
-reports (non-strict) written lines that restate a referenced PR's wrap-up.
+the wrap-up prose into the note.
 
 ## Landed-PR collapse
 
