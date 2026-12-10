@@ -22,4 +22,6 @@ fi
 if ! (cd "${CLAUDE_PROJECT_DIR:-.}" && forge-continuation state --with-pr) >&2; then
     echo "[forge] forge-continuation state failed; the status panel may be stale." >&2
 fi
+# Pre-/clear ritual: `forge-continuation handoff` collapses landed refs and
+# prints the safe-to-clear verdict. Documented in forge-docs/continuation.md.
 exit 0

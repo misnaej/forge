@@ -84,18 +84,19 @@ Ask which task (1, 2, 3, or none). On confirmation:
 - **re-check and claim the issue**: `forge-plan-check drift <N>`,
   `forge-plan-check prerequisites <N>`, `forge-plan-check claim <N>` all
   exit 0, then `forge-plan-check claim <N> --post --branch <branch>`;
-- dispatch the background `forge:memory-audit` when the harness names a
+- dispatch the background `/memory-audit` skill when the harness names a
   memory directory (propose-only report to
   `code_health/memory-audit-proposals.md`).
 
 ## Phase 6: Carry CONTINUATION state forward
 
 Never delete `.plan/CONTINUATION.md` — rewrite in place:
-`forge-continuation state --with-pr` refreshes the status panel, then
-rewrite the written section for the new task. Every run:
-`forge-continuation check` (budget report), a trimming pass with the
-user (the note owes orientation, not a log), and `forge-memory-audit
-status` for the record.
+`forge-continuation handoff` refreshes the status panel with PR state,
+collapses landed-`#N` lines to `- PR #N merged`, and prints the
+safe-to-clear verdict or blockers; then rewrite the written section for
+the new task. Every run: `forge-continuation check` (budget report), a
+trimming pass with the user (the note owes forward memory, not a log),
+and `forge-memory-audit status` for the record.
 
 ## Task-selection precedence — one ordered rule
 

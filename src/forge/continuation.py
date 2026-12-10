@@ -9,8 +9,8 @@ this module's GitHub readers; this module adds the PR fields and the CLI.
 
 Usage:
 
-- ``forge-continuation state`` — rewrite the panel from local git state,
-  carrying the last PR fields forward with their as-of label (offline).
+- ``forge-continuation state`` — rewrite the panel from local git state
+  (offline; PR fields report ``unknown``).
 - ``forge-continuation state --with-pr`` — also re-read the open PR's
   mergeability, CI and wrap-up freshness from GitHub.
 - ``forge-continuation state --attempt <result>`` — record a commit
@@ -28,8 +28,13 @@ Usage:
   *N* days (default 14). Lists candidates without ``--yes`` and refuses
   when non-interactive; never touches the note itself.
 - ``forge-continuation reset`` — replace the written section with a
-  skeleton (§10's five headings), regenerate the panel, never delete the
-  file. Refuses while the panel shows live work unless ``--force``.
+  skeleton (§10's forward-only headings), regenerate the panel, never
+  delete the file. Refuses while the panel shows live work unless
+  ``--force``.
+- ``forge-continuation handoff`` — the pre-``/clear`` ritual: rewrite the
+  panel with fresh PR state, collapse landed-``#N`` lines to
+  ``- PR #N merged``, run ``check --strict``, and print
+  ``handoff complete — /clear is safe now`` or the exact blockers.
 
 The first write over an old-format note drops the retired activity
 ledger, digest and archive pointer and keeps the rest verbatim.
@@ -40,9 +45,11 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final
@@ -57,6 +64,7 @@ from forge.continuation_state import (
     judgment_max_lines,
     marker_problems,
     orphan_details,
+    panel_span,
     sanitize,
     short_head,
     write_state,
@@ -86,6 +94,7 @@ _NO_PR_MARKER = "no pull requests found"
 _SHORT_SHA = 7
 _FRESHNESS_WORD = {True: "fresh", False: "stale", None: "unknown"}
 _REF_RE: Final = re.compile(r"#(\d+)")
+_COLLAPSED_LINE_RE: Final = re.compile(r"^- PR #\d+ merged$")
 _MAX_STALE_REFS = 10
 
 
@@ -118,8 +127,8 @@ def read_pr_state(root: Path) -> PrState | None:
 
     Returns:
         The PR's fields; ``none`` fields when the branch has no open PR;
-        ``None`` when GitHub could not be read, so the caller carries the
-        last known fields forward instead of overwriting them.
+        ``None`` when GitHub could not be read, so the caller reports
+        ``unknown`` rather than carrying a stale answer forward.
     """
     try:
         proc = subprocess.run(
@@ -289,9 +298,11 @@ def _stale_line_count(root: Path, text: str) -> int | None:
         never zero-on-failure, which would read as "checked, nothing
         landed".
     """
+    all_lines = written_section(text).splitlines()
     lines_with_refs = [
         {int(m) for m in _REF_RE.findall(line)}
-        for line in written_section(text).splitlines()
+        for line in all_lines
+        if not _COLLAPSED_LINE_RE.match(line)
     ]
     lines_with_refs = [nums for nums in lines_with_refs if nums]
     if not lines_with_refs:
@@ -327,6 +338,11 @@ def check_note(root: Path, *, strict: bool = False) -> int:
         for problem in problems:
             emit(f"{CONTINUATION_PATH}: {problem}")
         return 1
+    if _is_legacy_note(text):
+        emit(
+            f"{CONTINUATION_PATH}: legacy format detected — run "
+            "`forge-continuation state` once to migrate"
+        )
     used, budget = written_line_count(text), judgment_max_lines(root)
     over = used > budget
     verdict = "over budget — trim it" if over else "within budget"
@@ -416,15 +432,13 @@ def clean_details(root: Path, *, days: int, yes: bool) -> int:
     return 0
 
 
-#: The five headings of the written-section skeleton (§10).
+#: The four headings of the forward-only written-section skeleton (§10).
 _WRITTEN_SKELETON: Final = """\
 ## Intent
 
-## Decisions and why
+## Follow-ups (parked)
 
-## What was rejected
-
-## Open question
+## Constraints
 
 ## Next step
 """
@@ -514,6 +528,152 @@ def _live_work_signals(root: Path, text: str) -> list[str]:
     return signals
 
 
+_LEGACY_HEADING_RE: Final = re.compile(
+    r"^## (Recent activity \(auto-appended\)|Condensed history \(auto-generated\))\s*$",
+    re.MULTILINE,
+)
+
+
+def _is_legacy_note(text: str) -> bool:
+    """Return whether *text* still carries a retired ledger heading.
+
+    Args:
+        text: The note's content.
+
+    Returns:
+        ``True`` when a legacy auto-appended/generated heading is present.
+    """
+    return bool(_LEGACY_HEADING_RE.search(text))
+
+
+def _collapse_landed_lines(root: Path, text: str) -> str:
+    """Collapse written lines naming landed work to ``- PR #N merged``.
+
+    Args:
+        root: Repo root.
+        text: The note's content, with :func:`marker_problems` empty.
+
+    Returns:
+        The note with landed-reference lines replaced by one collapsed
+        line each; unchanged when staleness cannot be read.
+    """
+    span = panel_span(text)
+    if span is None:
+        return text
+    tail = text[span[1] :]
+    lines_with_refs = [
+        {int(m) for m in _REF_RE.findall(line)} for line in tail.splitlines()
+    ]
+    numbers = sorted({n for nums in lines_with_refs if nums for n in nums})
+    if not numbers:
+        return text
+    landed = _landed_references(root, numbers)
+    if not landed:
+        return text
+    new_tail_lines: list[str] = []
+    for line in tail.splitlines():
+        if _COLLAPSED_LINE_RE.match(line):
+            new_tail_lines.append(line)
+            continue
+        refs = {int(m) for m in _REF_RE.findall(line)}
+        if refs & landed:
+            new_tail_lines.extend(f"- PR #{n} merged" for n in sorted(refs & landed))
+        else:
+            new_tail_lines.append(line)
+    return text[: span[1]] + "\n".join(new_tail_lines)
+
+
+def _write_note_atomically(path: Path, text: str) -> bool:
+    """Write the note via mkstemp+rename, refusing a symlink at *path*.
+
+    Args:
+        path: The note's path.
+        text: The full new content.
+
+    Returns:
+        ``True`` on success; ``False`` when *path* is a symlink (a planted
+        link must never receive the note).
+    """
+    if path.is_symlink():
+        emit(f"handoff: refusing to write through a symlink at {path}")
+        return False
+    fd, staging_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    staging = Path(staging_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+        staging.replace(path)
+    except BaseException:
+        staging.unlink(missing_ok=True)
+        raise
+    return True
+
+
+def handoff(root: Path) -> int:
+    """Run the pre-``/clear`` handoff ritual.
+
+    Rewrites the panel with fresh PR state, collapses landed-``#N`` lines
+    in the written section to ``- PR #N merged``, then runs
+    ``check --strict`` and prints the verdict.
+
+    Args:
+        root: Repo root.
+
+    Returns:
+        ``0`` when the note is clean enough to clear context; ``1`` when
+        blockers remain.
+    """
+    if is_ci():
+        logger.info("forge-continuation: CI run — handoff skipped.")
+        return 0
+    if refresh_state(root, with_pr=True) != 0:
+        emit("handoff: status panel refused the write — fix markers first.")
+        return 1
+    prep_rc = _prepare_handoff_note(root)
+    if prep_rc != 0:
+        return prep_rc
+    if check_note(root, strict=True) == 0:
+        emit("handoff complete — /clear is safe now")
+        return 0
+    emit("handoff: blockers remain — see check --strict output above.")
+    return 1
+
+
+def _prepare_handoff_note(root: Path) -> int:
+    """Collapse landed-PR lines in the note's written section, in place.
+
+    Args:
+        root: Repo root.
+
+    Returns:
+        ``0`` when the note is absent, clean, or collapsed; ``1`` when the
+        markers are broken, the note is legacy format, or the write was
+        refused (symlink).
+    """
+    path = root / CONTINUATION_PATH
+    if not path.is_file():
+        return 0
+    text = path.read_text(encoding="utf-8")
+    if marker_problems(text):
+        emit("handoff: panel markers are broken — refusing to collapse.")
+        return 1
+    if _is_legacy_note(text):
+        emit(
+            "handoff: legacy format detected — run `forge-continuation state` "
+            "once to migrate, then rerun handoff."
+        )
+        return 1
+    collapsed = _collapse_landed_lines(root, text)
+    if collapsed == text:
+        return 0
+    if not _write_note_atomically(path, collapsed):
+        return 1
+    emit("handoff: collapsed landed-PR lines to `- PR #N merged`.")
+    return 0
+
+
 def _build_parser() -> argparse.ArgumentParser:
     """Build the ``forge-continuation`` argument parser.
 
@@ -589,6 +749,12 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Override the live-work refusal (unpushed commits, dirty tree, open PR).",
     )
+    sub.add_parser(
+        "handoff",
+        help="Pre-/clear ritual: refresh the panel with PR state, collapse "
+        "landed-#N lines to `- PR #N merged`, run check --strict, and print "
+        "the safe-to-clear verdict or the blockers.",
+    )
     return parser
 
 
@@ -611,6 +777,8 @@ def main(argv: list[str] | None = None, *, repo_root: Path | None = None) -> int
         return clean_details(root, days=args.days, yes=args.yes)
     if args.command == "reset":
         return reset_note(root, force=args.force)
+    if args.command == "handoff":
+        return handoff(root)
     return refresh_state(root, with_pr=args.with_pr, attempt=args.attempt)
 
 

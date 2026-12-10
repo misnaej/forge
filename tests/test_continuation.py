@@ -454,6 +454,147 @@ def test_reset_in_ci_is_a_noop(
     assert not (ignored_repo / cs.CONTINUATION_PATH).exists()
 
 
+def test_reset_uses_forward_only_skeleton(
+    ignored_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``reset`` writes the four forward-only headings, not the old five."""
+    monkeypatch.delenv("CI", raising=False)
+    cont.main(["state"], repo_root=ignored_repo)
+    assert cont.main(["reset", "--force"], repo_root=ignored_repo) == 0
+    text = _note(ignored_repo).read_text(encoding="utf-8")
+    assert "## Intent" in text
+    assert "## Follow-ups (parked)" in text
+    assert "## Constraints" in text
+    assert "## Next step" in text
+    assert "## Decisions and why" not in text
+    assert "## What was rejected" not in text
+    assert "## Open question" not in text
+
+
+def test_check_reports_legacy_format(
+    ignored_repo: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """``check`` names a legacy note and suggests the migration command."""
+    path = ignored_repo / cs.CONTINUATION_PATH
+    path.parent.mkdir()
+    path.write_text(
+        f"{cs.BEGIN_MARKER}\n{cs.END_MARKER}\n\n"
+        "## Recent activity (auto-appended)\n- old line\n",
+        encoding="utf-8",
+    )
+    cont.main(["check"], repo_root=ignored_repo)
+    out = capsys.readouterr().out
+    assert "legacy format detected" in out
+
+
+def test_handoff_clean_note_exits_zero_and_prints_safe_line(
+    ignored_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A clean note: handoff exits 0 and prints the safe-to-clear line."""
+    monkeypatch.setattr(cont, "read_pr_state", lambda _root: None)
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 0
+    out = capsys.readouterr().out
+    assert "handoff complete — /clear is safe now" in out
+
+
+def test_handoff_collapses_landed_refs(
+    ignored_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A written line naming a landed PR is collapsed to `- PR #N merged`."""
+    monkeypatch.setattr(cont, "read_pr_state", lambda _root: None)
+    cont.main(["state"], repo_root=ignored_repo)
+    path = ignored_repo / cs.CONTINUATION_PATH
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text + "\n- Fixed issue #5\n- Some other line\n", encoding="utf-8")
+    monkeypatch.setattr(cont, "github_slug", lambda _: "o/r")
+    _fake_gh_landed(
+        monkeypatch, '{"data":{"repository":{"i0":{"state":"CLOSED"},"p0":null}}}'
+    )
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 0
+    out = capsys.readouterr().out
+    assert "handoff complete" in out
+    new_text = path.read_text(encoding="utf-8")
+    assert "- PR #5 merged" in new_text
+    assert "- Fixed issue #5" not in new_text
+    assert "- Some other line" in new_text
+
+
+def test_handoff_blocked_on_over_budget_exits_one(
+    ignored_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An over-budget note leaves blockers: handoff exits 1."""
+    (ignored_repo / "pyproject.toml").write_text(
+        "[tool.forge.continuation]\njudgment_max_lines = 3\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(cont, "read_pr_state", lambda _root: None)
+    cont.main(["state"], repo_root=ignored_repo)
+    path = ignored_repo / cs.CONTINUATION_PATH
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text + "\na\nb\nc\nd\n", encoding="utf-8")
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 1
+    out = capsys.readouterr().out
+    assert "blockers remain" in out
+
+
+def test_handoff_refuses_on_legacy_note(
+    ignored_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A legacy-format note is refused with the migration hint."""
+    monkeypatch.setattr(cont, "read_pr_state", lambda _root: None)
+    path = ignored_repo / cs.CONTINUATION_PATH
+    path.parent.mkdir()
+    path.write_text(
+        f"{cs.BEGIN_MARKER}\n{cs.END_MARKER}\n\n"
+        "## Recent activity (auto-appended)\n- old line\n",
+        encoding="utf-8",
+    )
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 1
+    out = capsys.readouterr().out
+    assert "legacy format detected" in out
+
+
+def test_handoff_collapse_preserves_text_before_the_panel(
+    ignored_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A note with prose before BEGIN_MARKER keeps it exactly once after collapse."""
+    monkeypatch.setattr(cont, "read_pr_state", lambda _root: None)
+    cont.main(["state"], repo_root=ignored_repo)
+    path = ignored_repo / cs.CONTINUATION_PATH
+    text = path.read_text(encoding="utf-8")
+    span = cs.panel_span(text)
+    assert span is not None
+    prefixed = "# Continuation Log\n\n" + text
+    path.write_text(prefixed + "\n- Fixed issue #7\n", encoding="utf-8")
+    monkeypatch.setattr(cont, "github_slug", lambda _: "o/r")
+    _fake_gh_landed(
+        monkeypatch, '{"data":{"repository":{"i0":{"state":"CLOSED"},"p0":null}}}'
+    )
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 0
+    new_text = path.read_text(encoding="utf-8")
+    assert new_text.count("# Continuation Log") == 1
+    assert "- PR #7 merged" in new_text
+    assert "- Fixed issue #7" not in new_text
+
+
+def test_handoff_in_ci_is_a_noop(
+    ignored_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CI self-skips handoff: exit 0, no file written."""
+    monkeypatch.setenv("CI", "1")
+    assert cont.main(["handoff"], repo_root=ignored_repo) == 0
+    assert not (ignored_repo / cs.CONTINUATION_PATH).exists()
+
+
 def _note(root: Path) -> Path:
     """Return the handoff note path under *root*.
 
