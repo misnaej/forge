@@ -32,4 +32,20 @@ currently states only the rule); a `block_*` hook refusing a write to
 `tests/**` through a shell redirect or inline interpreter, which would
 have to let pytest through.
 
-Recorded, not filed (FOUNDATION §1: file once it recurs).
+## Second sighting — 2026-12-13, forge 23.7.0, branch fix/load-continuation-date-portability
+
+Same agent, same breach, self-reported again: heredoc append to
+`tests/conftest.py` and `tests/test_claude_hooks.py`, `sed -i` for two
+imports.
+
+New: the agent named the pull. "The MCP 'use Bash' note tempted me, but my
+hard rule says Edit/Write only." Session ran under a harness mode whose
+standing instruction is to work through Bash where Bash suffices. Two live
+instructions, opposite directions — and the rule that lost is the one
+stating no reason for itself.
+
+So the cheapest fix is not a gate: agent doc names the conflict and which
+yields. Content correct (diff reviewed, 198 tests pass). Caught only by
+self-disclosure, again.
+
+Recurred, filed: #1242.

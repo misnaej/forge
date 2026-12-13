@@ -2,13 +2,16 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from forge.instruction_files import generated_name, shipped_path
+from tests.conftest import FIXED_NOW_EPOCH
 
 
 @pytest.fixture
@@ -173,3 +176,174 @@ def test_hook_fails_closed_on_stale_command_utils_lib(
     assert result.returncode == 2
     assert "BLOCKED" in result.stderr
     assert "command-utils lib" in result.stderr
+
+
+# --- load_continuation.sh: panel staleness warning --------------------------
+
+#: Derived, never restated: a second copy of the shim's "now" could drift
+#: from it, and every expected day count below is measured against this.
+_NOW = datetime.fromtimestamp(FIXED_NOW_EPOCH, UTC).date()
+_STALE_FRAGMENT = "days ago"
+_UNKNOWN_FRAGMENT = "age is unknown"
+
+
+def _run_load_continuation(
+    project: Path, clock_bin: Path, note: str
+) -> subprocess.CompletedProcess[str]:
+    """Run load_continuation.sh against *note* under the fixed clock.
+
+    Args:
+        project: Directory used as ``CLAUDE_PROJECT_DIR``.
+        clock_bin: Bin dir holding the fixed-clock ``date`` shim.
+        note: Body written to ``.plan/CONTINUATION.md``.
+
+    Returns:
+        The completed process, stdout as text.
+    """
+    (project / ".plan").mkdir(exist_ok=True)
+    (project / ".plan" / "CONTINUATION.md").write_text(note)
+    env = {
+        **os.environ,
+        "CLAUDE_PROJECT_DIR": str(project),
+        "PATH": f"{clock_bin}{os.pathsep}{os.environ['PATH']}",
+    }
+    return subprocess.run(
+        ["bash", str(shipped_path("claude-hooks") / "load_continuation.sh")],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def _panel_note_with_stamp(stamp: str) -> str:
+    """Build a panel note carrying one stamp.
+
+    Args:
+        stamp: Value written after `updated:`.
+
+    Returns:
+        A one-panel CONTINUATION.md body.
+    """
+    return f"# Status\n\n- updated: {stamp} by tester\n- branch: main\n"
+
+
+@pytest.mark.parametrize(
+    "stamp",
+    [
+        "2020-01-01",
+        "2024-02-29",
+        "2026-01-01",
+        "2026-03-01",
+        "2026-08-09",
+    ],
+)
+def test_load_continuation_reports_age_in_days(
+    stamp: str, tmp_path: Path, fixed_clock_bin: Path
+) -> None:
+    """SCENARIO: stale stamps incl. leap day, March boundary, `08`/`09` fields.
+
+    EXPECTED BEHAVIOR: reports the oracle's day count; no age-unknown line.
+
+    Args:
+        stamp: Date (YYYY-MM-DD) written into the note's `updated:` line.
+    """
+    y, m, d = (int(p) for p in stamp.split("-"))
+    expected = (_NOW - date(y, m, d)).days
+    result = _run_load_continuation(
+        tmp_path, fixed_clock_bin, _panel_note_with_stamp(f"{stamp}T0000Z")
+    )
+    assert result.returncode == 0
+    assert f"{expected} days ago" in result.stdout
+    assert _UNKNOWN_FRAGMENT not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("stamp", "warns"),
+    [
+        ("2026-12-13T1129Z", False),
+        ("2026-12-06T0000Z", False),  # exactly 7 days
+        ("2026-12-05T0000Z", True),  # 8 days
+    ],
+)
+def test_load_continuation_stale_threshold(
+    stamp: str, tmp_path: Path, fixed_clock_bin: Path, *, warns: bool
+) -> None:
+    """SCENARIO: stamps at and around the 7-day threshold.
+
+    EXPECTED BEHAVIOR: warns only past 7 days; never age-unknown.
+
+    Args:
+        stamp: Full timestamp written into the note's `updated:` line.
+        warns: Whether the stale-panel warning is expected in the output.
+    """
+    result = _run_load_continuation(
+        tmp_path, fixed_clock_bin, _panel_note_with_stamp(stamp)
+    )
+    assert (_STALE_FRAGMENT in result.stdout) is warns
+    assert _UNKNOWN_FRAGMENT not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "# Status\n\n- updated: not-a-stamp\n",
+        "# Status\n\n- updated: \n",
+        "# Status\n\n- branch: main\n",
+        "# Status\n\n- updated: 2026-12-13T11:29Z\n",
+    ],
+    ids=["garbage", "empty-value", "no-updated-line", "colon-form"],
+)
+def test_load_continuation_unreadable_stamp_says_age_unknown(
+    note: str, tmp_path: Path, fixed_clock_bin: Path
+) -> None:
+    """SCENARIO: stamp missing or not in the written shape.
+
+    EXPECTED BEHAVIOR: age-unknown warning, no day-count warning.
+
+    Args:
+        note: Full panel note text whose stamp is missing or malformed.
+    """
+    result = _run_load_continuation(tmp_path, fixed_clock_bin, note)
+    assert result.returncode == 0
+    assert _UNKNOWN_FRAGMENT in result.stdout
+    assert _STALE_FRAGMENT not in result.stdout
+
+
+def test_panel_age_days_identical_in_both_session_hooks() -> None:
+    """SCENARIO: the two hooks each define panel_age_days().
+
+    EXPECTED BEHAVIOR: the function bodies are byte-identical.
+
+    The copies are deliberate — neither SessionStart hook may block, so
+    neither sources a shared library. This locks them together instead,
+    the validating glob included: loosening it in one copy alone would
+    give that hook an arithmetic path out of an untrusted file.
+    """
+    hooks = shipped_path("claude-hooks")
+    pattern = re.compile(r"^panel_age_days\(\) \{\n.*?^\}\n", re.MULTILINE | re.DOTALL)
+    blocks = []
+    for name in ("load_continuation.sh", "vibe_session_start.sh"):
+        match = pattern.search((hooks / name).read_text())
+        assert match, f"panel_age_days() not found in {name}"
+        blocks.append(match.group(0))
+    assert blocks[0] == blocks[1]
+    assert "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T" in blocks[0]
+
+
+def test_age_unknown_warning_identical_in_both_session_hooks() -> None:
+    """SCENARIO: both hooks warn when the stamp will not parse.
+
+    EXPECTED BEHAVIOR: they emit the same sentence.
+
+    Outside panel_age_days(), so the function-equality test above does
+    not cover it; a reader who meets the line in one harness should not
+    meet different words in the other.
+    """
+    hooks = shipped_path("claude-hooks")
+    sentence = (
+        "⚠ The status panel's updated: stamp is missing or unreadable "
+        "— its age is unknown. Verify against the live repo."
+    )
+    for name in ("load_continuation.sh", "vibe_session_start.sh"):
+        assert sentence in (hooks / name).read_text(), name

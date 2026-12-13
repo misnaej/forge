@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -268,3 +269,77 @@ def test_session_start_injects_once_per_session(tmp_path: Path) -> None:
     assert '"decision":"deny"' in first.stdout
     assert second.returncode == 0
     assert second.stdout.strip() == ""
+
+
+def _session_start_reason(project: Path, clock_bin: Path, note: str) -> str:
+    """Run vibe_session_start.sh on *note* under the fixed clock.
+
+    Args:
+        project: Project directory (cwd and CLAUDE_PROJECT_DIR).
+        clock_bin: Bin dir holding the fixed-clock ``date`` shim.
+        note: Body written to ``.plan/CONTINUATION.md``.
+
+    Returns:
+        The ``reason`` field of the deny decision the hook emitted.
+    """
+    script = Path(__file__).parent.parent / "claude-hooks" / "vibe_session_start.sh"
+    (project / ".plan").mkdir(exist_ok=True)
+    (project / ".plan" / "CONTINUATION.md").write_text(note)
+    payload = {
+        "hook_event_name": "post_agent",
+        "session_id": "s1",
+        "agent_name": "main",
+        "cwd": str(project),
+    }
+    env = {
+        **os.environ,
+        "CLAUDE_PROJECT_DIR": str(project),
+        "PATH": f"{clock_bin}{os.pathsep}{os.environ['PATH']}",
+    }
+    r = subprocess.run(
+        ["bash", str(script)],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        cwd=project,
+        env=env,
+        check=False,
+    )
+    assert r.returncode == 0
+    return json.loads(r.stdout)["reason"]
+
+
+def test_session_start_warns_on_stale_panel(
+    tmp_path: Path, fixed_clock_bin: Path
+) -> None:
+    """SCENARIO: note stamped 8 days before the fixed clock.
+
+    EXPECTED BEHAVIOR: warning follows the closing fence after a real blank
+    line; no literal backslash-n leaks into the message.
+    """
+    reason = _session_start_reason(
+        tmp_path, fixed_clock_bin, "- updated: 2026-12-05T0000Z by x\n"
+    )
+    assert "8 days ago" in reason
+    assert "```\n\n⚠ The status panel was last updated" in reason
+    assert "\\n" not in reason
+
+
+def test_session_start_warns_when_stamp_missing(
+    tmp_path: Path, fixed_clock_bin: Path
+) -> None:
+    """SCENARIO: note with no `updated:` line. EXPECTED BEHAVIOR: age-unknown."""
+    reason = _session_start_reason(tmp_path, fixed_clock_bin, "state\n")
+    assert "age is unknown" in reason
+    assert "days ago" not in reason
+
+
+def test_session_start_silent_on_fresh_panel(
+    tmp_path: Path, fixed_clock_bin: Path
+) -> None:
+    """SCENARIO: note stamped today. EXPECTED BEHAVIOR: no staleness line."""
+    reason = _session_start_reason(
+        tmp_path, fixed_clock_bin, "- updated: 2026-12-13T1129Z by x\n"
+    )
+    assert "days ago" not in reason
+    assert "age is unknown" not in reason
