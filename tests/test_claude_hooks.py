@@ -5,12 +5,13 @@ import os
 import re
 import shutil
 import subprocess
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from forge.instruction_files import generated_name, shipped_path
+from tests.conftest import FIXED_NOW_EPOCH
 
 
 @pytest.fixture
@@ -179,7 +180,9 @@ def test_hook_fails_closed_on_stale_command_utils_lib(
 
 # --- load_continuation.sh: panel staleness warning --------------------------
 
-_NOW = date(2026, 12, 13)
+#: Derived, never restated: a second copy of the shim's "now" could drift
+#: from it, and every expected day count below is measured against this.
+_NOW = datetime.fromtimestamp(FIXED_NOW_EPOCH, UTC).date()
 _STALE_FRAGMENT = "days ago"
 _UNKNOWN_FRAGMENT = "age is unknown"
 
@@ -311,6 +314,11 @@ def test_panel_age_days_identical_in_both_session_hooks() -> None:
     """SCENARIO: the two hooks each define panel_age_days().
 
     EXPECTED BEHAVIOR: the function bodies are byte-identical.
+
+    The copies are deliberate — neither SessionStart hook may block, so
+    neither sources a shared library. This locks them together instead,
+    the validating glob included: loosening it in one copy alone would
+    give that hook an arithmetic path out of an untrusted file.
     """
     hooks = shipped_path("claude-hooks")
     pattern = re.compile(r"^panel_age_days\(\) \{\n.*?^\}\n", re.MULTILINE | re.DOTALL)
@@ -320,3 +328,22 @@ def test_panel_age_days_identical_in_both_session_hooks() -> None:
         assert match, f"panel_age_days() not found in {name}"
         blocks.append(match.group(0))
     assert blocks[0] == blocks[1]
+    assert "[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T" in blocks[0]
+
+
+def test_age_unknown_warning_identical_in_both_session_hooks() -> None:
+    """SCENARIO: both hooks warn when the stamp will not parse.
+
+    EXPECTED BEHAVIOR: they emit the same sentence.
+
+    Outside panel_age_days(), so the function-equality test above does
+    not cover it; a reader who meets the line in one harness should not
+    meet different words in the other.
+    """
+    hooks = shipped_path("claude-hooks")
+    sentence = (
+        "⚠ The status panel's updated: stamp is missing or unreadable "
+        "— its age is unknown. Verify against the live repo."
+    )
+    for name in ("load_continuation.sh", "vibe_session_start.sh"):
+        assert sentence in (hooks / name).read_text(), name

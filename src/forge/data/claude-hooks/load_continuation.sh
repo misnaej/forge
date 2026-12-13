@@ -30,7 +30,9 @@ panel_age_days() {
         [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9][0-9][0-9]Z) ;;
         *) return 1 ;;
     esac
-    # Base 10 forced: an hour or month like `08` is an octal error otherwise.
+    # Base 10 forced: a month or day like `08` is an octal error otherwise.
+    # The glob fixes the shape, not the range: only forge writes this stamp
+    # (`continuation_state`), so a shaped-but-impossible date is not guarded.
     y=$((10#${stamp:0:4}))
     m=$((10#${stamp:5:2}))
     d=$((10#${stamp:8:2}))
@@ -49,7 +51,9 @@ panel_age_days() {
 
 # Staleness warning. An unreadable stamp says so rather than passing in
 # silence: silence is indistinguishable from a fresh panel, which is the
-# misreading this warning exists to prevent.
+# misreading this warning exists to prevent. A future-dated stamp gives a
+# negative age and so stays silent — it reaches this file only by hand, and
+# whoever writes one could as easily write a current date.
 UPDATED=$(sed -n 's/^- updated: \([^ ]*\).*/\1/p' "$NOTE" | head -1 || true)
 if AGE_DAYS=$(panel_age_days "$UPDATED"); then
     if [ "$AGE_DAYS" -gt 7 ]; then
