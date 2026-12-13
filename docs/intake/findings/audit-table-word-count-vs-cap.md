@@ -24,21 +24,23 @@ two measures differ by construction:
 `_check_word_count` (`src/forge/audit/agents.py:280-282`) strips the
 template-mandated `Output style (always)` block before counting — "not
 authored content — exclude it from the budget". The table column counts
-`body_no_code` without that strip. Both numbers are correct for what
-they measure; only one is the cap.
+`body_no_code` without that strip.
+
+Same defect in the skill table: `agents.py:1142` counts the unstripped
+`body`, while `_check_skill_word_count` strips at 1087. Fixing the agent
+table alone leaves the skill table wrong.
 
 ## What it costs
 
-A reader who sees 1531 beside a documented 1500 cap concludes the doc is
-over and the gate is broken. I did, for several minutes, and only
-settled it by reading `word_cap_findings` and computing both measures by
-hand. The table is the artifact forge points at for this number —
-§11 says both ceilings "are measured by `forge-audit-agents`
-(`code_health/audit_agents.log`)" — so it is the first place anyone
-checks, and it is the one place the distinction is invisible.
+A reader seeing 1531 beside a documented 1500 cap concludes the doc is
+over cap and the gate is broken. The table is where forge points for
+this number — §11: both ceilings "are measured by `forge-audit-agents`
+over agent and skill docs alike (`code_health/audit_agents.log`)" — so
+it is the first place anyone checks, and the one place the distinction
+is invisible.
 
-The failure mode is worse than noise: the table's number crossing 1500
-while the gate stays green trains a reader to stop trusting the gate.
+A table number crossing 1500 while the gate stays green trains a reader
+to stop trusting the gate.
 
 ## What would fix it
 

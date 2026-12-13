@@ -16,9 +16,9 @@ a poll can see come from `src/forge/pr_watch.py:_poll_once`, which reads
 PR #1207, three consecutive `forge-pr-watch await --pr 1207` runs, each
 exiting 3 with the bound spent and nothing seen:
 
-    nothing happened in 20263s (11 window(s) of 1800s)
-    nothing happened in 20203s (11 window(s) of 1800s)
-    nothing happened in 20229s (11 window(s) of 1800s)
+    PR #1207: nothing happened in 20263s (11 window(s) of 1800s); …
+    PR #1207: nothing happened in 20203s (11 window(s) of 1800s); …
+    PR #1207: nothing happened in 20229s (11 window(s) of 1800s); …
 
 ~17 hours of waiting. The PR did not move between any two of them:
 `state OPEN`, `mergeable MERGEABLE`, `mergeStateStatus BLOCKED`,
@@ -26,29 +26,19 @@ exiting 3 with the bound spent and nothing seen:
 count unchanged at 3 (collapsed wrap-up, current wrap-up, squash
 message). CI concluded green before the first bound expired.
 
-It could not have moved. Every event the wait watches for — a merge, a
-CI failure, a conflict, a review comment — needs either a human or a
-push, and the PR was complete and waiting on one required review.
+Every event the wait watches for — merge, CI failure, conflict, review
+comment — needs a human or a push. The PR was complete, waiting on one
+required review.
 
 ## What it costs
 
-`/forge-pr` Step 7 says a timeout is not an answer and to start the wait
-again while the PR is open, because a watch nobody restarts is the
-log-only monitor's silence by another route. That is right for a PR that
-can still change on its own. For one whose only remaining gate is a
-human review it prescribes an unbounded loop: each bound re-invokes the
-session to report that nothing happened and re-arm, and the session
-cannot tell the difference between "quiet because nothing has happened
-yet" and "quiet because nothing can happen without a person".
-
-Three identical reports to the user is where it stops being free. The
-fourth re-arm here was made to follow the rule, not because anything
-suggested the wait would catch something.
+`/forge-pr` Step 7: "re-arm when the wait's bound is spent". Right for a
+PR that can still change on its own. On one whose only remaining gate is
+a human review it is an unbounded loop — each bound re-invokes the
+session for a no-op, and the session cannot separate "nothing has
+happened yet" from "nothing can happen without a person".
 
 ## What would fix it
-
-Unclear, and worth more thought than a guess — recording the shape
-rather than proposing the change.
 
 `reviewDecision REVIEW_REQUIRED` with green checks and a clean merge
 state is a distinguishable condition: nothing but a person will move it.

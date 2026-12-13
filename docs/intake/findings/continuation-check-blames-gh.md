@@ -31,9 +31,8 @@ false sentence is a bug). The reader is sent to gh auth, rate limits and
 tokens; nothing there is wrong. The actual remedy — trim the note, or
 raise the cap — is not reachable from what the tool says.
 
-Hit on a `/next` run whose note had been rewritten minutes earlier, so
-the condition is ordinary: the cap is 10 and an orientation note that
-names a dozen issues is normal after a batch of merges.
+The cap is 10, and an orientation note naming a dozen issues is normal
+after a batch of merges.
 
 ## What would fix it
 
