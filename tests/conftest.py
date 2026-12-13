@@ -701,3 +701,21 @@ def make_fake_push_tag(
         shape.
     """
     return make_fake_push_branch(ok=ok, stderr=stderr, calls=calls)
+
+
+FIXED_NOW_EPOCH = 1797163200  # 2026-12-13T12:00Z
+
+
+@pytest.fixture
+def fixed_clock_bin(tmp_path: Path) -> Path:
+    """Bin dir whose ``date`` prints ``FIXED_NOW_EPOCH`` for ``+%s``, nothing else.
+
+    Returns:
+        The bin directory, to prepend to a subprocess ``PATH``.
+    """
+    bin_dir = tmp_path / "clock_bin"
+    bin_dir.mkdir()
+    shim = bin_dir / "date"
+    shim.write_text(f'#!/bin/sh\n[ "$1" = "+%s" ] && echo {FIXED_NOW_EPOCH}\nexit 0\n')
+    shim.chmod(0o755)
+    return bin_dir
