@@ -279,6 +279,26 @@ Notes:
   Actions / GitLab CI / etc., so the gates fire automatically. No
   `--skip` flags needed.
 
+### Workflow `run:` injection gate
+
+GitHub Actions substitutes `${{ ... }}` into a step's `run:` script *before*
+the shell parses it, so `run: echo "${{ github.head_ref }}"` executes a
+fork PR's branch name as shell code — remote code execution in CI. Route such
+values through `env:` and reference `"$VAR"` instead. `verify-forge-workflow-injection`
+fails on any `run:` interpolation whose context is not on its safe allowlist
+(it fails closed: `github.event.*` and anything unrecognized are findings).
+Interpolations outside `run:` (`if:`, `env:`, `concurrency:`, `ref:`) are not
+shell-executed and out of scope:
+
+```yaml
+      - name: verify-forge-workflow-injection
+        run: verify-forge-workflow-injection
+```
+
+The same check is available as the opt-in `workflow_injection` pre-commit
+step (`[tool.forge.precommit] enable`); it self-skips visibly in repos without
+`.github/workflows`.
+
 ### Gating on a `code_health/` log yourself
 
 Per FOUNDATION §13, a log that is missing, empty, unstamped or

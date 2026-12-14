@@ -1446,3 +1446,19 @@ options:
                       (test files modified vs main). Ignored when a target is
                       given.
 ```
+
+## verify-forge-workflow-injection
+
+```text
+usage: verify-forge-workflow-injection [-h] [--workflows-dir WORKFLOWS_DIR]
+
+Fail when an attacker-controlled ${{ ... }} context is interpolated into a
+GitHub Actions run: script. Exits 1 on findings; visible skip + exit 0 without
+.github/workflows.
+
+options:
+  -h, --help            show this help message and exit
+  --workflows-dir WORKFLOWS_DIR
+                        Override the workflows directory (default
+                        .github/workflows).
+```

@@ -111,6 +111,11 @@ jobs:
       - name: forge-precommit (pre-commit hook sequence)
         run: forge-precommit
 
+      # Workflow-injection gate: fails if an attacker-controlled ${{ }}
+      # context is interpolated into a run: script.
+      - name: verify-forge-workflow-injection
+        run: verify-forge-workflow-injection
+
       # On a push to `main` the squash commit's tree is the tree the PR
       # already tested, so its suite has nothing new to learn. The gate
       # decides whether that holds and prints its evidence; rationale and
