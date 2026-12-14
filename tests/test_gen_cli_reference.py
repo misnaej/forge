@@ -225,6 +225,85 @@ def test_main_writes_nothing_when_one_help_is_unavailable(
     assert len(named) == 1
 
 
+@pytest.mark.parametrize("argv_tail", [[], ["--check"]], ids=["write", "check"])
+def test_main_stale_install_reports_environment_not_drift(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    argv_tail: list[str],
+) -> None:
+    """Discovered CLIs != declared [project.scripts]: stale install, exit 1, no write.
+
+    SCENARIO: the forge repo's pyproject declares two CLIs but discovery
+        (stale editable install) finds one — the committed doc is correct
+        and must not be blamed.
+    MOCK SETUP: ``repo_root`` → ``tmp_path`` holding a forge-scripts
+        pyproject declaring two scripts; ``discover_clis`` → one entry.
+    EXPECTED BEHAVIOR: in both write and ``--check`` mode ``main`` returns
+        1, an error names the stale environment and ``./dev/setup.sh``,
+        no "out of sync" line is logged, and write mode leaves no doc.
+
+    Args:
+        tmp_path: Pytest fixture.
+        monkeypatch: Pytest fixture.
+        caplog: Pytest fixture.
+        argv_tail: Extra CLI arguments after ``forge-gen-cli-reference``
+            (``[]`` for write mode, ``["--check"]`` for check mode).
+    """
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "forge-scripts"\n\n[project.scripts]\n'
+        'forge-a = "forge.doctor:main"\nforge-b = "forge.doctor:main"\n'
+    )
+    monkeypatch.setattr("forge.gen_cli_reference.repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        "forge.gen_cli_reference.discover_clis",
+        lambda: [CliEntry(name="forge-a", module="forge.doctor")],
+    )
+    monkeypatch.setattr(sys, "argv", ["forge-gen-cli-reference", *argv_tail])
+    with caplog.at_level(logging.ERROR):
+        assert main() == 1
+    messages = [record.getMessage() for record in caplog.records]
+    assert any("stale" in m and "./dev/setup.sh" in m for m in messages)
+    assert not any("is out of sync —" in m for m in messages)
+    assert not (tmp_path / DOC_RELPATH).exists()
+
+
+def test_main_declared_mismatch_ignored_in_consumer_repo(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A repo whose [project.name] is not forge-scripts never triggers the guard.
+
+    SCENARIO: a consumer repo declares its own scripts; discovery still
+        enumerates forge-scripts' CLIs, so the sets disagree by
+        construction — that is not staleness, and the doc check proceeds.
+    MOCK SETUP: ``repo_root`` → ``tmp_path`` holding a consumer pyproject;
+        ``discover_clis`` → one real forge CLI.
+    EXPECTED BEHAVIOR: write mode returns 0, writes the doc, and logs no
+        stale-environment error.
+
+    Args:
+        tmp_path: Pytest fixture.
+        monkeypatch: Pytest fixture.
+        caplog: Pytest fixture.
+    """
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "consumer-pkg"\n\n'
+        '[project.scripts]\nconsumer-cli = "consumer.cli:main"\n'
+    )
+    monkeypatch.setattr("forge.gen_cli_reference.repo_root", lambda: tmp_path)
+    monkeypatch.setattr(
+        "forge.gen_cli_reference.discover_clis",
+        lambda: [CliEntry(name="forge-doctor", module="forge.doctor")],
+    )
+    monkeypatch.setattr(sys, "argv", ["forge-gen-cli-reference"])
+    with caplog.at_level(logging.ERROR):
+        assert main() == 0
+    assert (tmp_path / DOC_RELPATH).exists()
+    assert not any("stale" in record.getMessage() for record in caplog.records)
+
+
 def test_render_reference_captures_concurrently_but_keeps_entry_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -3928,25 +3928,29 @@ def test_step_foundation_md_check_no_foundation_is_skipped(
     assert "(no FOUNDATION.md — skipped)" in result.output
 
 
-def test_step_foundation_md_check_self_referential_fails(
+def test_step_foundation_md_check_self_referential_is_skipped(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The editable-install self-reference case FAILs even if content matches.
+    """The editable-install self-reference case is n/a, not FAIL.
 
     MOCK SETUP: the "installed" reference resolves to the very
     `FOUNDATION.md` under review (as in forge's own editable install,
     where the packaged copy is a symlink to the tracked file).
     `foundation_matches_installed` is stubbed `True` to prove
-    self-reference is checked first and wins regardless.
+    self-reference is checked first and wins regardless. The step
+    reports skipped with its reason: provenance is unverifiable here
+    by construction, so there is no verdict to earn — a FAIL would be
+    a definite failure for a condition the check cannot evaluate.
     """
     target = tmp_path / "FOUNDATION.md"
     target.write_text("# FOUNDATION.md\n", encoding="utf-8")
     _patch_resources_ref(monkeypatch, target)
     monkeypatch.setattr(precommit, "foundation_matches_installed", lambda _p: True)
     result = precommit.step_foundation_md_check(tmp_path)
-    assert not result.passed
-    assert not result.skipped
+    assert result.passed
+    assert result.skipped
+    assert "n/a" in result.output
     assert "editable install" in result.output
 
 

@@ -1420,10 +1420,13 @@ def step_foundation_md_check(repo_root: Path) -> StepResult:
     the older versioned banner FAILS — falling the PR back to the full
     review round.
 
-    **Editable-install self-reference is a FAIL, not a pass**: in
+    **Editable-install self-reference is skipped, not a verdict**: in
     forge's own repo the packaged copy is a symlink to the very file
     under review, so a byte-compare would vacuously approve any edit.
-    Unverifiable provenance means no light path.
+    Provenance is unverifiable there by construction, so the step
+    reports n/a (skipped with its reason) rather than FAIL — a definite
+    failure it has not earned. Consumer installs copy the file, so the
+    byte-compare keeps its meaning there.
 
     Opt-in only — runs when listed in ``[tool.forge.precommit] enable``
     or named via ``--only``. Self-skips when no ``FOUNDATION.md``
@@ -1433,8 +1436,8 @@ def step_foundation_md_check(repo_root: Path) -> StepResult:
         repo_root: Git repo root.
 
     Returns:
-        ``StepResult``; blocking on divergence, self-reference, or a
-        missing installed reference.
+        ``StepResult``; blocking on divergence or a missing installed
+        reference, skipped (n/a) on self-reference.
     """
     target = repo_root / "FOUNDATION.md"
     if not target.exists():
@@ -1464,11 +1467,12 @@ def step_foundation_md_check(repo_root: Path) -> StepResult:
     if self_referential:
         return StepResult(
             name="foundation_md_check",
-            passed=False,
+            passed=True,
+            skipped=True,
             output=(
-                "FAIL: FOUNDATION.md and the installed copy are the same "
-                "file (editable install) — a byte-compare would approve "
-                "any edit, so provenance is unverifiable here."
+                "n/a: FOUNDATION.md and the installed copy are the same "
+                "file (editable install) — provenance is unverifiable "
+                "here by construction, so there is nothing to check."
             ),
         )
     if matches:

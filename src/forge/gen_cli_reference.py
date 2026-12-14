@@ -31,7 +31,10 @@ Exit Codes:
        (``--check`` mode).
     1: ``--check`` detected drift between the generated content and the
        committed ``docs/cli-reference.md``, or (either mode) at least one
-       CLI's ``--help`` could not be captured. The file is left untouched.
+       CLI's ``--help`` could not be captured, or discovery disagrees with
+       the repo's declared ``[project.scripts]`` (a stale install — the
+       committed doc is not necessarily out of sync). The file is left
+       untouched.
 """
 
 from __future__ import annotations
@@ -42,8 +45,9 @@ import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
+from forge.config import read_pyproject_raw
 from forge.gen_common import HELP_UNAVAILABLE_MARKER, check_doc_drift
 from forge.git_utils import (
     FORGE_DIST_NAME,
@@ -51,6 +55,10 @@ from forge.git_utils import (
     console_script_modules,
     repo_root,
 )
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 configure_cli_logging()
@@ -99,6 +107,32 @@ class RenderedReference(NamedTuple):
 
     text: str
     unavailable: list[str]
+
+
+def _declared_script_names(root: Path) -> set[str] | None:
+    """Declared ``[project.scripts]`` names when *root* is the forge repo.
+
+    Discovery reads the *installed* distribution metadata, which a stale
+    editable install lags behind; the repo's own ``pyproject.toml`` is
+    the declared truth to compare against. Only meaningful when *root*
+    is the forge-scripts checkout — a consumer repo's scripts are not
+    forge's CLIs, so the comparison would always disagree there.
+
+    Args:
+        root: Repository root directory.
+
+    Returns:
+        The declared console-script names, or ``None`` when *root* is not
+        the forge-scripts repo or declares no usable scripts table (the
+        guard stays silent and drift checking proceeds).
+    """
+    project = read_pyproject_raw(root).get("project") or {}
+    if project.get("name") != FORGE_DIST_NAME:
+        return None
+    scripts = project.get("scripts")
+    if not isinstance(scripts, dict) or not scripts:
+        return None
+    return set(scripts)
 
 
 def discover_clis(distribution: str = DISTRIBUTION) -> list[CliEntry]:
@@ -231,6 +265,22 @@ def main() -> int:
     root = repo_root()
     entries = discover_clis()
     logger.info("Discovered %d forge CLIs.", len(entries))
+    declared = _declared_script_names(root)
+    if declared is not None and {entry.name for entry in entries} != declared:
+        missing = sorted(declared - {entry.name for entry in entries})
+        unexpected = sorted({entry.name for entry in entries} - declared)
+        detail = f" (missing: {', '.join(missing)})" if missing else ""
+        logger.error(
+            "Discovered %d CLIs but pyproject.toml declares %d%s — the "
+            "install looks stale, not the doc. Run `./dev/setup.sh` to "
+            "refresh it, then run again; %s is not necessarily out of "
+            "sync.",
+            len(entries),
+            len(declared),
+            detail or (f" (unexpected: {', '.join(unexpected)})" if unexpected else ""),
+            DOC_RELPATH,
+        )
+        return 1
     rendered = render_reference(entries)
     if rendered.unavailable:
         # Each CLI was already named by capture_help; this line says what
