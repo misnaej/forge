@@ -267,6 +267,11 @@ Git procedures (gate kinds, destructive forms, base sync):
   **no bypass**. Local `git branch -d/-D` untouched; human: `! …`. Real
   protection check: git-safety.md. Merged branch pruning =
   `forge-next-prep --prune-remote` (lease-pinned).
+- **NEVER issue a destructive GitHub API deletion** (any `gh api -X DELETE`,
+  `gh <sub> delete` wrappers, GraphQL delete mutations). Irreversible and
+  ungated by server-side rulesets for privileged accounts.
+  `block_destructive_api` default-denies all of them, **no bypass**; human:
+  `! …`.
 - **No backwards-compatibility shims** unless explicitly requested — no
   `OldName = NewName`, no deprecation warnings, no re-exports of moved
   modules. Clean breaks by default.
