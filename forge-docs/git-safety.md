@@ -199,6 +199,16 @@ whose body merely discusses `git/refs` passes, because the match requires
 non-ref endpoint (`…/pulls/$(gh pr view …)/files`) passes too, as does a
 GraphQL mutation other than a forced `updateRef`.
 
+**Destructive API deletions are default-denied** by `block_destructive_api`:
+any `gh api -X DELETE` (any endpoint — releases, tags, workflow runs,
+packages, environments, the repository), any `gh <sub> delete` wrapper
+(`gh release delete`, `gh repo delete`, …), and GraphQL `delete<Mutation>`
+tokens in query fields are refused with no agent bypass (human: `! …`).
+Branch deletion keeps its own guard (`block_branch_deletion`) with its
+protected-branch-specific message; merged-branch pruning via
+`forge-next-prep --prune-remote` is unaffected. Same tripwire standing:
+endpoint-in-a-variable and non-`gh` clients remain documented blind spots.
+
 What it costs: a non-force ref update, which can only fast-forward, is
 refused along with the rest. No forge path performs one; an agent that
 wants a branch moved uses `forge-update-branch`, and a human keeps `!`.

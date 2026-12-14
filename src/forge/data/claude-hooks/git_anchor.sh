@@ -469,6 +469,42 @@ function scan(lo, hi,    i, t, name, val, hasval, uname, body, ub, j, c, r, foun
 }
 
 
+# guard_gh_delete_wrappers <command>
+# One row per `gh <sub> ... delete ...` wrapper invocation (gh release
+# delete, gh repo delete, gh run delete, ...) — the `gh api` parser above
+# structurally cannot see these, because the word `api` never appears.
+# Prints the subcommand path (e.g. "release delete"); empty when none.
+# Segmentation matches guard_gh_api_calls: the --words view, separators
+# split on ;&|() with ( ) neutralised, and a segmentation failure exits
+# non-zero with no rows so a caller fails closed.
+guard_gh_delete_wrappers() {
+    command_positions --words --no-redir "$1" | sed -E 's/(&&|\|\||;|\|)/\n/g' \
+        | LC_ALL=C awk -v GHRE="gh[[:space:]]+${GH_OPTS}" '
+{
+    line = $0; out = ""; depth = 0
+    for (i = 1; i <= length(line); i++) {
+        c = substr(line, i, 1)
+        if (c == "(") depth++
+        else if (c == ")" && depth > 0) depth--
+        if (depth > 0 && (c == ";" || c == "&" || c == "|")) c = "_"
+        out = out c
+    }
+    if (!match(out, GHRE)) next
+    full = substr(out, RSTART)
+    n = split(full, T, /[[:space:]]+/)
+    deleteword = 0; path = ""
+    for (i = 2; i <= n; i++) {
+        t = T[i]
+        if (t == "") continue
+        if (substr(t, 1, 1) == "-") continue
+        if (t == "delete") { deleteword = 1; break }
+        path = path (path ? " " : "") t
+    }
+    if (deleteword) printf "%s delete\n", path
+}'
+}
+
+
 # guard_scratch_target <command>
 # Prints "yes" when EVERY git invocation in <command> is explicitly
 # addressed at a verifiable forge-scratch-repo (git -C <path>, --git-dir,
