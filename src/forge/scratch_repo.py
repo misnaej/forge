@@ -87,6 +87,19 @@ def _scratch_git(dest: Path, *args: str) -> str:
     return run_git(*_SCRATCH_GIT, *args, cwd=dest)
 
 
+def _mark_scratch(dest: Path) -> None:
+    """Write the scratch marker into the scratch repo's local git config.
+
+    The git guard hooks verify this key (through git itself, after
+    realpath-resolving the target) before exempting a repo-local verb
+    addressed at the scratch repo — FOUNDATION §11 probing.
+
+    Args:
+        dest: The scratch repository.
+    """
+    _scratch_git(dest, "config", "forge.scratchRepo", "true")
+
+
 def _work_tree_of(path: Path) -> Path | None:
     """Return the top of the git work tree containing *path*, if any.
 
@@ -288,6 +301,7 @@ def snapshot(*, ref: str | None, worktree: bool, parent: Path) -> Path:
             _export_ref(source, ref or "HEAD", dest)
             described = f"{ref or 'HEAD'} of {source}"
         _scratch_git(dest, "init", "--quiet", "--initial-branch", _DEFAULT_BRANCH)
+        _mark_scratch(dest)
         _commit_all(dest, f"forge-scratch snapshot: {described}")
     except BaseException:
         shutil.rmtree(dest, ignore_errors=True)
@@ -399,6 +413,7 @@ def build(spec_text: str, *, parent: Path) -> Path:
     dest = _new_dest(_check_parent(parent))
     try:
         _scratch_git(dest, "init", "--quiet", "--initial-branch", _DEFAULT_BRANCH)
+        _mark_scratch(dest)
         for i, commit in enumerate(commits):
             _switch_branch(dest, commit, first=i == 0)
             for rel, content in (commit.get("write") or {}).items():

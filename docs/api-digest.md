@@ -2279,6 +2279,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 - `class ScratchError` — A request this CLI refuses; the message says why.
 - `_scratch_git(dest: Path, *args: str) -> str` _(internal)_ — Run git inside the scratch directory *dest* with the scratch flags.
+- `_mark_scratch(dest: Path) -> None` _(internal)_ — Write the scratch marker into the scratch repo's local git config.
 - `_work_tree_of(path: Path) -> Path | None` _(internal)_ — Return the top of the git work tree containing *path*, if any.
 - `_check_parent(parent: Path) -> Path` _(internal)_ — Validate the directory the scratch copy will be created in.
 - `_new_dest(parent: Path) -> Path` _(internal)_ — Create a fresh, empty scratch directory under *parent*.

@@ -47,10 +47,16 @@ if [ ! -r "$ANCHOR_LIB" ]; then
 fi
 source "$ANCHOR_LIB"
 guard_begin
+# Scratch-repo carve-out (FOUNDATION §11 probing): git rebase addressed at
+# a verifiable forge-scratch-repo is allowed (a probe may need it). The
+# gh server-side rebase below is NEVER carved out. Fail closed.
+SCRATCH=no
+guard_scratch_target "$COMMAND" >/dev/null 2>&1 && SCRATCH=yes
 # Commands are found on the command-positions view (git_anchor.sh): a
 # quoted mention is not a rebase, a wrapped `bash -c "git rebase …"` is.
 CMDPOS=$(command_positions "$COMMAND")
-if echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}rebase\b" \
+if [ "$SCRATCH" = no ] \
+    && echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}rebase\b" \
     && ! guard_help_only "$CMDPOS" "${GIT_ANCHOR}rebase\b"; then
     _block "git rebase"
 fi
@@ -58,7 +64,8 @@ fi
 # `git pull --rebase` / `-r` is a rebase too — it replays local commits onto
 # the upstream tip, rewriting them exactly as `git rebase` would. The flag
 # is read from the --words view, so a quoted `"--rebase"` still counts.
-if echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}pull\b" \
+if [ "$SCRATCH" = no ] \
+    && echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}pull\b" \
     && ! guard_help_only "$CMDPOS" "${GIT_ANCHOR}pull\b" \
     && command_positions --words "$COMMAND" | grep -qE -- '--rebase\b|(^|\s)-[a-zA-Z]*r\b'; then
     _block "git pull --rebase"

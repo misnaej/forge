@@ -467,3 +467,53 @@ function scan(lo, hi,    i, t, name, val, hasval, uname, body, ub, j, c, r, foun
     printf "%s\t%s\t%s\n", toupper(method), endpoint, fields
 }'
 }
+
+
+# guard_scratch_target <command>
+# Prints "yes" when EVERY git invocation in <command> is explicitly
+# addressed at a verifiable forge-scratch-repo (git -C <path>, --git-dir,
+# --work-tree), else "no". A scratch repo is one whose resolved target has
+# `git config forge.scratchRepo` = true (written by forge-scratch-repo at
+# creation). Any doubt — unresolvable path, missing marker, unreadable
+# config — prints "no" and exits non-zero, so callers fail closed. A git
+# segment with NO path flag is the real checkout — "no". bash 3.2-safe: no
+# associative arrays; per-path results are cached in a plain string.
+guard_scratch_target() {
+    local segments seg verdict=yes cache=""
+    segments=$(command_positions --words --no-redir "$1" | sed -E 's/(&&|\|\||;|\|)/\n/g') \
+        || return 1
+    while IFS= read -r seg; do
+        [ -z "$seg" ] && continue
+        echo "$seg" | grep -qE "$GIT_ANCHOR" || continue
+        local path="" tok next="" i
+        local -a words=($seg)
+        for ((i = 0; i < ${#words[@]}; i++)); do
+            tok=${words[i]}
+            case "$tok" in
+                -C) next=1; continue ;;
+                --git-dir|--work-tree)
+                    if ((i + 1 < ${#words[@]})); then path=${words[i + 1]}; fi
+                    next=1; continue ;;
+                --git-dir=*|--work-tree=*) path=${tok#*=}; continue ;;
+            esac
+            if [ "$next" = 1 ]; then path=$tok; next=0; continue; fi
+        done
+        if [ -z "$path" ]; then
+            verdict=no
+            continue
+        fi
+        local resolved
+        resolved=$(cd -- "$path" 2>/dev/null && pwd -P) || { verdict=no; continue; }
+        local cached=""
+        case "$cache" in *" $resolved="*) cached=${cache#*" $resolved="}; cached=${cached%% *};; esac
+        if [ -n "$cached" ]; then
+            [ "$cached" = yes ] || verdict=no
+            continue
+        fi
+        local marker
+        marker=$(git -C "$resolved" config --get forge.scratchRepo 2>/dev/null) || marker=""
+        if [ "$marker" = "true" ]; then cache="$cache $resolved=yes"; else cache="$cache $resolved=no"; verdict=no; fi
+    done <<< "$segments"
+    echo "$verdict"
+    [ "$verdict" = yes ]
+}
