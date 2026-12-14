@@ -20,6 +20,30 @@ fragment type (**Features / Changes / Fixes / Removed / Docs**).
 Follows [Keep a Changelog](https://keepachangelog.com/) in spirit;
 versions follow forge's rolling-next convention.
 
+## v23.8.2 — 2026-12-14
+
+### Fixes
+- forge-scratch-repo now writes a `forge.scratchRepo` marker into each scratch repo's local git config
+- git guards (raw_git minus push, git_destructive, git_rebase) exempt repo-local verbs only when every git invocation is verifiably addressed at a marked scratch repo; push and remote-facing hooks unchanged
+
+## v23.8.1 — 2026-12-14
+
+### Fixes
+- new `block_destructive_api` guard default-denies all destructive GitHub API deletions: any `gh api -X DELETE`, `gh <sub> delete` wrappers, and GraphQL `delete<Mutation>` tokens
+- `block_branch_deletion` keeps its protected-branch coverage and message; FOUNDATION §2 and git-safety.md document the new rule
+
+## v23.8.0 — 2026-12-14
+
+### Features
+- new `verify-forge-workflow-injection` CLI fails on attacker-controlled `${{ }}` contexts interpolated into GitHub Actions `run:` scripts (allowlist, fail closed)
+- opt-in `workflow_injection` pre-commit step and gating step in forge's ci.yml; hazard documented in forge-docs/ci-recipe.md
+- PyYAML promoted to core dependencies so the security check can never silently no-op
+
+## v23.7.2 — 2026-12-14
+
+### Fixes
+- precommit-fixer RUF001–RUF003 row now requires parse-verifying the escape edit (parsed value unchanged, else revert) and reporting the written text's parsed value, not the intended code point
+
 ## v23.7.1 — 2026-12-13
 
 ### Fixes
