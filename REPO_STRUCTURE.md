@@ -201,6 +201,7 @@ Shell guards wired by `src/forge/data/hooks.toml` and generated into each
 harness's config by its converter:
 
 - block_branch_deletion.sh: block agent deletion of protected remote branches (no bypass)
+- block_destructive_api.sh: default-deny all destructive GitHub API deletions (gh api -X DELETE, gh delete wrappers, GraphQL delete mutations) (no bypass)
 - block_claude_attribution.sh: block AI attribution in commits
 - block_continuation_delete.sh: protect `.plan/CONTINUATION.md`
 - block_force_push.sh: block force pushes, and any `gh api` write to `git/refs` (no push for the git stages to see, and a force is indistinguishable from a fast-forward there — reads stay allowed)
@@ -287,6 +288,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_import_graph.py: tests for import_graph (shared AST import primitives)
    - test_install_bootstrap.py: tests for install_bootstrap
    - test_install_claudemd.py: tests for install_claudemd
+   - test_block_destructive_api.py: black-box tests for block_destructive_api.sh (REST DELETE, wrappers, GraphQL mutations blocked; reads pass; missing lib fails closed)
    - test_claude_hooks.py: black-box tests for the `claude-hooks/*.sh` safety hooks (subprocess + JSON stdin)
    - command_positions_snapshot.json: saved output of the shared command scanner over a command corpus, pinned by `tests/test_claude_hooks.py`; regenerate with `FORGE_UPDATE_SNAPSHOT=1`
    - test_claude_settings_schema.py: tests for the shared claude_settings_schema module (scaffold copy)
