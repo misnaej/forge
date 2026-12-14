@@ -32,9 +32,9 @@ names = [
 names = [
     "block_amend_pushed_commit",
     "block_branch_deletion",
-    "block_destructive_api",
     "block_claude_attribution",
     "block_continuation_delete",
+    "block_destructive_api",
     "block_fixer_recon",
     "block_force_push",
     "block_forge_docs_edits",
