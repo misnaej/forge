@@ -116,7 +116,11 @@ edit with no such list is still a false report.
   fixed only by writing the same code point as a `\uXXXX` escape. A
   different character — an ASCII `'` for `’`, or `-` for an en dash —
   changes the value the test asserts on. Every such fix in a test file is
-  listed in the report so a reviewer sees it.
+  listed in the report so a reviewer sees it. After the edit, parse-verify:
+  the literal's parsed value must be unchanged (compare `ast.literal_eval`
+  before/after) — a doubled backslash writes six characters, not the dash,
+  and silently neuters the check. On mismatch, revert and report the
+  written text's parsed value, never the intended code point.
 
 ## Report-only steps
 
