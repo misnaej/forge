@@ -1874,6 +1874,38 @@ def step_cve_usage(repo_root: Path) -> StepResult:
     )
 
 
+def step_workflow_injection(repo_root: Path) -> StepResult:
+    """Run ``verify-forge-workflow-injection`` — block unsafe ``run:`` interpolation.
+
+    Fails when an attacker-controlled ``${{ ... }}`` context (e.g.
+    ``github.head_ref``) is interpolated into a GitHub Actions ``run:``
+    script, which executes it as shell code. Self-skips visibly when the
+    repo has no ``.github/workflows`` directory. Opt-in via
+    ``[tool.forge.precommit] enable``.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` mirroring the CLI exit code, skipped when no
+        workflows directory exists.
+
+    Raises:
+        SystemExit: If the running forge-scripts does not declare
+            ``verify-forge-workflow-injection``.
+    """
+    if not (repo_root / ".github" / "workflows").is_dir():
+        return StepResult(
+            name="workflow_injection",
+            passed=True,
+            output="(no .github/workflows directory — skipped)",
+            skipped=True,
+        )
+    require_cli("verify-forge-workflow-injection", caller="forge-precommit")
+    passed, output = _run(["verify-forge-workflow-injection"], cwd=repo_root)
+    return StepResult(name="workflow_injection", passed=passed, output=output)
+
+
 def step_cli_wiring(repo_root: Path) -> StepResult:
     """Run ``verify-forge-cli-wiring`` — assert every script has a real caller.
 
@@ -3689,6 +3721,7 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
     StepDef("vendored_integrity", step_vendored_integrity),
     StepDef("pip_audit", step_pip_audit),
     StepDef("cve_usage", step_cve_usage),
+    StepDef("workflow_injection", step_workflow_injection, default_on=False),
     StepDef("doctest", step_doctest, default_on=False),
     StepDef("typecheck", step_typecheck, default_on=False),
     StepDef("doc_consistency", step_doc_consistency, default_on=False),

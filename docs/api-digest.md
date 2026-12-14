@@ -2145,6 +2145,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_pip_audit_result(data: dict, *, blocking: bool, notice: str = '') -> StepResult` _(internal)_ — Build the pip_audit result from parsed scan data.
 - `_write_audit_sidecar(repo_root: Path, data: dict) -> None` _(internal)_ — Persist pip-audit's parsed JSON to the shared sidecar.
 - `step_cve_usage(repo_root: Path) -> StepResult` — Run ``verify-forge-cve-usage`` — the usage-scoped second stage on pip_audit.
+- `step_workflow_injection(repo_root: Path) -> StepResult` — Run ``verify-forge-workflow-injection`` — block unsafe ``run:`` interpolation.
 - `step_cli_wiring(repo_root: Path) -> StepResult` — Run ``verify-forge-cli-wiring`` — assert every script has a real caller.
 - `_cli_wiring_enabled(repo_root: Path) -> bool` _(internal)_ — Return True when the repo has opted into the cli_wiring check.
 - `step_agent_doc(repo_root: Path) -> StepResult` — Run ``verify-forge-agent-doc`` — keep a hand-maintained agent doc in sync.
@@ -2726,6 +2727,18 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_log_warnings(warnings: list[Issue]) -> None` _(internal)_ — Print warnings grouped by file.
 - `_report(files_scanned: int, all_issues: list[Issue], files_with_issues: list[str]) -> None` _(internal)_ — Print the verification summary.
 - `main() -> int` — Main entry point for test naming verification.
+
+## `forge.verify_workflow_injection`
+
+> _verify-forge-workflow-injection — fail on attacker-controlled ``run:`` interpolation._
+
+- `class Finding` — One dangerous ``run:`` interpolation.
+- `_context_of(expression_body: str) -> str` _(internal)_ — Extract the root context path from an expression body.
+- `_is_safe(context: str) -> bool` _(internal)_ — Return whether *context* may be interpolated into a ``run:`` script.
+- `_line_of(text: str, needle: str) -> int` _(internal)_ — Return the 1-based line of the first occurrence of *needle* in *text*.
+- `scan_workflow_file(path: Path, rel: str) -> list[Finding]` — Scan one workflow file for dangerous ``run:`` interpolations.
+- `scan_workflows(root: Path, workflows_dir: Path | None = None) -> tuple[list[Finding], bool]` — Scan every workflow file under *root*.
+- `main() -> int` — Scan workflows for dangerous ``run:`` interpolations and write the log.
 
 ## `forge.version_surfaces`
 
