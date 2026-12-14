@@ -904,6 +904,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 - `class CliEntry` — A single forge console-script CLI.
 - `class RenderedReference` — The rendered CLI reference, and the CLIs whose help was unavailable.
+- `_declared_script_names(root: Path) -> set[str] | None` _(internal)_ — Declared ``[project.scripts]`` names when *root* is the forge repo.
 - `discover_clis(distribution: str = DISTRIBUTION) -> list[CliEntry]` — Discover the console-script CLIs shipped by a distribution.
 - `capture_help(entry: CliEntry) -> str | None` — Capture the ``--help`` output of a single CLI.
 - `render_reference(entries: list[CliEntry]) -> RenderedReference` — Render the full CLI reference markdown document.
