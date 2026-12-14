@@ -97,7 +97,7 @@ Ruff residue is not auto-fixable. Dispatch by step:
 
 | `code_health/` log | Action |
 |---|---|
-| `ruff.log` — `RUF001` / `RUF002` / `RUF003` (ambiguous character) | In a string literal: the `\uXXXX` escape of the **same code point** — never a different character. Comments/docstrings may be reworded. In a test file only the same-code-point edit is allowed; list it under `Test files edited`. |
+| `ruff.log` — `RUF001` / `RUF002` / `RUF003` (ambiguous character) | In a string literal: the `\uXXXX` escape of the **same code point** — never a different character. Comments/docstrings may be reworded. Test files: same-code-point edit only, listed under `Test files edited`. Parse-verify the Edit (`ast.literal_eval` unchanged); revert on mismatch. Report written value, not intent. |
 | `ruff.log` (lint residue) | **Edit** per `file:line: CODE message`. |
 | `ruff.log` (complexity: `C901`, `PLR0913`, `PLR0912`, `PLR0911`, `PLR0915`) | In test code: never refactor it inline — list it under "Human attention required". Elsewhere: refactor guidance from **`design-checker`**, then **Edit**. |
 | `ruff.log` (formatter syntax error) | Surface to human. |
