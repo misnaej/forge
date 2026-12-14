@@ -99,7 +99,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - changelog.py: shared `## vX.Y.Z` CHANGELOG heading recognition (`release_headings`, `changelog_lacks_entry`) — single source for release and the changelog_updated step; public API for consumers
    - import_graph.py: `forge.import_graph` — shared AST import primitives (`extract_import_targets`, `resolve_module_name`, `closest_known`) used by `audit.deps` and `smart_test.dependencies`
    - run_context.py: `forge.run_context` — CI vs workstation detection (`is_non_interactive`, `git_auth_mode`, `progress_logger`) per FOUNDATION §15
-   - scratch_repo.py: `forge-scratch-repo` — isolated scratch copies for agent experiments (FOUNDATION §11 "Probing"): `snapshot [--ref REF | --worktree]` copies the checkout into a fresh one-commit repo, `build --spec` makes a repo from a JSON spec of commits; reads the source checkout only, refuses a non-ignored target inside a work tree
+   - scratch_repo.py: `forge-scratch-repo` — isolated scratch copies for agent experiments (FOUNDATION §11 "Probing"): `snapshot [--ref REF | --worktree]` copies the checkout into a fresh one-commit repo, `build --spec` makes a repo from a JSON spec of commits; writes the `forge.scratchRepo` marker into each scratch repo's local config so the git guards can verify the carve-out; reads the source checkout only, refuses a non-ignored target inside a work tree
    - ci_tree_gate.py: `forge-tree-verified` — CI tree-identity gate: answers whether HEAD's tree already passed its suite in the merged pull request, so a push run can skip a redundant execution; always exits 0, prints one verdict line, and fails closed to "run the suite" on every unknown
 
 2. **Audit Subpackage (`src/forge/audit/`)**
@@ -289,6 +289,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_install_bootstrap.py: tests for install_bootstrap
    - test_install_claudemd.py: tests for install_claudemd
    - test_block_destructive_api.py: black-box tests for block_destructive_api.sh (REST DELETE, wrappers, GraphQL mutations blocked; reads pass; missing lib fails closed)
+   - test_scratch_carveout.py: black-box tests for the forge-scratch-repo carve-out in the git guards (marked scratch repo allowed for commit/reset/rebase; push never; unmarked, symlink-spoof and mixed commands blocked)
    - test_claude_hooks.py: black-box tests for the `claude-hooks/*.sh` safety hooks (subprocess + JSON stdin)
    - command_positions_snapshot.json: saved output of the shared command scanner over a command corpus, pinned by `tests/test_claude_hooks.py`; regenerate with `FORGE_UPDATE_SNAPSHOT=1`
    - test_claude_settings_schema.py: tests for the shared claude_settings_schema module (scaffold copy)

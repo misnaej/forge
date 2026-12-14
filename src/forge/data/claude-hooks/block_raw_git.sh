@@ -46,9 +46,20 @@ set -f
 # quoted mention is not a commit, `bash -c "git commit …"` is. Asking a
 # guarded verb for help runs nothing and stays allowed.
 CMDPOS=$(command_positions "$COMMAND")
-if echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}(commit|push)\b" \
-    && ! guard_help_only "$CMDPOS" "${GIT_ANCHOR}(commit|push)\b"; then
-    echo "BLOCKED: raw 'git commit' / 'git push' from Bash is forbidden by FOUNDATION §3 mandatory-delegation. Use \`forge-commit -m \"<msg>\" <files>\` (commit + push; \`forge-commit --push-only\` pushes already-made commits) — it commits exactly the named files through the pre-commit hook, pushes with the right tracking flags and enforces the git guards in its own code." >&2
+# Scratch-repo carve-out (FOUNDATION §11 probing): repo-local verbs are
+# allowed when every git invocation is verifiably addressed at a
+# forge-scratch-repo. push is NEVER carved out. Fail closed.
+SCRATCH=no
+guard_scratch_target "$COMMAND" >/dev/null 2>&1 && SCRATCH=yes
+if echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}push\b" \
+    && ! guard_help_only "$CMDPOS" "${GIT_ANCHOR}push\b"; then
+    echo "BLOCKED: raw 'git push' from Bash is forbidden by FOUNDATION §3 mandatory-delegation. Use \`forge-commit -m \"<msg>\" <files>\` (commit + push; \`forge-commit --push-only\` pushes already-made commits) — it commits exactly the named files through the pre-commit hook, pushes with the right tracking flags and enforces the git guards in its own code. Push is not carved out for scratch repos." >&2
+    exit 2
+fi
+if [ "$SCRATCH" = no ] \
+    && echo "$CMDPOS" | grep -qE "${GIT_ANCHOR}commit\b" \
+    && ! guard_help_only "$CMDPOS" "${GIT_ANCHOR}commit\b"; then
+    echo "BLOCKED: raw 'git commit' from Bash is forbidden by FOUNDATION §3 mandatory-delegation (allowed only inside a verifiable forge-scratch-repo). Use \`forge-commit -m \"<msg>\" <files>\` (commit + push; \`forge-commit --push-only\` pushes already-made commits) — it commits exactly the named files through the pre-commit hook, pushes with the right tracking flags and enforces the git guards in its own code." >&2
     exit 2
 fi
 
@@ -79,7 +90,8 @@ sequencer_blocked() {
     done <<< "$(command_positions --words --no-redir "$COMMAND" | grep -oE "${SEQUENCER_RE}[^;&|)#]*" || true)"
     return 1
 }
-if echo "$CMDPOS" | grep -qE "$SEQUENCER_RE" \
+if [ "$SCRATCH" = no ] \
+    && echo "$CMDPOS" | grep -qE "$SEQUENCER_RE" \
     && ! guard_help_only "$CMDPOS" "$SEQUENCER_RE" && sequencer_blocked; then
     echo "BLOCKED: 'git revert' / 'git cherry-pick' create a commit through git's sequencer, which runs NO pre-commit hook — forbidden by FOUNDATION §3 for the same reason as raw 'git commit'. To undo a change, make a new commit through the normal flow. To leave a conflicted sequencer state, '--abort' / '--quit' / '--skip' stay allowed, as does '--no-commit'. If a human truly needs this, run it yourself with: ! $COMMAND" >&2
     exit 2
@@ -89,7 +101,9 @@ fi
 # of assembling a commit by hand from `write-tree` + `commit-tree`), and
 # `fast-import` writes whole histories. Neither runs a hook.
 REFPLUMB_RE="${GIT_ANCHOR}(update-ref|fast-import)\b"
-if echo "$CMDPOS" | grep -qE "$REFPLUMB_RE" && ! guard_help_only "$CMDPOS" "$REFPLUMB_RE"; then
+if [ "$SCRATCH" = no ] \
+    && echo "$CMDPOS" | grep -qE "$REFPLUMB_RE" \
+    && ! guard_help_only "$CMDPOS" "$REFPLUMB_RE"; then
     echo "BLOCKED: 'git update-ref' / 'git fast-import' write refs and history directly, past every hook — forbidden for agents (FOUNDATION §3). Commits go through \`forge-commit -m \"<msg>\" <files>\`; a probe that needs a repo with particular commits uses \`forge-scratch-repo build\`. If a human truly needs this, run it yourself with: ! $COMMAND" >&2
     exit 2
 fi

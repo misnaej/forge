@@ -73,12 +73,18 @@ source "$ANCHOR_LIB"
 # Fail CLOSED on a lib that predates a helper this hook calls: an
 # undefined function returns 127 inside an `if`, which reads as "not
 # found" and would allow the command.
-if ! declare -F guard_begin command_positions guard_git_invocations guard_help_only > /dev/null \
+if ! declare -F guard_begin command_positions guard_git_invocations guard_help_only guard_scratch_target > /dev/null \
     || [ -z "${GIT_UNKNOWN_ANCHOR:-}" ] || [ -z "${GUARD_NEUTRAL:-}" ]; then
     echo "BLOCKED: the guard anchor lib at $ANCHOR_LIB lacks a helper this hook needs (older or damaged plugin copy) — refusing the command rather than running unguarded." >&2
     exit 2
 fi
 guard_begin
+
+# Scratch-repo carve-out (FOUNDATION §11 probing): repo-local destructive
+# verbs are allowed when every git invocation is verifiably addressed at a
+# forge-scratch-repo. Fail closed on any doubt.
+SCRATCH=no
+guard_scratch_target "$COMMAND" >/dev/null 2>&1 && SCRATCH=yes
 
 # Commands are found on the command-positions view (git_anchor.sh) — a
 # quoted mention is not a reset, a wrapped `bash -c "git reset …"` is —
@@ -99,6 +105,7 @@ set -f
 # this hook does, and several rules ask about the same verb.
 GUARDED_CACHE=$'\n'
 _guarded() {
+    [ "$SCRATCH" = yes ] && return 1
     case "$GUARDED_CACHE" in
         *$'\n'"1 $1"$'\n'*) return 0 ;;
         *$'\n'"0 $1"$'\n'*) return 1 ;;
