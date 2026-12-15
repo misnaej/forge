@@ -20,6 +20,73 @@ fragment type (**Features / Changes / Fixes / Removed / Docs**).
 Follows [Keep a Changelog](https://keepachangelog.com/) in spirit;
 versions follow forge's rolling-next convention.
 
+## v23.10.0 — 2026-12-15
+
+### Features
+- new `forge-pr-draft <N>` CLI returns a ready PR to draft (`gh pr ready --undo`) with no evidence gate; the block_pr_ready hook exempts the `--undo`/`--draft` direction, restoring the FOUNDATION §6 rework transition
+
+### Fixes
+- `forge-update-branch` now validates the branch name for AI attribution at entry (before any merge starts) and checks only the generated merge-message body, so a vendor-named branch is refused with a clean tree instead of leaving a staged merge that `--continue` also refuses
+- wrap-up Code Quality now leads with a plain verdict line (`verified: PASS at <sha>` / `NOT VERIFIED at <sha>`); `forge-pr-wrapup post` refuses when the tree's pre-commit verdict is not PASS; `validate` warns on an unverified verdict (#1267)
+
+## v23.9.3 — 2026-12-15
+
+### Fixes
+- ruff.toml gains an editing-guidelines header with a per-code legend; the unapproved `# noqa: BLE001` in pr_watch.py moves to a reasoned per-file-ignores entry
+- FOUNDATION §8: config files own their editing guidelines in their header; pyproject.toml, .gitleaks.toml, .vibe/config.toml headers state their edit rules
+
+## v23.9.2 — 2026-12-15
+
+### Fixes
+- `forge-upgrade` derives the unassembled-notes cutoff and enumeration from the same live upstream tag list, so a released target tag is no longer mis-flagged as unassembled
+- Removed `_pending_action_count`, a `--check` surface that could only ever report zero
+
+## v23.9.1 — 2026-12-15
+
+### Fixes
+- Guard hooks now fail closed on a missing `git_anchor.sh`: a single `source … || exit 2` line replaces the dead re-check block
+- `block_pr_ready` also guards the `gh api graphql` `markPullRequestReadyForReview` route, so the draft→ready transition cannot be reached via the API
+- `check_continuation_budget` fails open (exit 0) on a missing library, matching its advisory header
+- `git_anchor.sh` header consumer list regenerated to include `block_pr_ready.sh`, `block_destructive_api.sh`, `block_vibe_config.sh`, `check_continuation_budget.sh`
+
+## v23.9.0 — 2026-12-15
+
+### Features
+- FOUNDATION §5 ranks the response to a selected rule no code can satisfy: fix code, then a scoped per-file-ignores entry, never `# noqa`, never weaken tests; precommit-fixer hand-back gains the "a rule no code can satisfy" category
+
+### Fixes
+- `forge-pr-watch await` now wakes on new reviewer comments, matching FOUNDATION §6: a comment surviving the forge-comment filter ends the wait instead of only being logged
+
+## v23.8.3 — 2026-12-14
+
+### Fixes
+- `forge-gen-cli-reference` names a stale install (`./dev/setup.sh`) when discovered CLIs disagree with declared `[project.scripts]`, instead of blaming the doc for drift
+- `foundation_md_check` reports the editable-install self-reference as skipped n/a instead of FAIL, so the evidence pack no longer calls an unverifiable artifact out of date
+
+## v23.8.2 — 2026-12-14
+
+### Fixes
+- forge-scratch-repo now writes a `forge.scratchRepo` marker into each scratch repo's local git config
+- git guards (raw_git minus push, git_destructive, git_rebase) exempt repo-local verbs only when every git invocation is verifiably addressed at a marked scratch repo; push and remote-facing hooks unchanged
+
+## v23.8.1 — 2026-12-14
+
+### Fixes
+- new `block_destructive_api` guard default-denies all destructive GitHub API deletions: any `gh api -X DELETE`, `gh <sub> delete` wrappers, and GraphQL `delete<Mutation>` tokens
+- `block_branch_deletion` keeps its protected-branch coverage and message; FOUNDATION §2 and git-safety.md document the new rule
+
+## v23.8.0 — 2026-12-14
+
+### Features
+- new `verify-forge-workflow-injection` CLI fails on attacker-controlled `${{ }}` contexts interpolated into GitHub Actions `run:` scripts (allowlist, fail closed)
+- opt-in `workflow_injection` pre-commit step and gating step in forge's ci.yml; hazard documented in forge-docs/ci-recipe.md
+- PyYAML promoted to core dependencies so the security check can never silently no-op
+
+## v23.7.2 — 2026-12-14
+
+### Fixes
+- precommit-fixer RUF001–RUF003 row now requires parse-verifying the escape edit (parsed value unchanged, else revert) and reporting the written text's parsed value, not the intended code point
+
 ## v23.7.1 — 2026-12-13
 
 ### Fixes
