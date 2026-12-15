@@ -70,7 +70,6 @@ from forge.run_context import (
     is_non_interactive,
     progress_logger,
 )
-from forge.version_surfaces import release_order_key
 
 
 configure_cli_logging()
@@ -501,14 +500,6 @@ def _run_phase1(args: argparse.Namespace, root: Path) -> tuple[int, str | None]:
         logger.info("would upgrade to: %s", target_hint)
         logger.info("install command: %s", install_command(root, target_hint))
         changelog_text = _read_changelog()
-        if changelog_text is not None:
-            pending = _pending_action_count(changelog_text)
-            if pending:
-                logger.warning(
-                    "%d pending action item(s) in versions newer than the "
-                    "installed forge — shown in full on --continue.",
-                    pending,
-                )
         unassembled = _unassembled_notes_warning(
             target_hint, changelog_text, upstream_tags=_upstream_v_tags()
         )
@@ -799,36 +790,6 @@ def pin_revision_mismatch(root: Path) -> tuple[str, str] | None:
     return pin.ref, installed
 
 
-def _pending_action_count(changelog_text: str) -> int:
-    """Count ``**Action:**`` items in versions newer than the installed one.
-
-    The ``--check`` signal: how many adoption / contract items the
-    consumer would need to review if they upgraded now. Versions the
-    installed forge already covers contribute nothing.
-
-    Returns 0 when the installed version cannot be determined — a wrong
-    "nothing pending" beats crashing a read-only check.
-
-    Args:
-        changelog_text: Full ``CHANGELOG.md`` contents.
-
-    Returns:
-        Number of pending action items.
-    """
-    try:
-        installed = release_order_key(metadata.version("forge-scripts"))
-    except metadata.PackageNotFoundError:
-        return 0
-    if installed is None:
-        return 0
-    count = 0
-    for version, _action in action_items(changelog_text):
-        parsed = release_order_key(version)
-        if parsed is not None and parsed > installed:
-            count += 1
-    return count
-
-
 # A release-tag pin is exactly ``vX.Y.Z``. A branch or commit pin is an
 # explicit choice to track undocumented code, so it is never gated.
 _RELEASE_TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
@@ -918,11 +879,35 @@ def _unassembled_notes_warning(
     """
     if not _RELEASE_TAG_RE.match(target_ref) or changelog_text is None:
         return None
-    documented = top_release_heading(changelog_text)
+    wanted = parse_semver(target_ref)
+    if wanted is None:
+        return None
+    # Cutoff and enumeration come from the same live tag fetch: a release
+    # tag's packaged changelog is frozen at tag-cut time and never contains
+    # the tag itself, so using it as the cutoff mis-reports releases that do
+    # have an assembled upstream entry. When the live list is unavailable
+    # (offline), fall back to the packaged heading.
+    if upstream_tags:
+        documented = max(
+            (
+                parsed
+                for tag in upstream_tags
+                if (parsed := parse_semver(tag)) is not None and parsed <= wanted
+            ),
+            default=None,
+        )
+        documented_str = (
+            next(tag for tag in upstream_tags if parse_semver(tag) == documented)
+            if documented is not None
+            else None
+        )
+    else:
+        documented_str = top_release_heading(changelog_text)
+        documented = parse_semver(documented_str) if documented_str else None
     if documented is None:
         return None
-    wanted, newest = parse_semver(target_ref), parse_semver(documented)
-    if wanted is None or newest is None or wanted <= newest:
+    newest = documented
+    if wanted <= newest:
         return None
     affected = ""
     if upstream_tags:
@@ -942,12 +927,12 @@ def _unassembled_notes_warning(
     repo = f"https://github.com/{_FORGE_GITHUB_REPO}"
     return (
         f"{target_ref}'s own changelog entry is not assembled yet: the "
-        f"changelog it ships stops at {documented}, so the upgrade notes "
+        f"changelog it ships stops at {documented_str}, so the upgrade notes "
         "below cover up to there and not the changes you are adopting."
         f"{affected} The entries are written by a later assembly run; read "
         f"{repo}/blob/main/CHANGELOG.md, or the pending fragments under "
         f"{repo}/tree/main/changelog.d, for what changed between "
-        f"{documented} and {target_ref}."
+        f"{documented_str} and {target_ref}."
     )
 
 
