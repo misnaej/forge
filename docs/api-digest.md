@@ -2126,7 +2126,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_intake_check(repo_root: Path) -> StepResult` — Validate the intake entries — ``forge-intake check``, in process.
 - `step_agent_word_cap(repo_root: Path) -> StepResult` — Fail the hook when any agent/skill doc exceeds the HARD word cap.
 - `step_agent_design_check(repo_root: Path) -> StepResult` — Run delegation-marker + semantic checks on changed agent/skill files.
-- `_changed_agent_files(repo_root: Path) -> list[Path]` _(internal)_ — Return agent/skill files changed vs the merge base.
+- `_changed_agent_files(repo_root: Path) -> list[Path] | None` _(internal)_ — Return agent/skill files changed vs the merge base.
 - `step_commit_types_parity(repo_root: Path) -> StepResult` — Run ``forge-gen-commit-types --check`` — managed-block parity guard.
 - `step_config_doc_check(repo_root: Path) -> StepResult` — Run ``forge-gen-config-doc --check`` — config-doc key-table drift guard.
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
@@ -2557,7 +2557,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_recent_action_items(changelog_text: str, *, max_versions: int = _ACTIONS_MAX_VERSIONS) -> list[tuple[str, str]]` _(internal)_ — Return ``**Action:**`` items from the newest marker-bearing versions.
 - `_installed_revision() -> str | None` _(internal)_ — Return the installed forge-scripts build's requested git revision.
 - `pin_revision_mismatch(root: Path) -> tuple[str, str] | None` — Return ``(pinned_ref, installed_ref)`` on a provable pin/install mismatch.
-- `_pending_action_count(changelog_text: str) -> int` _(internal)_ — Count ``**Action:**`` items in versions newer than the installed one.
 - `_upstream_v_tags() -> list[str] | None` _(internal)_ — Best-effort list of forge's upstream release tags.
 - `_unassembled_notes_warning(target_ref: str, changelog_text: str | None, *, upstream_tags: list[str] | None = None) -> str | None` _(internal)_ — Return a warning when *target_ref*'s own notes are not written yet.
 - `_print_upgrade_notes() -> None` _(internal)_ — Surface consumer-action upgrade notes after a successful upgrade.

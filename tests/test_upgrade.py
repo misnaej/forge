@@ -1384,7 +1384,7 @@ def test_write_atomic_cleans_up_tempfile_on_failure(
 
 
 # ---------------------------------------------------------------------------
-# Action-item helpers — _recent_action_items / _pending_action_count
+# Action-item helpers — _recent_action_items
 # ---------------------------------------------------------------------------
 
 
@@ -1426,124 +1426,9 @@ def test_recent_action_items_empty_when_no_markers() -> None:
     assert upgrade._recent_action_items(text) == []
 
 
-def test_pending_action_count_counts_versions_newer_than_installed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Only markers in versions strictly newer than the installed one count."""
-    text = (
-        "# Changelog\n\n"
-        "## v1.8.0\n\n**Action:** a.\n\n"
-        "## v1.6.0\n\n**Action:** b.\n\n"
-        "## v1.4.0\n\n**Action:** c.\n"
-    )
-    monkeypatch.setattr(upgrade.metadata, "version", lambda _name: "1.5.0")
-    assert upgrade._pending_action_count(text) == 2
-
-
-@pytest.mark.parametrize(
-    ("installed", "expected"),
-    [("14.3.2.dev1+gabc", 1), ("14.3.2", 0)],
-    ids=["dev-build", "release"],
-)
-def test_pending_action_count_dev_build_precedes_release_of_same_triple(
-    monkeypatch: pytest.MonkeyPatch, installed: str, expected: int
-) -> None:
-    """A development build owes the release of its own triple; the release does not.
-
-    Args:
-        installed: Installed forge-scripts version string.
-        expected: Pending action count for the changelog text below.
-    """
-    monkeypatch.setattr(upgrade.metadata, "version", lambda _name: installed)
-    text = "## v14.3.2\n\n**Action:** x.\n"
-    assert upgrade._pending_action_count(text) == expected
-
-
-def test_pending_action_count_zero_on_package_not_found(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Installed forge-scripts version unavailable → 0, not a crash."""
-
-    def _raise(_name: str) -> str:
-        raise upgrade.metadata.PackageNotFoundError
-
-    monkeypatch.setattr(upgrade.metadata, "version", _raise)
-    text = "## v99.0.0\n\n**Action:** x.\n"
-    assert upgrade._pending_action_count(text) == 0
-
-
-def test_pending_action_count_zero_on_unparseable_installed_version(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An unparseable installed-version string degrades to 0 rather than crashing."""
-    monkeypatch.setattr(upgrade.metadata, "version", lambda _name: "not-a-version")
-    text = "## v99.0.0\n\n**Action:** x.\n"
-    assert upgrade._pending_action_count(text) == 0
-
-
 # ---------------------------------------------------------------------------
 # Output wiring — --check pending-action warning, _print_upgrade_notes
 # ---------------------------------------------------------------------------
-
-
-def test_check_mode_warns_on_pending_action_items(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """`--check --channel main` warns when pending `**Action:**` items exist.
-
-    SCENARIO: `--check` mode with a changelog carrying an `**Action:**`
-        marker in a version newer than the (stubbed) installed forge.
-    MOCK SETUP: `repo_root` → sandbox; `_read_changelog` monkeypatched to
-        a fixed changelog text; `metadata.version` monkeypatched to an
-        older installed version so the marker's version counts as pending.
-    EXPECTED BEHAVIOR: caplog carries a "pending action item" warning.
-    """
-    monkeypatch.setattr(upgrade, "repo_root", lambda: tmp_path)
-    monkeypatch.setattr(
-        upgrade,
-        "_read_changelog",
-        lambda: "## v9.0.0\n\n**Action:** upgrade config.\n",
-    )
-    monkeypatch.setattr(upgrade.metadata, "version", lambda _name: "1.0.0")
-
-    argv = ["forge-upgrade", "--check", "--channel", "main"]
-    with patch.object(upgrade.sys, "argv", argv), caplog.at_level("INFO"):
-        rc = upgrade.main()
-    assert rc == 0
-    msgs = " ".join(r.getMessage() for r in caplog.records)
-    assert "pending action item" in msgs
-
-
-def test_check_mode_silent_when_no_pending_actions(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """`--check` stays silent on Action items the installed forge already covers.
-
-    SCENARIO: `--check` mode where the only Action marker belongs to a
-        version the (stubbed) installed forge already covers.
-    MOCK SETUP: `repo_root` → sandbox; `_read_changelog` monkeypatched;
-        `metadata.version` monkeypatched to a version at/after the
-        marker's version.
-    EXPECTED BEHAVIOR: no "pending action item" warning in caplog.
-    """
-    monkeypatch.setattr(upgrade, "repo_root", lambda: tmp_path)
-    monkeypatch.setattr(
-        upgrade,
-        "_read_changelog",
-        lambda: "## v1.0.0\n\n**Action:** old news.\n",
-    )
-    monkeypatch.setattr(upgrade.metadata, "version", lambda _name: "2.0.0")
-
-    argv = ["forge-upgrade", "--check", "--channel", "main"]
-    with patch.object(upgrade.sys, "argv", argv), caplog.at_level("INFO"):
-        rc = upgrade.main()
-    assert rc == 0
-    msgs = " ".join(r.getMessage() for r in caplog.records)
-    assert "pending action item" not in msgs
 
 
 _ACTION_AND_NOTES_CHANGELOG = """# Changelog
@@ -1663,20 +1548,44 @@ def test_unassembled_notes_warning_none_when_no_release_heading() -> None:
 
 
 def test_unassembled_notes_warning_enumerates_affected_releases() -> None:
-    """With upstream tags known, every release in the gap is named, not just boundaries.
+    """Live tag list: a released target tag is fully documented (#1254 regression).
+
+    No spurious warning, no enumeration — the packaged changelog is frozen at
+    tag-cut and never contains its own tag, so using it as the cutoff
+    mis-reported releases that do have an assembled upstream entry.
 
     behavior class: behavior
-    Justification: boundary-only output cannot distinguish tag-lag from a
-    missing assembly (#1118); the enumeration can.
+    Justification: the packaged changelog is frozen at tag-cut and never
+    contains its own tag, so using it as the cutoff mis-reported releases
+    that do have an assembled upstream entry.
+    """
+    assert (
+        upgrade._unassembled_notes_warning(
+            "v8.4.1",
+            _TWO_RELEASE_CHANGELOG,
+            upstream_tags=["v8.2.0", "v8.3.0", "v8.4.0", "v8.4.1", "v9.0.0"],
+        )
+        is None
+    )
+
+
+def test_unassembled_notes_warning_warns_when_target_ahead_of_all_tags() -> None:
+    """A target tag newer than every known upstream tag warns, naming the boundary.
+
+    behavior class: behavior
+    Justification: cutoff and enumeration now come from the same live tag
+    fetch, so the warning speaks only when the target exceeds all known
+    releases.
     """
     warning = upgrade._unassembled_notes_warning(
-        "v8.4.1",
+        "v9.0.0",
         _TWO_RELEASE_CHANGELOG,
-        upstream_tags=["v8.2.0", "v8.3.0", "v8.4.0", "v8.4.1", "v9.0.0"],
+        upstream_tags=["v8.2.0", "v8.3.0", "v8.4.0", "v8.4.1"],
     )
     assert warning is not None
-    assert "v8.3.0, v8.4.0, v8.4.1" in warning
-    assert "v9.0.0" not in warning
+    assert "v9.0.0" in warning
+    assert "v8.4.1" in warning
+    assert "not assembled yet" in warning
 
 
 def test_unassembled_notes_warning_points_at_upstream_repo() -> None:
@@ -1736,8 +1645,9 @@ def test_phase1_check_warns_on_unassembled_target(
     """--check surfaces the unassembled-notes warning before any install.
 
     behavior class: behavior
-    Justification: #1118 — the read-only check must mention the gap, not
-    only post-install surfaces.
+    Justification: #1118 / #1254 — the read-only check must mention a gap
+    when the target exceeds all known upstream releases, and must NOT flag
+    a target that is itself a released tag (its upstream entry is assembled).
 
     Args:
         tmp_path: Temporary consumer repo.
@@ -1748,13 +1658,39 @@ def test_phase1_check_warns_on_unassembled_target(
     monkeypatch.setattr(upgrade, "repo_root", lambda: tmp_path)
     monkeypatch.setattr(upgrade, "_read_changelog", lambda: _TWO_RELEASE_CHANGELOG)
     monkeypatch.setattr(upgrade, "_upstream_v_tags", lambda: ["v8.3.0", "v8.4.1"])
-    argv = ["forge-upgrade", "--to", "v8.4.1", "--check"]
+    argv = ["forge-upgrade", "--to", "v9.0.0", "--check"]
     with patch.object(upgrade.sys, "argv", argv), caplog.at_level("WARNING"):
         rc = upgrade.main()
     assert rc == 0
     msgs = " ".join(r.getMessage() for r in caplog.records)
     assert "not assembled yet" in msgs
-    assert "v8.3.0, v8.4.1" in msgs
+    assert "v9.0.0" in msgs
+    assert "v8.4.1" in msgs
+
+
+def test_phase1_check_silent_when_target_is_a_released_tag(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """--check does not warn when the target tag is among the upstream releases.
+
+    behavior class: behavior
+    Justification: #1254 — a tag's packaged changelog is frozen at tag-cut
+    and never contains the tag itself, so the old cutoff mis-flagged
+    target == installed. The live tag list is the single source for both
+    cutoff and enumeration.
+    """
+    (tmp_path / "pyproject.toml").write_text(_BASE_PYPROJECT)
+    monkeypatch.setattr(upgrade, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(upgrade, "_read_changelog", lambda: _TWO_RELEASE_CHANGELOG)
+    monkeypatch.setattr(upgrade, "_upstream_v_tags", lambda: ["v8.3.0", "v8.4.1"])
+    argv = ["forge-upgrade", "--to", "v8.4.1", "--check"]
+    with patch.object(upgrade.sys, "argv", argv), caplog.at_level("WARNING"):
+        rc = upgrade.main()
+    assert rc == 0
+    msgs = " ".join(r.getMessage() for r in caplog.records)
+    assert "not assembled yet" not in msgs
 
 
 # ---------------------------------------------------------------------------
