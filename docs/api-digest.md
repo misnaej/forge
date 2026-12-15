@@ -2557,7 +2557,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_recent_action_items(changelog_text: str, *, max_versions: int = _ACTIONS_MAX_VERSIONS) -> list[tuple[str, str]]` _(internal)_ — Return ``**Action:**`` items from the newest marker-bearing versions.
 - `_installed_revision() -> str | None` _(internal)_ — Return the installed forge-scripts build's requested git revision.
 - `pin_revision_mismatch(root: Path) -> tuple[str, str] | None` — Return ``(pinned_ref, installed_ref)`` on a provable pin/install mismatch.
-- `_pending_action_count(changelog_text: str) -> int` _(internal)_ — Count ``**Action:**`` items in versions newer than the installed one.
 - `_upstream_v_tags() -> list[str] | None` _(internal)_ — Best-effort list of forge's upstream release tags.
 - `_unassembled_notes_warning(target_ref: str, changelog_text: str | None, *, upstream_tags: list[str] | None = None) -> str | None` _(internal)_ — Return a warning when *target_ref*'s own notes are not written yet.
 - `_print_upgrade_notes() -> None` _(internal)_ — Surface consumer-action upgrade notes after a successful upgrade.
