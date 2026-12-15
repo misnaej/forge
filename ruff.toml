@@ -1,45 +1,69 @@
+# Forge's only ruff config: select = ["ALL"], exceptions below.
+# Exemption policy (ranking, # noqa ban): FOUNDATION.md §5. Approved # noqa
+# exceptions: CLAUDE.md. Run via forge-precommit, never raw ruff.
+#
+# HOW TO EDIT THIS FILE:
+#   1. Entries list rule CODEs only — never re-explain a code inline.
+#   2. State a code's rationale ONCE, in the legend below; add a legend line
+#      only for a code not yet listed there.
+#   3. Inline comment on an entry ONLY for file-specific context the legend
+#      cannot carry (e.g. which optional dep or which CLI).
+#   4. Comments say WHY, never WHAT, never change-history.
+#   5. Keep entries under their category; don't trim one without discussion.
+#
+# Legend — rationale for each ignored code, stated once here (nowhere else):
+#   COM812  trailing comma — conflicts with ruff format.
+#   ISC001  implicit string concat — conflicts with ruff format.
+#   CPY001  no copyright-header policy; would fire on every file.
+#   RUF100  unused noqa — reported, never auto-removed; a dead suppression
+#           means the rule or the code is wrong, a person decides which.
+#   BLE001  blind except — wrapup_freshness is informational; its gh seam
+#           already collapses gh failures to None.
+#   PLC0415 guarded optional dep, needed inside one helper only.
+#   S603    fixed caller-controlled argv; no shell, no injection vector.
+#   S607    gh/git are PATH-resolved trusted CLIs, not user paths.
+#   S101    assert — pytest's idiom, not a security smell.
+#   SLF001  tests legitimately poke internal state.
+#   ARG001  side-effect-only pytest fixtures never referenced in body.
+#   PLR2004 `assert x == 42` beats naming every literal in tests.
+#   D417    injected fixtures aren't Args; verify-forge-docstrings owns
+#           real (non-fixture) param docs.
 line-length = 88
 target-version = "py311"
 
 [lint]
 select = ["ALL"]
 ignore = [
-    "COM812",  # trailing comma — conflicts with ruff format
-    "ISC001",  # implicit string concat — conflicts with ruff format
-    "CPY001",  # missing-copyright-notice — forge has no copyright-header
-                # policy; would fire on every file
+    "COM812",
+    "ISC001",
+    "CPY001",
 ]
 
-# RUF100 is reported, never auto-removed: a suppression that suppresses
-# nothing means the rule or the code is wrong, and a person decides which.
 unfixable = ["RUF100"]
 
 [lint.per-file-ignores]
+"src/forge/pr_watch.py" = [
+    "BLE001",  # wrapup_freshness call in the monitor table row
+]
 "src/forge/audit/orphans.py" = [
-    "PLC0415",  # guarded optional import (vulture) inside _load_vulture
+    "PLC0415",  # vulture
 ]
 "src/forge/telemetry.py" = [
-    "PLC0415",  # guarded optional imports (matplotlib) inside plot helpers
+    "PLC0415",  # matplotlib
 ]
 "src/forge/**/*.py" = [
-    "S603",  # subprocess-without-shell: CLIs invoke gh/git/ruff by design
-    "S607",  # subprocess-partial-path: same — `gh`, `git` resolved via PATH
+    "S603",  # invokes gh/git by design
+    "S607",
 ]
 
 "tests/**/*.py" = [
-    "S101",     # assert-used: pytest's idiom
-    "PLR2004",  # magic-value-comparison: tests use literal status codes
-    "SLF001",   # private-member-access: tests reach into _helpers intentionally
-    "ARG001",   # unused-function-argument: fixtures get passed for side-effects
-    "S603",     # subprocess-without-shell: test helpers invoke git directly
-    "S607",     # subprocess-partial-path: `git` resolved via PATH in test env
-    "D417",     # D417 — missing-argument-description. Tests deliberately omit
-                # pytest-injected fixtures (tmp_path, monkeypatch, caplog, conftest
-                # fixtures) from the Args section: they are framework-injected, not
-                # call-site params, so documenting them is noise. D417 is NOT
-                # fixture-aware and would demand them once any Args section exists.
-                # verify-forge-docstrings IS fixture-aware and stays the source of
-                # truth for real (non-fixture) param docs, which remain required.
+    "S101",
+    "PLR2004",
+    "SLF001",
+    "ARG001",
+    "S603",  # test helpers invoke git directly
+    "S607",
+    "D417",
 ]
 
 [lint.pydocstyle]
