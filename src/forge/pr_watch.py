@@ -1262,7 +1262,9 @@ def cmd_stack(args: argparse.Namespace) -> int:
         mergeable = str(p.get("mergeable", ""))
         try:
             fresh = wrapup_freshness(number, repo=repo).fresh
-        except Exception:  # noqa: BLE001 - freshness is informational
+        # freshness is informational — blind except is exempted for this
+        # file in ruff.toml per-file-ignores
+        except Exception:
             fresh = None
         fresh_text = {True: "fresh", False: "STALE", None: "unknown"}[fresh]
         # No monitor column: a wait is a job of the session that started
