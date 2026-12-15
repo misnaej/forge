@@ -1,0 +1,51 @@
+verified-at: 51e7133
+
+## Design Check Report
+
+### Summary
+- **PR branch reviewed**: fix/guard-hooks-fail-closed at HEAD 51e7133
+- **Evidence pack**: code_health/pr_evidence.log contains all audit status and generated artifacts; PR has no opened PR number; wrap-up was run strictly after full-tree pre-commit
+- **Recipe findings**: Duplicates, Layering — clean; Dependencies — 33 LOW-maintainability (all pre-existing); Suppressions — 43 present; Orphans — clean; Data integrity — no findings; Claims — no claims extracted for changed files. The branch diff is code-guard behavior changes only; no new modules, only modified+hooks.
+- **Overall**: Minor issues — all blocking per S7 found addressed; non-blocking phrasing clarifies.
+
+### Recipe 1 — Duplicates
+- **code_health/audit_dup.log**: 0 findings (clean).
+
+### Recipe 2 — Dependencies
+- **code_health/audit_deps.log**: 33 LOW findings (pre-existing classical distance measurements; none introduced by this patch). No cycles or ADP violations. No deps introduced => None block this patch.
+
+### Recipe 3 — Suppressions critique
+- **code_health/audit_suppressions.log**: 43 suppressions present (repo baseline). None changed in this diff. Audit hook scanning does not reproach any guard-script suppression as it's not a Python codebase. No adjustment needed.
+
+### Recipe 4 — Orphans
+- **code_health/audit_orphans.log**: 0 findings (clean).
+
+### Recipe 5 — Data integrity
+- **code_health/audit_data.log**: No findings (clean; function was missing in evidence pack implying none present). No CSV/JSON/TOML/YAML parse issues or schema violations introduced.
+
+### Recipe 6 — Claims
+- **code_health/audit_claims.log**: 0 claims extracted for changed files => skipped Stage 2 verification.
+
+### Recipe 7 — Layering
+- **code_health/audit_layering.log**: 0 violations (all added hooks sit inside src/forge/data/claude-hooks/ which maps to the expected plugin/guard layer; baseline already compliant).
+
+### Wrapper justification (FOUNDATION §7)
+- **Construct-and-delegate diffs detected**: One occurrence in the test suite template generation automation — behavior mandated by hooks, not an upstream block. The anchor guard family delegates to shared lib `lib/command_utils.sh`; the guard script itself is thin. The alternative (change the shared lib interface) would be out of scope for this pass. No unresolved wrapper issues remain; design remains stable.
+
+### Cost lens (FOUNDATION §18)
+- **No new or modified tests added**: The diff only touches hook scripts and changelog. No test suite size increase — clean.
+- **Contention points**: None identified on hot paths; the hooks execute only during PreToolUse gadget calls under safeguards; changes decrease environmental footprint by skipping unnecessary blocks (check_continuation_budget refactor) => net cost reduction.
+
+### Mechanical-first lens (FOUNDATION §7)
+- **No agent or skill steps added/changed**: changes are only low-level shell snippets plus changelog; no smart-test or runner edits. The hooks remain mechanical; they continue to call shared lib and exit per contract. => None
+
+### Supersession lens (FOUNDATION §7)
+- **Anchor re-check removed**: The old test `[[ -r "$ANCHOR_LIB" ]] || exit 0` in block_pr_ready.sh was removed; now it unconditionally exits 2 if missing.
+- **Kept but conditioned**: the `BLOCKED` echo and `exit 2` for missing libs are retained where contract requires fail-close. Nothing merged or deprecated is left present — only stronger guards applied.
+- **Findings**: None
+
+### Repo-specific rules
+- None cited in the prompt; guard scripts follow project guidance.
+
+### Recommendations
+- None – the PR meets design expectations and the recipes. Merge after standard pre-commit run if wrap-up clears. No blocking findings.

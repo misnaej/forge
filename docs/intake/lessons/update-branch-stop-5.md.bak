@@ -1,0 +1,17 @@
+# forge-update-branch stopped on 2 conflict(s)
+
+- surface: forge-update-branch
+- release: forge 23.8.1.dev2+g3a8165315
+- seen: 2026-12-14
+- branch: fix/scratch-repo-guard-carveout-1165
+
+## What happened
+
+Merging origin/main stopped on paths that need judgment:
+- `REPO_STRUCTURE.md`
+- `src/forge/data/claude-hooks/git_anchor.sh`
+Why they needed judgment: (main agent fills this in.)
+
+## What it costs
+
+## Fix, if known
