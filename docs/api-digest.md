@@ -1642,6 +1642,13 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `delta_decision(*, line_count: int, changed_paths: list[str]) -> tuple[bool, str]` — Decide whether a follow-up diff qualifies for delta-mode re-check.
 - `regen_commands(repo_root: Path) -> dict[str, tuple[str, ...]]` — Return :data:`REGEN_COMMANDS` filtered to the artifacts this repo generates.
 
+## `forge.pr_draft`
+
+> _forge-pr-draft — return a ready PR to draft on rework._
+
+- `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Build the argument parser.
+- `main() -> int` — Entry point for ``forge-pr-draft``.
+
 ## `forge.pr_evidence`
 
 > _Review evidence pack for ``forge-pr-plan --evidence``._
