@@ -153,6 +153,11 @@
           },
           {
             "type": "command",
+            "command": "FORGE_HOOK_AGENT=forge-precommit-fixer ${CLAUDE_PROJECT_DIR}/.claude/hooks/block_destructive_api.sh",
+            "timeout": 5
+          },
+          {
+            "type": "command",
             "command": "FORGE_HOOK_AGENT=forge-precommit-fixer ${CLAUDE_PROJECT_DIR}/.claude/hooks/block_no_verify.sh",
             "timeout": 5
           },

@@ -1,0 +1,16 @@
+[forge-issue-triage] plan-validated:
+
+Two provenance checks report a definite FAIL for conditions they cannot evaluate. forge-gen-cli-reference --check blames the committed docs/cli-reference.md when the real cause is a stale install (discovered entry points != declared [project.scripts]); foundation_md_check FAILs in forge's own editable install where the packaged FOUNDATION.md is a symlink to the file under review. Both should report "cannot tell" in their own output. One PR closes #1243 and #1206 (track:unearned-verdicts).
+
+Files and order:
+1. src/forge/gen_cli_reference.py — in main(), right after discover_clis() and before rendering: compare discovered CLI names against the declared [project.scripts] in the repo's pyproject.toml (via config.read_pyproject_raw, reusing the _declared_scripts pattern from precommit.py:420), guarded to fire only when [project.name] == "forge-scripts" so consumer repos are unaffected. On mismatch: log an error naming the stale environment and ./dev/setup.sh, return 1 — in both write and --check modes, never reaching the drift verdict or the write.
+2. src/forge/precommit.py — step_foundation_md_check (line 1457): the self-referential case returns passed=True, skipped=True with output naming the same-file/editable-install reason, instead of passed=False FAIL. Real byte-mismatch FAIL and missing-resource FAIL unchanged, so consumer installs keep the gate's meaning. src/forge/pr_evidence.py needs no edit (the "FAIL — a generated artifact is out of date or unverified" line no longer appears for this cause because the run exits 0).
+3. tests/test_gen_cli_reference.py — behavior tests: stale-env guard fires in both modes (exit 1, names stale env + ./dev/setup.sh, no out-of-sync message); guard silent when [project.name] != "forge-scripts".
+4. tests/test_precommit.py — behavior tests: self-referential case -> skipped=True with reason; real mismatch still FAILs.
+5. changelog.d/<slug>.bug.md — bump: patch.
+
+Side effects: none beyond the above — no new file, CLI, agent, hook, or symbol; no remote state. Steps 1-2 are judgment edits to existing modules; tests and changelog fragment are mechanical.
+
+Bump class: patch (bug fix to misleading verdicts; no new capability, no breaking change).
+
+The PR closes #1243 and #1206.
