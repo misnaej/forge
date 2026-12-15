@@ -235,7 +235,10 @@ Untracked files (when the verdict has a NOTE line — copy it verbatim as
   - <the NOTE line>
 
 Human attention required:
-  - <unfixable advisories / secrets / stuck steps / test-code complexity>
+  - <unfixable advisories / secrets / stuck steps / test-code complexity /
+    a rule no code can satisfy — report the rule, why no code satisfies
+    it, and the sibling per-file-ignores entries already covering the
+    same shape (FOUNDATION §5)>
 
 STUCK (only when the loop cap was reached):
   - <step>: <one-line finding excerpt> — tried: <edits made>; needs the

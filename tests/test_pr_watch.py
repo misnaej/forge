@@ -1148,18 +1148,19 @@ def test_poll_once_marks_news_about_the_pr_as_waking(
     assert outcome.waking == outcome.alerts
 
 
-def test_poll_once_logs_comments_but_does_not_wake_on_them(
+def test_poll_once_wakes_on_a_new_comment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A new comment is in ``alerts`` and absent from ``waking``.
+    """A new reviewer comment is in ``alerts`` and also ends the wait.
 
-    SCENARIO: comments are logged for ``digest`` but never end the wait —
-    a comment storm (including forge's own bookkeeping) must not burn it.
+    SCENARIO: FOUNDATION §6 lists new review comments as a waking event;
+    the one-line-per-poll summary keeps a comment storm from burning
+    the wait, so each poll's comment alert is a single summarised line.
 
     MOCK SETUP: real ``_poll_once`` over a faked gh; not the first poll,
     so the lone comment counts as fresh.
 
-    EXPECTED BEHAVIOR: one alert carrying the comment line; no waking.
+    EXPECTED BEHAVIOR: one alert carrying the comment line; it is waking.
     """
     _fake_pr_world(
         monkeypatch, view={"comments": [{"id": "new"}]}, checks=[], stale=False
@@ -1167,7 +1168,7 @@ def test_poll_once_logs_comments_but_does_not_wake_on_them(
     outcome = pr_watch._poll_once("o/r", 9, set(), first_poll=False)
     assert len(outcome.alerts) == 1
     assert "1 new comment" in outcome.alerts[0]
-    assert outcome.waking == []
+    assert outcome.waking == outcome.alerts
 
 
 def test_poll_once_logs_staleness_but_does_not_wake_on_it(
@@ -1192,13 +1193,13 @@ def test_poll_once_logs_staleness_but_does_not_wake_on_it(
 def test_poll_once_waking_is_a_subset_of_alerts_and_staleness_is_not_waking(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """With every signal firing, waking is inside alerts; comments, staleness are not.
+    """With every signal firing, waking is inside alerts; staleness is not.
 
     MOCK SETUP: real ``_poll_once`` over a faked gh: conflicting, a failed
     check, a new comment, and a stale wrap-up.
 
-    EXPECTED BEHAVIOR: every waking line is in alerts; the two alerts not
-    waking are the comment and the staleness line.
+    EXPECTED BEHAVIOR: every waking line is in alerts; the one alert not
+    waking is the staleness line.
     """
     _fake_pr_world(
         monkeypatch,
@@ -1210,8 +1211,7 @@ def test_poll_once_waking_is_a_subset_of_alerts_and_staleness_is_not_waking(
     assert outcome.waking
     assert set(outcome.waking) <= set(outcome.alerts)
     rest = [a for a in outcome.alerts if a not in outcome.waking]
-    assert len(rest) == 2
-    assert any("1 new comment" in a for a in rest)
+    assert len(rest) == 1
     assert any(pr_watch._STALENESS_MARKER in a for a in rest)
 
 

@@ -524,12 +524,10 @@ def _poll_once(
     waking = [
         *_state_alerts(pr, view, stack_child=stack_child),
         *_ci_alerts(repo, pr, stack_child=stack_child, base_ref=base_ref),
-    ]
-    # Comments and staleness end no wait: both are news for the log and
-    # for `digest`, not for a sleeping session — a comment storm (or
-    # forge's own bookkeeping) must not burn the wait. Left out of
-    # `waking` here, never filtered out of rendered text downstream.
-    record_only = [
+        # Reviewer comments wake the session: FOUNDATION §6 lists them as
+        # an exit event. Forge's own comments are already excluded by
+        # _is_forge_comment inside _comment_alerts, and the one-line-
+        # per-poll summary keeps a comment storm from burning the wait.
         *_comment_alerts(
             pr,
             view,
@@ -537,6 +535,11 @@ def _poll_once(
             first_poll=first_poll,
             extra=_review_feedback(repo, pr),
         ),
+    ]
+    # Staleness ends no wait: it is news for the log and for `digest`,
+    # not for a sleeping session. Left out of `waking` here, never
+    # filtered out of rendered text downstream.
+    record_only = [
         *_staleness_alerts(repo, pr),
     ]
     alerts.extend(waking + record_only)

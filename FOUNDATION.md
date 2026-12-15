@@ -401,6 +401,27 @@ wanted → `exclude = ["*.md"]` under `[format]`.
 - Deferred import moved to top-level → test mocks `patch("orig.module.name")`
   become `patch("consuming.module.name")` (`patch` targets lookup namespace).
 
+### When no code can satisfy a selected rule
+
+`select = ["ALL"]` turns on rules that no code change can satisfy — the rule
+flags the call itself (e.g. `S603` on every `subprocess.run` without
+`shell=True`, whose only "compliant" alternative `S602` forbids). Rank the
+responses, in order:
+
+1. **Fix the code.** Every rule named above has a code-side cure.
+2. **A scoped `per-file-ignores` entry** naming the scope and the reason —
+   only where no code that does the job can satisfy the rule. Granularity:
+   a per-file ignore repeated across a category signals the category wants
+   one directory entry, not that the rule wants deleting.
+3. **Never `# noqa`.**
+4. **Never weaken a test, launder the call through an already-exempt file,
+   or drop coverage** to make the rule stop firing.
+
+Where a consumer reserves the lint config to humans, handing over the
+evidence — the rule, why no code satisfies it, and the sibling entries
+already covering the same shape — is the legitimate stopping point, not
+a bare "could not fix".
+
 ### Foundation default complexity limits (loose baseline)
 
 | Metric | Foundation default | Ruff rule |
