@@ -22,7 +22,7 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
-source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
+source "$(dirname "$0")/git_anchor.sh" || exit 0
 COMMAND=$(parse_command_segment)
 [ -n "$COMMAND" ] || exit 0
 
@@ -38,10 +38,6 @@ COMMAND=$(parse_command_segment)
 # quoted path is still the path.
 # Advisory only: without the shared lib there is nothing to locate with,
 # and a reminder must never turn into a failure.
-ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
-[ -r "$ANCHOR_LIB" ] || exit 0
-# shellcheck source=git_anchor.sh
-source "$ANCHOR_LIB"
 if ! command_positions "$COMMAND" |
     grep -qE "${GH_ANCHOR}(pr[[:space:]]+${GH_OPTS}(comment|review)|api)\b"; then
     exit 0

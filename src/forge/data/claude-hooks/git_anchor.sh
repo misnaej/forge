@@ -10,12 +10,13 @@
 # block_git_rebase.sh, block_raw_git.sh, block_git_destructive.sh,
 # block_amend_pushed_commit.sh, block_protected_branches.sh,
 # block_no_verify.sh, block_claude_attribution.sh, block_pr_merge.sh,
+# block_pr_ready.sh, block_destructive_api.sh, block_vibe_config.sh,
 # block_unverified_pr_create.sh, warn_merge_conflicts.sh,
 # warn_stale_wrapup.sh) and the other locating guards
 # (block_install_deps.sh, block_raw_ruff.sh, block_branch_deletion.sh,
 # block_continuation_delete.sh, block_raw_wrapup_post.sh,
 # block_fixer_recon.sh, check_commit_format.sh, warn_pr_checks.sh,
-# keep_squash_comment_last.sh), via:
+# check_continuation_budget.sh, keep_squash_comment_last.sh), via:
 #
 #     source "$(dirname "$0")/git_anchor.sh"
 #
