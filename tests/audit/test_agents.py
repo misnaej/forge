@@ -933,6 +933,12 @@ def test_split_excluded_keeps_files_outside_repo_root(tmp_path: Path) -> None:
 
 
 def _write_ledger(repo: Path, entries: list[str]) -> None:
+    """Write *entries* as the .claude/.gitignore ledger in *repo*.
+
+    Args:
+        repo: Repository root containing the .claude directory.
+        entries: Ledger lines to write, one per line.
+    """
     claude = repo / ".claude"
     claude.mkdir(exist_ok=True)
     (claude / ".gitignore").write_text("\n".join(entries) + "\n")

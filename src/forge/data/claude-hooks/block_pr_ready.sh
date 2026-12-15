@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Block agent-initiated `gh pr ready` — the draft→ready transition is a
-# protocol step, not a free command.
+# protocol step, not a free command. The reverse (`gh pr ready --undo`,
+# ready→draft on rework) withdraws a claim and needs no evidence, so it is
+# exempt below and routed through `forge-pr-draft`.
 #
 # A PR becomes ready only after its wrap-up verifies the tree it names and
 # its squash-merge message is posted. `forge-pr-ready` enforces both before
@@ -30,8 +32,13 @@ guard_begin
 # command-positions view (git_anchor.sh), so a quoted mention never fires
 # and `bash -c "gh pr ready 1"` does; a help request readies nothing.
 CMDPOS=$(command_positions "$COMMAND")
-if echo "$CMDPOS" | grep -qE "${GH_ANCHOR}pr[[:space:]]+${GH_OPTS}ready\b" \
-    && ! guard_help_only "$CMDPOS" "${GH_ANCHOR}pr[[:space:]]+${GH_OPTS}ready\b"; then
+# The reverse transition (ready→draft, `gh pr ready --undo`) withdraws a
+# readiness claim and needs no evidence, so it is not caught by a guard
+# written for asserting readiness — route it through `forge-pr-draft`.
+READY_RE="${GH_ANCHOR}pr[[:space:]]+${GH_OPTS}ready\b"
+if echo "$CMDPOS" | grep -qE "$READY_RE" \
+    && ! echo "$CMDPOS" | grep -qE "${READY_RE}[[:space:]]+(--undo|--draft)\b" \
+    && ! guard_help_only "$CMDPOS" "$READY_RE"; then
     echo "BLOCKED: mark a PR ready with \`forge-pr-ready <N>\`, not a raw \`gh pr ready\`." >&2
     echo "forge-pr-ready refuses unless PR #N carries a wrap-up comment whose verified-at names the current HEAD and a squash-merge comment — the same evidence the push gate demands. Have the user run: ! $COMMAND" >&2
     exit 2

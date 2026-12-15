@@ -110,7 +110,7 @@ from forge.pr_wrapup_compose import (
     unlabelled_summary_bullets,
     word_budget,
 )
-from forge.precommit import freshness_verdicts, resolve_steps
+from forge.precommit import freshness_verdicts, resolve_steps, verdict
 from forge.text_budget import BUDGET_RULE, length_verdict, refusal_threshold
 
 
@@ -623,6 +623,11 @@ def validate_wrapup(text: str) -> list[str]:
     length_problems = _length_problems(head, sections)
     _warn_if_restating(head, sections)
     _warn_if_unlabelled(head)
+    if "NOT VERIFIED at" in text or "not verified at this tree" in text:
+        logger.warning(
+            "pr-wrapup: wrap-up carries an unverified Code Quality verdict — "
+            "post refuses it until forge-precommit passes at the named tree (#1267)"
+        )
     return (
         slots
         + _check_head(head)
@@ -1049,13 +1054,24 @@ def _code_quality(root: Path) -> str:
         steps = []
     smart = health / "smart_test.log"
     smart_text = smart.read_text(encoding="utf-8") if smart.is_file() else None
-    return render_code_quality(
+    rendered = render_code_quality(
         timing_text,
         verdicts,
         [step.name for step in steps],
         pytest_line=pytest_summary_line(smart_text),
         pytest_verdict=verdicts.get("smart_test"),
     )
+    # The verdict line leads in plain words: a wrap-up is the merge-readiness
+    # report, so "verified: PASS at <sha>" / "NOT VERIFIED at <sha>" must be
+    # readable without decoding emoji groups mid-line (#1267).
+    ok, lines = verdict(root)
+    head = run_git("rev-parse", "--short", "HEAD", cwd=root, check=False).strip()
+    verdict_line = (
+        f"verified: PASS at {head}"
+        if ok
+        else f"NOT VERIFIED at {head}: {'; '.join(lines)}"
+    )
+    return f"{verdict_line} — {rendered}"
 
 
 def _ci_status(pr_number: int | None, view: Mapping[str, object] | None) -> str:
@@ -1405,6 +1421,15 @@ def _gate_post(root: Path, view: dict[str, object], text: str, pr: int) -> list[
         emergency=_is_emergency_post(root, text, pr),
         verified_base=verified_bases[0] if verified_bases else None,
     )
+    # Fail closed on evidence, not just on the header: a wrap-up naming
+    # HEAD is only publishable when the pre-commit verdict at this tree is
+    # PASS (#1267). Unknown counts as not verified, never as passed.
+    ok, vlines = verdict(root)
+    if not ok:
+        refusals.append(
+            "pre-commit verdict at this tree is not PASS "
+            f"({'; '.join(vlines)}) — rerun forge-precommit, re-compose, repost (#1267)"
+        )
     for note in notes:
         emit(f"pr-wrapup: note: {note}")
     for refusal in refusals:

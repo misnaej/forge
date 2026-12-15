@@ -42,6 +42,16 @@ from forge.pr_wrapup_compose import slot, summarize_rollup, word_budget
 from tests.conftest import CapturedCalls, commit_all, init_git_repo
 
 
+@pytest.fixture(autouse=True)
+def _passing_precommit_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default the post gate's evidence check to PASS.
+
+    Tests that exercise the verdict gate itself override this stub with
+    their own `monkeypatch.setattr(mod, "verdict", ...)`.
+    """
+    monkeypatch.setattr(mod, "verdict", lambda _root: (True, []))
+
+
 if TYPE_CHECKING:
     from pathlib import Path
 
@@ -2523,3 +2533,73 @@ def test_wrapup_names_head_ignores_stamps_below_header() -> None:
 def test_wrapup_names_head_mismatch() -> None:
     """A header naming another commit does not match."""
     assert mod.wrapup_names_head("verified-at: abc1234\n", "def4567890") is False
+
+
+def test_code_quality_leads_with_plain_verdict_line(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SCENARIO: `_code_quality` at a tree whose pre-commit verdict is PASS.
+
+    The wrap-up is the merge-readiness report, so the verdict must lead in
+    plain words (#1267): `verified: PASS at <sha>`, never an emoji-only group.
+    EXPECTED BEHAVIOR: first words of the rendered line are `verified: PASS at`.
+    """
+    monkeypatch.setattr(mod, "verdict", lambda _root: (True, []))
+    monkeypatch.setattr(mod, "run_git", lambda *_a, **_k: "abc1234\n", raising=False)
+    (tmp_path / "code_health").mkdir()
+    line = mod._code_quality(tmp_path)
+    assert line.startswith("verified: PASS at abc1234")
+
+
+def test_code_quality_leads_with_not_verified_when_verdict_fails(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SCENARIO: verdict fails; the wrap-up must say NOT VERIFIED in words.
+
+    EXPECTED BEHAVIOR: line starts with `NOT VERIFIED at`, naming the failing steps.
+    """
+    monkeypatch.setattr(mod, "verdict", lambda _root: (False, ["verdict: FAIL — ruff"]))
+    monkeypatch.setattr(mod, "run_git", lambda *_a, **_k: "abc1234\n", raising=False)
+    (tmp_path / "code_health").mkdir()
+    line = mod._code_quality(tmp_path)
+    assert line.startswith("NOT VERIFIED at abc1234")
+    assert "ruff" in line
+
+
+def test_gate_post_refuses_when_precommit_verdict_not_pass(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """SCENARIO: wrap-up names HEAD correctly, but the tree's verdict is not PASS.
+
+    Fail closed on evidence (#1267): a wrap-up must not be posted as verified
+    when forge-precommit does not pass at the named tree.
+    EXPECTED BEHAVIOR: _gate_post returns a refusal naming the verdict.
+    """
+    monkeypatch.setattr(mod, "verdict", lambda _root: (False, ["verdict: FAIL — ruff"]))
+    monkeypatch.setattr(mod, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(mod, "fetch_quietly", lambda *_a, **_k: True)
+    monkeypatch.setattr(mod, "behind_ahead", lambda *_a, **_k: (0, 0))
+    monkeypatch.setattr(mod, "_is_emergency_post", lambda *_a, **_k: False)
+    view = {
+        "number": 61,
+        "headRefOid": "abc1234def5678",
+        "baseRefName": "main",
+        "mergeable": "MERGEABLE",
+    }
+    text = "verified-at: abc1234def5678\nverified-base: main\n"
+    refusals = mod._gate_post(tmp_path, view, text, 61)
+    assert any("not PASS" in r for r in refusals)
+
+
+def test_validate_warns_on_unverified_code_quality(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """SCENARIO: validate a wrap-up whose Code Quality says NOT VERIFIED.
+
+    Validate warns, never refuses (#1267): the refusal belongs to post.
+    EXPECTED BEHAVIOR: a warning is logged naming the unverified verdict.
+    """
+    text = "verified-at: abc1234\n\n## Code Quality\n\nNOT VERIFIED at abc1234 — ruff\n"
+    with caplog.at_level(logging.WARNING, logger="forge.pr_wrapup"):
+        mod.validate_wrapup(text)
+    assert any("unverified" in r.message for r in caplog.records)

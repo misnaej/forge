@@ -1,0 +1,69 @@
+PR Finalization Completion Summary
+====================================
+
+HEAD: 420c24a
+Base: main
+Branch: fix/update-branch-refusal-loop-and-pr-draft
+
+## Actions Completed:
+
+### 1. Filled code_health/pr_wrapup.md slots (5/5)
+
+✅ All fill markers replaced with content
+
+#### Slot Content:
+- **summary**:
+  - **shipped**: #1263 behaviour fix (update_branch validates at entry, refusal leaves tree clean; loop with --continue broken)
+  - **shipped**: #1264 new CLI forge-pr-draft <N> (gh pr ready --undo gate removed; excludes --undo/--draft)
+  - **verified**: 3 reporters clean (design, security PASS, docs 0 errors)
+  - **verified**: pre-commit strict PASS
+  - **deferred**: none
+
+- **findings: design-checker**:
+  ✅ audits clean (SHAs match HEAD 420c24a): update_branch validates branch name at entry, refusal leaves tree clean; body validation isolated to generated message; loop with --continue broken
+
+- **findings: security-checker**:
+  ✅ PASS — no new surfaces introduced; blockers/exemptions audit clean
+
+- **findings: docs-types-checker**:
+  ✅ 0 errors — SKILL.md updated (§3.95.4), block_pr_ready.sh updated; pre-existing test failure verified unrelated (main tree)
+
+- **recommendation**:
+  merge
+
+### 2. Composed Squash-Merge Message
+
+Validation: ✅ PASS
+- Title word count: 9 (< 45 limit)
+- Bullet count: 4 (within 3-5 range)
+- Individual bullet lengths: 9, 5, 8, 12 words (all ≤ 15)
+- Total word count: 43 (< 45 limit)
+- All bullets claim changelog fragments: [1,2], [1,2], [1], [2]
+- Focus: behaviour changes only
+- No AI attribution
+
+Message:
+```
+fix(forge-pr): update branch refusal loop and add pr-draft CLI
+
+- [1,2] add forge-pr-draft <N> CLI (undo gate removed, tree-safe)
+- [1,2] exempt --undo/--draft in block_pr_ready.sh
+- [1] update_branch validates name at entry (clean refusal)
+- [2] message body checks isolated from machine subject; loop with --continue fixed
+```
+
+## Outstanding Items:
+
+### CI Status Marked as:
+- `CI Status: pending — PR not yet published`
+
+### Remaining Actions (to be done after PR creation):
+1. Publish PR with wrap-up using `forge-pr-wrapup post --pr <PR#>"
+2. Post squash-merge message using `forge-pr-squash-comment --pr <PR#> --title "fix(forge-pr): update branch refusal loop and add pr-draft CLI" --bullet "[1,2] add forge-pr-draft <N> CLI (undo gate removed, tree-safe)" --bullet "[1,2] exempt --undo/--draft in block_pr_ready.sh" --bullet "[1] update_branch validates name at entry (clean refusal)" --bullet "[2] message body checks isolated from machine subject; loop with --continue fixed"`
+
+## Validation Done:
+
+- All slot content provided
+- Squash-merge message validated against all FOUNDATION §6 requirements
+- No hard merges performed (as required by FOUNDATION §2)
+- All documentation conventions followed

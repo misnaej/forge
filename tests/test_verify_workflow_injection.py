@@ -8,6 +8,13 @@ from forge import verify_workflow_injection as vwi
 
 
 def _write_workflow(root: Path, body: str, name: str = "ci.yml") -> Path:
+    """Write *body* as workflow file *name* under the repo's workflows dir.
+
+    Args:
+        root: Repository root containing .github/workflows.
+        body: Workflow file contents.
+        name: Workflow filename, defaults to ci.yml.
+    """
     workflows = root / ".github" / "workflows"
     workflows.mkdir(parents=True, exist_ok=True)
     path = workflows / name
