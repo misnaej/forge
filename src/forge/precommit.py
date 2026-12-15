@@ -1102,6 +1102,17 @@ def step_agent_design_check(repo_root: Path) -> StepResult:
         changed files.
     """
     changed = _changed_agent_files(repo_root)
+    if changed is None:
+        base_branch = config.load_config(repo_root).base_branch
+        return StepResult(
+            name="agent_design_check",
+            passed=False,
+            non_blocking=True,
+            output=(
+                f"unknown: base branch '{base_branch}' did not resolve to a "
+                "merge-base — cannot determine changed agent/skill files"
+            ),
+        )
     if not changed:
         return StepResult(
             name="agent_design_check",
@@ -1122,20 +1133,23 @@ def step_agent_design_check(repo_root: Path) -> StepResult:
     )
 
 
-def _changed_agent_files(repo_root: Path) -> list[Path]:
+def _changed_agent_files(repo_root: Path) -> list[Path] | None:
     """Return agent/skill files changed vs the merge base.
 
     Args:
         repo_root: Git repo root.
 
     Returns:
-        Absolute paths of changed agent/skill ``*.md`` files.
+        Absolute paths of staged agent/skill ``*.md`` files changed vs the
+        configured base branch, or ``None`` when the base cannot be
+        resolved (unknown — never a silent pass).
     """
-    base = merge_base_with_head(repo_root, "origin/main")
+    base_branch = config.load_config(repo_root).base_branch
+    base = merge_base_with_head(repo_root, base_branch)
     if not base:
-        return []
+        return None
     result = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...HEAD"],
+        ["git", "diff", "--name-only", "--cached", base],
         cwd=repo_root,
         capture_output=True,
         text=True,
@@ -3719,7 +3733,12 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
     StepDef("cli_wiring", step_cli_wiring),
     StepDef("agent_doc", step_agent_doc),
     StepDef("agent_word_cap", step_agent_word_cap, default_on=False),
-    StepDef("agent_design_check", step_agent_design_check, default_on=False),
+    StepDef(
+        "agent_design_check",
+        step_agent_design_check,
+        default_on=False,
+        reads_index=True,
+    ),
     StepDef("commit_types_parity", step_commit_types_parity),
     StepDef("config_doc_check", step_config_doc_check),
     StepDef("vendored_integrity", step_vendored_integrity),
