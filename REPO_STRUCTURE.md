@@ -297,6 +297,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_resync.py: tests for resync (forge-resync CLI)
    - test_install_githooks.py: tests for install_githooks
    - test_hook_helpers.py: tests for _hook_helpers shared drift-check helper
+   - test_precommit_agent_design_check.py: tests for the agent_design_check precommit step and _changed_agent_files (base from config, staged diff, unknown on unresolvable base, reads_index=True)
    - test_post_merge.py: tests for post_merge (forge-post-merge CLI)
    - test_post_checkout.py: tests for post_checkout (forge-post-checkout CLI)
    - test_post_pr_skill_split.py: migration test pinning the /forge-post-pr vs /forge-next skill split
