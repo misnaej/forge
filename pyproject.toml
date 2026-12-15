@@ -1,5 +1,9 @@
 # Config comments: WHY, not WHAT — the key says what, the comment says why.
 # If the why is obvious, skip the comment. Policy: FOUNDATION.md §8.
+# Editing: dependency pins change only via a dedicated chore(deps) PR
+# (FOUNDATION §6); no `version` field — setuptools-scm owns it from the latest
+# tag (docs/release-process.md); [tool.forge.*] is forge's config home
+# (forge-docs/configuration.md).
 [build-system]
 requires = ["setuptools>=83.0.0", "wheel", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"

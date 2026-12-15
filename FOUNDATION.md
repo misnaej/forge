@@ -572,6 +572,11 @@ Reviewed by `forge-design-checker` (foundation) + per-repo wrappers.
   a human-readable description of what a regex matches — is WHY, not WHAT.
   Config comments: reference the policy doc when the rule lives elsewhere
   (e.g. `policy in FOUNDATION.md §N`).
+- **Every config file owns its editing guidelines in its header.** What may
+  be edited, what needs a reason, what is generated and must not be touched —
+  stated at the top of the file, so an edit comes with its why and how.
+  Policy that lives elsewhere (FOUNDATION, CLAUDE.md, docs/) is referenced by
+  pointer, never restated.
 - **Generated text is behavior.** Prose a tool emits (PR bodies, CLI
   messages, advisory lines) is executed by its reader: false sentence =
   bug, costlier than wrong output since reader stops checking. Code
