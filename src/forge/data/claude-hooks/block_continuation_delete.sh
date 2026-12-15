@@ -14,12 +14,7 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
-ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
-if [ ! -r "$ANCHOR_LIB" ]; then
-    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
-    exit 2
-fi
-source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
+source "$(dirname "$0")/git_anchor.sh" || { echo "BLOCKED: guard anchor lib missing — refusing unguarded." >&2; exit 2; }
 COMMAND=$(parse_command_segment)
 # Anchors and the command-positions views live in the shared lib (one home
 # for every guard that locates a command).
