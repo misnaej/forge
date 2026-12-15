@@ -27,13 +27,12 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
-source "$(dirname "$0")/git_anchor.sh"
 ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
 if [ ! -r "$ANCHOR_LIB" ]; then
     echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
-source "$ANCHOR_LIB"
+source "$(dirname "$0")/git_anchor.sh"
 if ! declare -F guard_begin command_positions guard_gh_api_calls guard_gh_delete_wrappers > /dev/null; then
     echo "BLOCKED: the guard anchor lib at $ANCHOR_LIB lacks a helper this hook needs (older or damaged plugin copy) — refusing the command rather than running unguarded." >&2
     exit 2

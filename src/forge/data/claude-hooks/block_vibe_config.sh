@@ -31,6 +31,11 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
+ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
+if [ ! -r "$ANCHOR_LIB" ]; then
+    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
+    exit 2
+fi
 source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
 
 # Extract COMMAND early: guard_begin enforces GUARD_MAX_CHARS on it.
@@ -38,12 +43,6 @@ COMMAND=$(parse_command_segment)
 
 # Shared anchor lib: oversize-command refusal (GUARD_MAX_CHARS) + watchdog,
 # same prologue as every other block_*.sh guard. Fail CLOSED when missing.
-ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
-if [ ! -r "$ANCHOR_LIB" ]; then
-    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
-    exit 2
-fi
-source "$ANCHOR_LIB"
 guard_begin
 
 block() {

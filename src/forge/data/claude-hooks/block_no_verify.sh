@@ -68,6 +68,11 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
+ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
+if [ ! -r "$ANCHOR_LIB" ]; then
+    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
+    exit 2
+fi
 source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
 COMMAND=$(parse_command_segment)
 REPO_ROOT=$(jq -r '.cwd // empty' <<< "$INPUT")
@@ -78,15 +83,6 @@ if [ -n "$REPO_ROOT" ] && ! echo "$REPO_ROOT" | grep -qE '^/'; then
 fi
 # Anchors + their rationale live in the shared lib (one home for the
 # whole git-/gh-guard family).
-ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
-if [ ! -r "$ANCHOR_LIB" ]; then
-    # Fail CLOSED: a missing/unreadable lib (corrupted plugin cache) must
-    # block, not silently disarm the guard — only exit 2 blocks in the
-    # PreToolUse contract.
-    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
-    exit 2
-fi
-source "$ANCHOR_LIB"
 guard_begin
 
 _block_hooks_path() {

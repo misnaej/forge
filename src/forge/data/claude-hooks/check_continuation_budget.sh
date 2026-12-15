@@ -17,12 +17,12 @@ set -uo pipefail
 
 command -v jq >/dev/null 2>&1 || exit 0
 INPUT=$(cat)
-# Shared command-parsing lib (fail closed when missing — exit 2 is the
-# only block signal in the PreToolUse contract).
+# Shared command-parsing lib. Advisory hook: a missing lib exits 0 (report,
+# never gate) — a blocked write of the handoff note is worse than a fat note.
 CMD_LIB="$(dirname "$0")/lib/command_utils.sh"
 if [ ! -r "$CMD_LIB" ]; then
-    echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
-    exit 2
+    echo "WARN: command-utils lib missing at $CMD_LIB — skipping budget check." >&2
+    exit 0
 fi
 source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
 FILE_PATH=$(jq -r '.tool_input.file_path // empty' <<< "$INPUT")

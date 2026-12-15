@@ -24,20 +24,16 @@ if [ ! -r "$CMD_LIB" ]; then
     echo "BLOCKED: command-utils lib missing at $CMD_LIB — refusing the command rather than running unguarded." >&2
     exit 2
 fi
+ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
+if [ ! -r "$ANCHOR_LIB" ]; then
+    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
+    exit 2
+fi
 source "$(dirname "$0")/git_anchor.sh"  # sources lib/command_utils.sh, fail-closed on missing helpers
 COMMAND=$(parse_command_segment)
 
 # Anchor + rationale live in the shared lib (one home for the whole
 # git-guard family — issue #348).
-ANCHOR_LIB="$(dirname "$0")/git_anchor.sh"
-if [ ! -r "$ANCHOR_LIB" ]; then
-    # Fail CLOSED: a missing/unreadable lib (corrupted plugin cache)
-    # must block, not silently disarm the whole guard family — only
-    # exit 2 is a block signal in the PreToolUse contract.
-    echo "BLOCKED: guard anchor lib missing at $ANCHOR_LIB — refusing the command rather than running unguarded." >&2
-    exit 2
-fi
-source "$ANCHOR_LIB"
 guard_begin
 # No pathname expansion: the per-invocation word splitting below
 # (`toks=($inv)`) must never glob a word such as `*`.
