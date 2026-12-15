@@ -520,8 +520,8 @@ def _message(base_ref: str, branch: str, done: Resolution) -> str:
         done: Every resolve pass's result, combined.
 
     Returns:
-        The message; checked for AI attribution, not for length, because
-        its body is a generated list.
+        The message; its generated body is checked for AI attribution, not
+        its machine-written subject (the entry check validates the refs).
 
     Raises:
         UpdateRefusedError: When the message would carry AI attribution.
@@ -539,9 +539,13 @@ def _message(base_ref: str, branch: str, done: Resolution) -> str:
     body = [line for line in body if line]
     if body:
         lines.extend(["", *body])
+    # Only the authored body is attribution-checked. The subject line is
+    # machine-written and interpolates the ref names, which the entry-point
+    # check already validated on their own — judging it again here would
+    # re-refuse a branch name after the merge is already staged.
     message = "\n".join(lines)
     try:
-        validate_no_ai_attribution(message)
+        validate_no_ai_attribution("\n".join(body))
     except ValidationError as exc:
         raise UpdateRefusedError(str(exc)) from exc
     return message
@@ -928,6 +932,14 @@ def start(root: Path, base: str | None) -> int:
             "finish it with `forge-update-branch --continue`."
         )
         raise UpdateRefusedError(msg)
+    # The branch name is known here and needs no merge to inspect, so the
+    # attribution check runs before anything touches the tree: a refusal
+    # must leave no merge staged, or the loop this guards against closes
+    # on itself (--continue would refuse on the same string).
+    try:
+        validate_no_ai_attribution(branch)
+    except ValidationError as exc:
+        raise UpdateRefusedError(str(exc)) from exc
     name, base_ref = _base_ref(root, base)
     if not fetch_quietly(root, "origin", name):
         msg = f"could not fetch {base_ref}; check the network and remote, then rerun."

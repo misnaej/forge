@@ -808,6 +808,21 @@ options:
   --draft               Open it as a draft.
 ```
 
+## forge-pr-draft
+
+```text
+usage: forge-pr-draft [-h] pr
+
+Return PR <N> to draft (gh pr ready --undo). No evidence gate: withdrawing a
+readiness claim verifies nothing.
+
+positional arguments:
+  pr          Pull request number to draft.
+
+options:
+  -h, --help  show this help message and exit
+```
+
 ## forge-pr-plan
 
 ```text

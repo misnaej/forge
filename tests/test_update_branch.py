@@ -1156,3 +1156,38 @@ def test_a_resolved_file_with_a_line_start_marker_is_refused(tmp_path: Path) -> 
         update_branch.resume(repo, None)
 
     assert _merge_in_progress(repo)
+
+
+def test_a_vendor_named_branch_is_refused_before_any_merge_starts(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: the current branch name carries a bare vendor token; base has moved.
+
+    The branch name is known at entry, so the attribution check runs before
+    fetch/merge: a refusal must leave no merge staged, or --continue would
+    refuse on the same string and the loop would close on itself.
+    EXPECTED BEHAVIOR: `start` raises UpdateRefusedError, MERGE_HEAD absent.
+    """
+    repo, origin = _repo_with_origin(tmp_path)
+    git_stdout(repo, "checkout", "-q", "-b", "fix/claude-thing")
+    _advance_origin(tmp_path, origin, {"other.txt": "base moved\n"})
+    with pytest.raises(UpdateRefusedError, match="AI attribution"):
+        update_branch.start(repo, None)
+    assert not _merge_in_progress(repo)
+
+
+def test_the_merge_message_checks_the_body_not_the_machine_written_subject(
+    tmp_path: Path,
+) -> None:
+    """SCENARIO: `_message` with a vendor-named branch and a clean body.
+
+    The subject line interpolates ref names that the entry-point check
+    already validated; judging it again here would re-refuse after the merge
+    is staged. Only the generated body is checked.
+    EXPECTED BEHAVIOR: no raise; returned message carries the subject unchanged.
+    """
+    done = update_branch.Resolution()
+    done.added = ["a/n"]
+    message = update_branch._message("origin/main", "fix/claude-thing", done)
+    assert message.splitlines()[0] == "Merge origin/main into fix/claude-thing"
+    assert "a/n" in message

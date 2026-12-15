@@ -16,6 +16,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - continuation.py: `forge-continuation` — `state [--with-pr] [--attempt …]` rewrites `.plan/CONTINUATION.md`'s generated status panel (PR mergeability, CI and wrap-up freshness read from GitHub with `--with-pr`, otherwise carried forward with their as-of SHA); `check` reports the written section's line/item usage against `judgment_max_lines`/`judgment_max_items`, landed-work refs, and dangling/orphan `Detail:` pointers; `clean [--days N] [--yes]` deletes old unreferenced detail files; called by `forge-pr-wrapup post` and the PreCompact hook
    - continuation_state.py: the status panel's format, git-only fields and byte-preserving rewrite (sanitised values, fixed size, legacy-ledger migration, gitignore and CI guards) — split from `continuation.py` so `forge-precommit` records every commit attempt in-process without importing the GitHub readers, whose modules import `forge.precommit`
    - pr_create.py: `forge-pr-create` — publishes a pull request from the checkout holding the branch, so the branch is where the process stands rather than inferred from command text; verifies that checkout's wrap-up against its own HEAD, re-runs the classifier for a `wrapup-mode: light` wrap-up and consumes the sentinel for an `emergency` one, refuses (in every mode) a branch with no CVE scan since it left its base, and forwards only an allowlist of extra flags so nothing it sets itself can be overridden
+   - pr_draft.py: `forge-pr-draft` — returns a ready PR to draft on rework (`gh pr ready --undo`, no evidence gate: withdrawing a readiness claim verifies nothing)
    - pr_wrapup.py: `forge-pr-wrapup` — `compose` renders `code_health/pr_wrapup.md` with fill-in slots for the judgment parts; `validate` refuses unfilled slots and enforces the report-by-exception rule (one line per clean section, one summary line, no AI attribution; a findings-scaled word budget only warns); `post` refuses a stale head or a branch that conflicts with or is behind its base (exit 3), refreshes CI Status and Issue Management, posts with a marker (collapsing earlier wrap-ups, keeping the squash comment newest) and refreshes the CONTINUATION status panel
    - pr_wrapup_compose.py: pure wrap-up rendering for `forge-pr-wrapup compose` — header and mode line, per-mode reporter sections, Code Quality by exception, CI rollup summary, closing-keyword line, and the `<!-- forge:fill … -->` slots
    - gh_comments.py: shared GitHub comment plumbing for the PR-comment CLIs — paginated marker listing, the full review-comment listing, post, delete, edit, and the FOUNDATION §2 attribution gate
@@ -271,6 +272,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_doctor.py: tests for doctor (including the vibe:* harness checks)
    - test_agent_harness.py: tests for agent_harness (profiles, verdict emitters, translations, resolve_hooks_base)
    - test_block_vibe_config.py: black-box tests for claude-hooks/block_vibe_config.sh (bypass forms blocked, ordinary commands pass)
+   - test_block_pr_ready_hook.py: black-box tests for claude-hooks/block_pr_ready.sh (raw `gh pr ready` blocked, ordinary commands pass)
    - test_fix_ruff.py: tests for fix_ruff
    - test_gen_vibe_agents.py: tests for gen_vibe_agents (skill publishing to .agents/skills, AGENTS.md rewrite)
    - test_gen_vibe_hooks.py: tests for gen_vibe_hooks (hooks.toml invariants: strict, regex matcher, dispatcher wiring)
@@ -363,6 +365,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_plan_check_cli.py: tests for plan_check_cli (`forge-plan-check` set subcommands' exit codes and dispatch)
    - test_pr_wrapup.py: tests for pr_wrapup (validate/compose/post lifecycle and the CLI)
    - test_pr_ready.py: tests for pr_ready (gate refusals, gh invocation, exit codes)
+   - test_pr_draft.py: tests for pr_draft (return a ready PR to draft, no evidence gate)
    - test_pr_wrapup_compose.py: tests for pr_wrapup_compose (pure wrap-up rendering)
    - test_release_tag_invariant.py: enforcing test for the release-tag invariant in `docs/release-process.md` (every tag's own tree carries its version in the manifest and the changelog)
    - test_slow_tests_report.py: tests for slow_tests_report
