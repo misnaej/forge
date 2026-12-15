@@ -42,6 +42,16 @@ from forge.pr_wrapup_compose import slot, summarize_rollup, word_budget
 from tests.conftest import CapturedCalls, commit_all, init_git_repo
 
 
+@pytest.fixture(autouse=True)
+def _passing_precommit_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default the post gate's evidence check to PASS.
+
+    Tests that exercise the verdict gate itself override this stub with
+    their own `monkeypatch.setattr(mod, "verdict", ...)`.
+    """
+    monkeypatch.setattr(mod, "verdict", lambda _root: (True, []))
+
+
 if TYPE_CHECKING:
     from pathlib import Path
 
