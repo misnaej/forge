@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from forge import pr_watch, pr_watch_log
+from forge import pr_watch, pr_watch_log, run_context
 from forge.gh_comments import SQUASH_MARKER, WRAPUP_MARKER
 
 
@@ -1658,6 +1658,8 @@ def test_cmd_await_self_skips_in_ci_without_polling(
     EXPECTED BEHAVIOR: ``EXIT_OK`` and no wait.
     """
     monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    for name in run_context._AGENT_SESSION_MARKERS:
+        monkeypatch.delenv(name, raising=False)
 
     def must_not_wait(*_a: object, **_k: object) -> tuple[int, list[str]]:
         msg = "await_events ran in CI"
