@@ -1082,8 +1082,18 @@ def cmd_await(args: argparse.Namespace) -> int:
     """
     if is_ci():
         # Nobody is there to be woken, and a blocking wait would hold a
-        # runner for the whole bound (FOUNDATION §15).
+        # runner for the whole bound (FOUNDATION §15). The skip must land
+        # in the PR's log too — a 0-byte log is indistinguishable from
+        # "no events", and this is exactly how a silently-exited watch
+        # hides a red CI from the session that armed it.
         logger.info("pr-watch: CI run — not waiting")
+        ci_target = _resolve_target(args)
+        if ci_target is not None:
+            ci_root, _, ci_pr = ci_target
+            append_alert(
+                monitor_log_path(ci_root, ci_pr),
+                f"PR #{ci_pr}: watch skipped: CI run — not waiting",
+            )
         return EXIT_OK
     if not _args_valid(args):
         return EXIT_REFUSED

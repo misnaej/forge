@@ -107,6 +107,13 @@ _CI_MARKERS: Final[tuple[str, ...]] = (
     "TRAVIS",  # Travis CI (still seen in Python projects)
 )
 
+# Environment variables marking a live agent session. An agent session is a
+# local context with a human one layer up (see :func:`is_ci`), even when
+# the harness exports a generic ``CI=true``: the override wins over any CI
+# marker so session-scoped behaviour (e.g. ``forge-pr-watch await``) still
+# runs where someone is there to be woken.
+_AGENT_SESSION_MARKERS: Final[tuple[str, ...]] = ("VIBE_SESSION",)
+
 
 # Environment variables that signal a usable HTTPS token for git/pip.
 # Listed in priority order so :func:`git_auth_mode` reports the
@@ -136,10 +143,16 @@ def is_ci() -> bool:
     controlling terminal, so :func:`is_non_interactive` is
     unconditionally true there while a human waits one layer up. Any
     behaviour that exists to reach that human gates on this function.
+    A :data:`_AGENT_SESSION_MARKERS` var therefore overrides every CI
+    marker: an agent sandbox that exports ``CI=true`` is still a session
+    with someone to wake, not a runner.
 
     Returns:
-        ``True`` only when running under a recognized CI / automation runner.
+        ``True`` only when running under a recognized CI / automation
+        runner with no agent session attached.
     """
+    if any(os.environ.get(name) for name in _AGENT_SESSION_MARKERS):
+        return False
     return any(os.environ.get(name) for name in _CI_MARKERS)
 
 

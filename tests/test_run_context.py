@@ -17,8 +17,8 @@ from tests.conftest import FakeProc
 
 
 def _clear_ci_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Strip every recognised CI marker from the test process's env."""
-    for name in mod._CI_MARKERS:
+    """Strip every recognised CI marker and agent-session marker from env."""
+    for name in (*mod._CI_MARKERS, *mod._AGENT_SESSION_MARKERS):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -49,6 +49,38 @@ def test_is_ci_false_when_no_markers_regardless_of_tty(
     _clear_ci_env(monkeypatch)
     monkeypatch.setattr(mod, "_stdin_is_tty", lambda: False)
     assert mod.is_ci() is False
+
+
+def test_agent_session_marker_overrides_ci_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An agent session with ambient ``CI=true`` is not a CI runner.
+
+    The harness may export a generic ``CI`` var into the agent sandbox;
+    with a session marker present, ``is_ci()`` must stay False so
+    human-reaching behaviour (e.g. ``forge-pr-watch await``) still runs
+    where someone is there to be woken.
+
+    Args:
+        monkeypatch: Pytest env patcher.
+    """
+    _clear_ci_env(monkeypatch)
+    monkeypatch.setenv("CI", "true")
+    monkeypatch.setenv(mod._AGENT_SESSION_MARKERS[0], "1")
+    assert mod.is_ci() is False
+
+
+def test_ci_marker_alone_still_means_ci(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Without an agent-session marker, a CI marker still reports CI.
+
+    Args:
+        monkeypatch: Pytest env patcher.
+    """
+    _clear_ci_env(monkeypatch)
+    monkeypatch.setenv("CI", "true")
+    assert mod.is_ci() is True
 
 
 def test_is_ci_false_when_no_markers_and_tty(
