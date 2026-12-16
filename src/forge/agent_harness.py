@@ -116,6 +116,12 @@ class HarnessProfile:
         tool_matcher_map: Mapping from Vibe tool matcher names to Claude Code
             matcher names. For example, Vibe's "re:bash|process_start" maps
             to Claude's "Bash" for Bash guards.
+        tool_name_map: Mapping from engine (Claude Code) tool names, as
+            declared in an agent md's ``tools:`` frontmatter, to this
+            harness's tool names for ``enabled_tools``. Claude is identity;
+            Vibe maps to its own tool vocabulary. An unmapped name is a
+            fail-close: the installer refuses to emit a TOML whose tool
+            list it cannot translate.
         payload_field_renames: Mapping from Vibe payload field names to
             Claude Code payload field names. For example, Vibe's "agent_name"
             maps to Claude's "agent_type".
@@ -137,6 +143,7 @@ class HarnessProfile:
     name: str
     event_map: Mapping[str, str]
     tool_matcher_map: Mapping[str, str]
+    tool_name_map: Mapping[str, str]
     payload_field_renames: Mapping[str, str]
     verdict_emitter: VerdictEmitter
     blocking_events: frozenset[str]
@@ -239,6 +246,19 @@ CLAUDE_PROFILE = HarnessProfile(
         "Edit": "Edit",
         "Write": "Write",
     },
+    # Identity: the md frontmatter names ARE Claude Code's tool names.
+    tool_name_map={
+        "AskUserQuestion": "AskUserQuestion",
+        "Bash": "Bash",
+        "Edit": "Edit",
+        "Glob": "Glob",
+        "Grep": "Grep",
+        "Read": "Read",
+        "Task": "Task",
+        "WebFetch": "WebFetch",
+        "WebSearch": "WebSearch",
+        "Write": "Write",
+    },
     payload_field_renames={},  # Identity: field names match
     model_alias_map={
         "haiku": "haiku",
@@ -297,6 +317,23 @@ VIBE_PROFILE = HarnessProfile(
         "bash": "Bash",
         "edit": "Edit",
         "write_file": "Write",
+    },
+    # Engine (Claude Code) tool names as declared in agent md frontmatter,
+    # mapped to Vibe's tool vocabulary for enabled_tools. Vibe has no
+    # `task` tool (subagents spawn via `agents_spawn`) and web tools come
+    # from the web_search connector (connector_web_search_*). An
+    # unmappable declared name must fail closed at install time.
+    tool_name_map={
+        "AskUserQuestion": "ask_user_question",
+        "Bash": "bash",
+        "Edit": "edit",
+        "Glob": "glob",
+        "Grep": "grep",
+        "Read": "read_file",
+        "Task": "agents_spawn",
+        "WebFetch": "connector_web_search_open_url",
+        "WebSearch": "connector_web_search_web_search",
+        "Write": "write_file",
     },
     payload_field_renames={
         "agent_name": "agent_type",
@@ -460,6 +497,31 @@ def translate_tool_matcher(harness_matcher: str, harness_name: str) -> str | Non
     if harness_matcher in profile.tool_matcher_map:
         return profile.tool_matcher_map[harness_matcher]
     return None
+
+
+def translate_tool_name(engine_tool: str, harness_name: str) -> str:
+    """Translate an engine tool name to the harness's tool name.
+
+    The agent md frontmatter declares tools in the engine (Claude Code)
+    vocabulary; a generated subagent TOML needs the target harness's
+    ``enabled_tools`` vocabulary. An unmapped name fails closed: the
+    installer must refuse rather than silently drop a declared tool.
+
+    Args:
+        engine_tool: The tool name as declared in the md frontmatter.
+        harness_name: The harness identifier.
+
+    Returns:
+        The harness-native tool name.
+
+    Raises:
+        ValueError: If harness_name is unknown or the tool has no mapping.
+    """
+    profile = get_harness_profile(harness_name)
+    if engine_tool not in profile.tool_name_map:
+        msg = f"No {harness_name} tool mapping for declared tool '{engine_tool}'"
+        raise ValueError(msg)
+    return profile.tool_name_map[engine_tool]
 
 
 def translate_payload_field(field_name: str, harness_name: str) -> str | None:
