@@ -903,10 +903,10 @@ options:
   --title TITLE  Squash title (conventional-commit format). Required with
                  --bullet; the PR title is forced to match it.
   --bullet TEXT  Bullet line, optionally opening with the changelog bullets it
-                 covers: '[1,4-6] text'. Repeat 3-5 times. Every changelog
-                 bullet must be claimed by some bullet or the post is refused;
-                 run --dry-run to see them numbered. The claim never appears
-                 in the posted message.
+                 covers: '[1,4-6] text'. Repeat up to 5 times; under 3 warns
+                 but still posts. Every changelog bullet must be claimed by
+                 some bullet or the post is refused; run --dry-run to see them
+                 numbered. The claim never appears in the posted message.
 ```
 
 ## forge-pr-watch

@@ -1611,10 +1611,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_is_stdin_body(body_file: str) -> bool` _(internal)_ — Return whether *body_file* is a stdin alias.
 - `_read_body(body_file: str) -> str | None` _(internal)_ — Return the PR body's text, or ``None`` when it cannot be read here.
 - `_body_length_refusal(body: str) -> str | None` _(internal)_ — Return the refusal for a description far past its ceiling, or ``None``.
+- `_branch_issue_refs(root: Path, base: str, branch: str) -> set[int]` _(internal)_ — Return the issue numbers this branch itself names.
+- `_unconnected_close_refusal(body: str, root: Path, base: str, branch: str) -> str | None` _(internal)_ — Refuse close keywords naming an issue the branch has no connection to.
 - `_warn_unlisted_closes(body: str) -> None` _(internal)_ — Warn when the body would close an issue forge's summary does not list.
 - `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Build the argument parser.
 - `main() -> int` — Entry point for ``forge-pr-create``.
-- `_body_refusal(body_file: str) -> str | None` _(internal)_ — Return why the PR body is refused, warning about unlisted closes when it passes.
+- `_body_refusal(body_file: str, root: Path, branch: str, base: str) -> str | None` _(internal)_ — Return why the PR body is refused, warning about unlisted closes when it passes.
 - `_publish(root: Path, branch: str, cmd: list[str], *, is_emergency: bool) -> int` _(internal)_ — Publish through the emergency path or the normal ``gh pr create`` path.
 - `_run_create(cmd: list[str]) -> int` _(internal)_ — Run the ``gh pr create`` command and map its outcome to an exit code.
 
@@ -1933,6 +1935,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_newest_header_sha(comments: list[dict[str, object]]) -> str | None` _(internal)_ — Return the header ``verified-at:`` SHA of the newest comment carrying one.
 - `_newest_header_base(comments: list[dict[str, object]]) -> str | None` _(internal)_ — Return the header ``verified-base:`` branch of the newest comment carrying one.
 - `_latest_verified_sha(pr_number: int) -> str | None` _(internal)_ — Return the newest ``verified-at:`` SHA among the PR's comments.
+- `_unpushed_count(head_ref: str) -> int` _(internal)_ — Return how many commits HEAD has beyond the PR branch's upstream.
+- `_local_rework_note(head_ref: str) -> str` _(internal)_ — Return the unpushed-rework clause when the PR branch has unpushed commits.
 - `wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshness` — Compare the PR's newest ``verified-at:`` SHA and base against its current state.
 - `_try_delta(root: Path, pr_number: int | None, reasons: list[str], branch_paths: list[str]) -> bool` _(internal)_ — Evaluate delta-mode eligibility, appending the trail to *reasons*.
 - `classify(root: Path, base: str, pr_number: int | None) -> PrPlan` — Classify the current branch's finalization path.
@@ -1964,7 +1968,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 > _forge-pr-squash-comment — post the squash-merge message and keep it last._
 
 - `_check_title(title: str) -> list[str]` _(internal)_ — Return the conventional-commit problems with *title*.
-- `_check_bullets(bullets: list[str]) -> list[str]` _(internal)_ — Return the bullet-count problem and one problem per bad bullet.
+- `_check_bullets(bullets: list[str]) -> list[str]` _(internal)_ — Return the over-cap count problem and one problem per bad bullet.
+- `min_bullet_warning(bullets: list[str]) -> str | None` — Return the advisory for a message under the bullet floor, or ``None``.
 - `_word_total(title: str, bullets: list[str]) -> int` _(internal)_ — Count whitespace-split words across the title and every bullet.
 - `_preview(text: str) -> str` _(internal)_ — Shorten one message part to a printable first line for the breakdown.
 - `_word_breakdown(title: str, bullets: list[str]) -> list[str]` _(internal)_ — Render one indented line per message part: label, word count, preview.
@@ -1978,12 +1983,16 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_check_attribution(title: str, bullets: list[str]) -> list[str]` _(internal)_ — Return the Claude / AI attribution problem per FOUNDATION §2 (shared gate).
 - `build_body(title: str, bullets: list[str]) -> str` — Build the GitHub comment body around a validated message.
 - `validate(title: str, bullets: list[str], *, claims: list[frozenset[int]] | None = None, fragment_items: list[str] | None = None) -> list[str]` — Return every FOUNDATION §6 rule the message breaks.
+- `_require_wrapup_present(pr_number: int) -> str | None` _(internal)_ — Return why the squash comment may not post on *pr_number*, or ``None``.
 - `_list_squash_comments(pr_number: int) -> list[dict[str, object]] | None` _(internal)_ — Return this CLI's own comments on *pr_number*, oldest first.
 - `_latest_activity_at(pr_number: int) -> str | None` _(internal)_ — Return the newest timestamp across every comment surface of a PR.
 - `sync_pr_title(pr_number: int, title: str) -> bool` — Force the PR title to match the squash title.
 - `_prune(superseded: list[dict[str, object]] | None) -> None` _(internal)_ — Delete the squash comments a fresh post has replaced.
 - `post_squash_comment(pr_number: int, body: str) -> int` — Post *body*, then delete the squash comments it supersedes.
 - `ensure_last(pr_number: int) -> int` — Re-post the existing squash comment so it is the newest again.
+- `_repost_existing(pr: int) -> int` _(internal)_ — Re-post the existing squash comment so it is the newest again.
+- `_emit_warnings(title: str, bullets: list[str]) -> None` _(internal)_ — Print every advisory warning the body earns, one per line.
+- `_dry_run(title: str, body: str, bullets: list[str]) -> int` _(internal)_ — Print the wrapped body to stdout and the word counts to stderr.
 - `main() -> int` — Validate the body, post it (or print it), and keep it last.
 
 ## `forge.pr_watch`
@@ -2007,7 +2016,11 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_ci_alerts(repo: str, pr: int, *, stack_child: bool = False, base_ref: str = '') -> list[str]` _(internal)_ — Return CI-failure alerts from ``gh pr checks``.
 - `_staleness_alerts(repo: str, pr: int) -> list[str]` _(internal)_ — Return a wrap-up-staleness alert when the freshness verdict is stale.
 - `_auto_detect_pr(root: Path, repo: str) -> int | None` _(internal)_ — Find the open PR for the current branch.
-- `await_events(repo: str, pr: int, interval: int, bound: int, log_path: Path) -> tuple[int, list[str]]` — Poll until something happens that a session must hear, then stop.
+- `_pid_alive(pid: int) -> bool` _(internal)_ — Return whether a process with *pid* is running.
+- `_acquire_watch_lock(lock_path: Path) -> bool` _(internal)_ — Take the single-instance lock for a PR wait, reclaiming a stale one.
+- `_release_watch_lock(lock_path: Path) -> None` _(internal)_ — Release the lock if this process still holds it.
+- `_nothing_happened(pr: int, seconds: float, polls: int, failed_polls: int, detail: str = '') -> str` _(internal)_ — Render the bound-expired line, telling a blind wait from a quiet one.
+- `await_events(repo: str, pr: int, window: tuple[int, int], log_path: Path, counters: dict[str, int] | None = None) -> tuple[int, list[str]]` — Poll until something happens that a session must hear, then stop.
 - `_args_valid(args: argparse.Namespace) -> bool` _(internal)_ — Report whether the wait's own numbers can produce a wait at all.
 - `_resolve_target(args: argparse.Namespace) -> tuple[Path, str, int] | None` _(internal)_ — Resolve the checkout, repo slug and PR this wait is for.
 - `cmd_await(args: argparse.Namespace) -> int` — Wait for the first event on a PR worth telling a session about.
@@ -2026,6 +2039,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 - `flatten(text: str, *, limit: int | None) -> str` — Flatten *text* to one printable line, optionally truncating it.
 - `monitor_log_path(root: Path, pr: int) -> Path` — Return the log a PR's waits append their alerts to.
+- `watch_lock_path(root: Path, pr: int) -> Path` — Return the single-instance lock a PR's wait holds while it runs.
 - `append_alert(path: Path, line: str) -> None` — Append one alert to the PR's log, so ``digest`` can still read it.
 - `alert_lines(path: Path) -> list[str]` — Return a log's alert lines, in order, without repeats.
 - `seen_path(log_path: Path) -> Path` — Return the file holding the comment identities already accounted for.
