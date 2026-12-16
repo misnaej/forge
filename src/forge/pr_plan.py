@@ -97,6 +97,7 @@ from forge.git_utils import (
     emit,
     git_z_names,
     repo_root,
+    resolve_current_branch,
     run_git,
 )
 from forge.intake import intake_relative_dir
@@ -399,6 +400,83 @@ def _latest_verified_sha(pr_number: int) -> str | None:
     return _newest_header_sha(comments if isinstance(comments, list) else [])
 
 
+def _unpushed_count(head_ref: str) -> int:
+    """Return how many commits HEAD has beyond the PR branch's upstream.
+
+    ``0`` when there is no local checkout, the checkout is not on the
+    PR's branch, the branch has no upstream, or the count is unreadable.
+
+    Args:
+        head_ref: The PR's ``headRefName`` from ``gh pr view``.
+
+    Returns:
+        The unpushed commit count, never negative.
+    """
+    try:
+        root = repo_root()
+    except SystemExit:
+        # Not inside a checkout: there is no local branch to compare.
+        return 0
+    resolved = resolve_current_branch(root)
+    if resolved is None or resolved[0] != head_ref:
+        return 0
+    upstream = run_git(
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        f"{head_ref}@{{upstream}}",
+        cwd=root,
+        check=False,
+        log_errors=False,
+    ).strip()
+    if not upstream:
+        return 0
+    out = run_git(
+        "rev-list",
+        "--count",
+        f"{upstream}..HEAD",
+        cwd=root,
+        check=False,
+        log_errors=False,
+    ).strip()
+    try:
+        return max(0, int(out))
+    except ValueError:
+        return 0
+
+
+def _local_rework_note(head_ref: str) -> str:
+    """Return the unpushed-rework clause when the PR branch has unpushed commits.
+
+    Freshness compares the wrap-up's ``verified-at:`` against the PUSHED
+    head only, so while rework sits unpushed the verdict agrees with the
+    pushed head by construction and reads fresh — yet the PR is not
+    verified at what the author is about to push. When the local checkout
+    is on the PR's head branch and holds commits its upstream does not,
+    the verdict says so. Report only, never a block: what reviewers see is
+    still the pushed state.
+
+    Args:
+        head_ref: The PR's ``headRefName`` from ``gh pr view``, empty when
+            unknown.
+
+    Returns:
+        The clause to append to the verdict's reason, or ``""`` when
+        there is no local rework — or no local checkout on the PR's
+        branch at all (watching a PR from another branch is not rework).
+    """
+    if not head_ref:
+        return ""
+    count = _unpushed_count(head_ref)
+    if count <= 0:
+        return ""
+    return (
+        f"; local branch '{head_ref}' has {count} unpushed commit(s) — local "
+        "rework exists; the PR is not verified at what the author is "
+        "about to push"
+    )
+
+
 def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshness:
     """Compare the PR's newest ``verified-at:`` SHA and base against its current state.
 
@@ -426,9 +504,14 @@ def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshn
         carries a ``verified-at:`` line — an unknown head can never be
         reported stale, since a false alert costs a needless refresh.
         The ``cause`` field names which degrade path produced the ``None``
-        so a blind watch is distinguishable from a quiet one.
+        so a blind watch is distinguishable from a quiet one. When the
+        local checkout sits on the PR's branch with unpushed commits, the
+        ``reason`` says so (:func:`_local_rework_note`) — reported, never
+        blocked.
     """
-    data = gh_pr_view(pr_number, "headRefOid,comments,baseRefName", repo=repo)
+    data = gh_pr_view(
+        pr_number, "headRefOid,headRefName,comments,baseRefName", repo=repo
+    )
     if data is None:
         cause = "no-repo" if repo is None else "no-pr-view"
         return WrapupFreshness(
@@ -437,6 +520,7 @@ def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshn
             cause=cause,
         )
     head = str(data.get("headRefOid", ""))
+    head_ref = str(data.get("headRefName", ""))
     current_base = str(data.get("baseRefName", ""))
     if not head:
         return WrapupFreshness(
@@ -444,6 +528,7 @@ def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshn
             reason="gh pr view returned no headRefOid; skip",
             cause="no-head",
         )
+    rework_note = _local_rework_note(head_ref)
     comments = data.get("comments")
     comment_list = comments if isinstance(comments, list) else []
     latest = _newest_header_sha(comment_list)
@@ -473,7 +558,8 @@ def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshn
                 f"wrap-up verified against base {verified_base} but the PR "
                 f"now targets {current_base} (retargeted); "
                 "re-run /forge-pr <N> to post a refreshed wrap-up"
-            ),
+            )
+            + rework_note,
             cause="ok",
         )
     if head.startswith(latest):
@@ -483,7 +569,7 @@ def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshn
             latest_verified_at=latest,
             verified_base=verified_base,
             current_base=current_base,
-            reason=f"latest verified-at {latest} prefixes head {head}",
+            reason=f"latest verified-at {latest} prefixes head {head}" + rework_note,
             cause="ok",
         )
     return WrapupFreshness(
@@ -495,7 +581,8 @@ def wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshn
         reason=(
             f"wrap-up verified at {latest} but PR head is {head}; "
             "re-run /forge-pr <N> to post a refreshed wrap-up"
-        ),
+        )
+        + rework_note,
         cause="ok",
     )
 

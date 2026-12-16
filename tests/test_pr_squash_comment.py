@@ -25,6 +25,7 @@ import pytest
 
 from forge import git_utils
 from forge import pr_squash_comment as mod
+from forge.gh_comments import WRAPUP_MARKER
 from tests.conftest import FakeProc, page_json
 
 
@@ -49,6 +50,15 @@ OLD_SQUASH_COMMENT = {
     "created_at": "2026-01-01T00:00:00Z",
     # Ours: the listing filters marker comments by author, so a canned
     # comment without one is a stranger's and is left alone.
+    "author": "octocat",
+}
+
+# The wrap-up the PR carries beside the squash comment: the post gate
+# (#1154) refuses without one, so every posting fake serves this too.
+WRAPUP_COMMENT = {
+    "id": 556,
+    "body": f"{WRAPUP_MARKER}\nwrap-up body",
+    "created_at": "2026-01-01T00:00:00Z",
     "author": "octocat",
 }
 
@@ -153,17 +163,30 @@ def test_check_bullets_accepts_max_count() -> None:
     assert mod._check_bullets(["a", "b", "c", "d", "e"]) == []
 
 
-@pytest.mark.parametrize("n", [0, 1, 2, 6, 7])
-def test_check_bullets_rejects_out_of_range(n: int) -> None:
-    """Counts outside [MIN_BULLETS, MAX_BULLETS] report the count problem.
+@pytest.mark.parametrize("n", [6, 7])
+def test_check_bullets_rejects_over_the_cap(n: int) -> None:
+    """Counts above MAX_BULLETS report the cap problem.
 
-    Pins the FOUNDATION §6 bound and its message substring.
+    Pins the FOUNDATION §6 upper bound and its message substring.
 
     Args:
-        n: Number of bullets to test (out-of-range value).
+        n: Number of bullets to test (over the cap).
     """
     problems = mod._check_bullets([f"bullet {i}" for i in range(n)])
-    assert any("requires 3-5" in p for p in problems)
+    assert any(f"caps the body at {mod.MAX_BULLETS}" in p for p in problems)
+
+
+@pytest.mark.parametrize("n", [0, 1, 2])
+def test_check_bullets_under_the_floor_is_not_a_refusal(n: int) -> None:
+    """Under MIN_BULLETS reports no problem — the floor is advisory (#1156).
+
+    A one-change PR is one bullet; :func:`mod.min_bullet_warning` carries
+    the floor as a warning instead.
+
+    Args:
+        n: Number of bullets to test (under the floor).
+    """
+    assert mod._check_bullets([f"bullet {i}" for i in range(n)]) == []
 
 
 def test_check_bullets_reports_one_problem_per_empty_bullet() -> None:
@@ -201,15 +224,15 @@ def test_check_bullets_names_only_the_multiline_bullet() -> None:
 
 
 def test_check_bullets_reports_count_and_empty_bullet_problems_together() -> None:
-    """An out-of-range count with empty entries reports both kinds together.
+    """An over-cap count with empty entries reports both kinds together.
 
     Pins that the count problem and the per-bullet empty problems are
     independent — a caller broken on both learns of both in one call
     rather than only the first rule the checker hits.
     """
-    problems = mod._check_bullets(["", "  "])
+    problems = mod._check_bullets(["", "  ", "a", "b", "c", "d"])
     text = "\n".join(problems)
-    assert "requires 3-5" in text
+    assert f"caps the body at {mod.MAX_BULLETS}" in text
     assert text.lower().count("empty") >= 2
 
 
@@ -332,9 +355,13 @@ def test_validate_reports_every_failing_rule_in_order() -> None:
     the first one, in the order the rules are declared — so a human
     reads problems top-to-bottom sensibly.
     """
-    problems = mod.validate("not conventional", ["only one"])
+    problems = mod.validate(
+        "not conventional", ["only one", "two", "three", "four", "five", "six"]
+    )
     text = "\n".join(problems)
-    assert text.index("conventional-commit") < text.index("requires 3-5")
+    assert text.index("conventional-commit") < text.index(
+        f"caps the body at {mod.MAX_BULLETS}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -633,7 +660,7 @@ def _fake_api_with_title(pr_title: str) -> object:
         """
         if path.endswith("/pulls/61"):
             return pr_title
-        return page_json(OLD_SQUASH_COMMENT)
+        return page_json(WRAPUP_COMMENT, OLD_SQUASH_COMMENT)
 
     return _call
 
@@ -731,11 +758,18 @@ def test_main_reports_every_failing_rule_prefixed_on_its_own_stderr_line(
 ) -> None:
     """Two broken rules both reach stderr, each on its own prefixed line.
 
-    SCENARIO: title and bullet count are both broken.
+    SCENARIO: title and bullet count (over the cap) are both broken.
     EXPECTED BEHAVIOR: both problems are visible in one run, each
     opened by the ``forge-pr-squash-comment: `` prefix.
     """
-    sys.argv.extend(["--dry-run", "--title", "not conventional", "--bullet", "one"])
+    sys.argv.extend(
+        [
+            "--dry-run",
+            "--title",
+            "not conventional",
+            *_bullet_args([f"bullet {i}" for i in range(mod.MAX_BULLETS + 1)]),
+        ]
+    )
     assert mod.main() == 1
     err = capsys.readouterr().err
     prefix = "forge-pr-squash-comment: "
@@ -747,15 +781,131 @@ def test_main_reports_every_failing_rule_prefixed_on_its_own_stderr_line(
     ]
     assert len(prefixed_lines) == 2
     assert any("conventional-commit" in line for line in prefixed_lines)
-    assert any("requires 3-5" in line for line in prefixed_lines)
+    assert any(f"caps the body at {mod.MAX_BULLETS}" in line for line in prefixed_lines)
 
 
 @pytest.mark.usefixtures("_cli_argv")
-def test_main_rejects_too_few_bullets(capsys: pytest.CaptureFixture[str]) -> None:
-    """The 3-5 bullet rule is enforced before anything reaches gh."""
+def test_main_warns_but_still_exits_zero_under_the_bullet_floor(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """#1156: under MIN_BULLETS is advisory — a warning on stderr, exit 0.
+
+    A one-change PR is one bullet; the floor must not push the author
+    toward the filler the content rule bans, so it never refuses.
+    """
     sys.argv.extend(["--dry-run", "--title", VALID_TITLE, "--bullet", "only one"])
+    assert mod.main() == 0
+    err = capsys.readouterr().err
+    assert "got 1 bullet(s)" in err
+    assert "advisory only, posting anyway" in err
+
+
+def test_min_bullet_warning_is_silent_at_or_above_the_floor() -> None:
+    """At or above MIN_BULLETS the floor says nothing."""
+    assert mod.min_bullet_warning(["a", "b", "c"]) is None
+    assert mod.min_bullet_warning(["b"] * mod.MAX_BULLETS) is None
+
+
+def test_min_bullet_warning_names_the_count_and_floor_under_it() -> None:
+    """Under the floor the warning names count, floor and advisory nature."""
+    warning = mod.min_bullet_warning(["one change"])
+    assert warning is not None
+    assert "got 1 bullet(s)" in warning
+    assert f"{mod.MIN_BULLETS}-{mod.MAX_BULLETS}" in warning
+    assert "advisory only" in warning
+
+
+@pytest.mark.usefixtures("_cli_argv")
+def test_main_pr_mode_refuses_when_no_wrapup_comment_is_present(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1154: a PR carrying no wrap-up comment gets no squash post — exit 1.
+
+    SCENARIO: the wrap-up post was refused earlier (exit 3 lost in a
+    pipe); only the squash comment is on the PR.
+    MOCK SETUP: the comment listing serves the squash comment alone; any
+    gh write is captured.
+    EXPECTED BEHAVIOR: exit 1, no ``gh pr comment`` call, stderr names
+    the missing wrap-up and the command that posts it.
+    """
+    calls: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kw: object) -> FakeProc:
+        calls.append(cmd)
+        return FakeProc()
+
+    def _squash_only(path: str, *_a: str, **_kw: object) -> str | None:
+        if path.endswith("/pulls/61"):
+            return VALID_TITLE
+        return page_json(OLD_SQUASH_COMMENT)
+
+    monkeypatch.setattr(mod, "gh_api", _squash_only)
+    monkeypatch.setattr("forge.gh_comments.gh_api", _squash_only)
+    monkeypatch.setattr("forge.pr_squash_comment.subprocess.run", _fake_run)
+    sys.argv.extend(
+        [
+            "--pr",
+            "61",
+            "--title",
+            VALID_TITLE,
+            *(item for b in VALID_BULLETS for item in ("--bullet", b)),
+        ]
+    )
     assert mod.main() == 1
-    assert "requires 3-5" in capsys.readouterr().err
+    assert not any(cmd[:3] == ["gh", "pr", "comment"] for cmd in calls)
+    err = capsys.readouterr().err
+    assert "no wrap-up comment" in err
+    assert "forge-pr-wrapup post --pr 61" in err
+
+
+@pytest.mark.usefixtures("_cli_argv")
+def test_main_pr_mode_fails_closed_when_comments_cannot_be_read(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1154 fail-closed: an unreadable comment listing also refuses.
+
+    "Could not look" must not read as "no wrap-up, but posting is safe" —
+    nor as "wrap-up confirmed"; either guess could post beside a refused
+    wrap-up post.
+    """
+    monkeypatch.setattr(mod, "gh_api", lambda *_a, **_kw: VALID_TITLE)
+    monkeypatch.setattr("forge.gh_comments.gh_api", lambda *_a, **_kw: None)
+    monkeypatch.setattr(
+        "forge.pr_squash_comment.subprocess.run", lambda *_a, **_kw: FakeProc()
+    )
+    sys.argv.extend(
+        [
+            "--pr",
+            "61",
+            "--title",
+            VALID_TITLE,
+            *(item for b in VALID_BULLETS for item in ("--bullet", b)),
+        ]
+    )
+    assert mod.main() == 1
+    assert "could not be read" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("_cli_argv")
+def test_main_ensure_last_refuses_without_a_wrapup_comment(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#1154: the bare ``--pr N`` re-post is a post too — it needs the wrap-up."""
+    calls: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kw: object) -> FakeProc:
+        calls.append(cmd)
+        return FakeProc()
+
+    monkeypatch.setattr(mod, "gh_api", lambda *_a, **_kw: page_json(OLD_SQUASH_COMMENT))
+    monkeypatch.setattr(
+        "forge.gh_comments.gh_api", lambda *_a, **_kw: page_json(OLD_SQUASH_COMMENT)
+    )
+    monkeypatch.setattr("forge.pr_squash_comment.subprocess.run", _fake_run)
+    sys.argv.extend(["--pr", "61"])
+    assert mod.main() == 1
+    assert calls == []
+    assert "no wrap-up comment" in capsys.readouterr().err
 
 
 @pytest.mark.usefixtures("_cli_argv")
@@ -835,7 +985,8 @@ def test_main_pr_mode_survives_cleanup_failure(
 
     monkeypatch.setattr(mod, "gh_api", _fake_api_with_title(VALID_TITLE))
     monkeypatch.setattr(
-        "forge.gh_comments.gh_api", lambda *_a, **_kw: page_json(OLD_SQUASH_COMMENT)
+        "forge.gh_comments.gh_api",
+        lambda *_a, **_kw: page_json(WRAPUP_COMMENT, OLD_SQUASH_COMMENT),
     )
     monkeypatch.setattr("forge.pr_squash_comment.subprocess.run", _fake_run)
     sys.argv.extend(
@@ -920,6 +1071,7 @@ def test_main_pr_mode_skips_the_edit_when_the_title_already_matches(
         return FakeProc()
 
     monkeypatch.setattr(mod, "gh_api", _fake_api_with_title(VALID_TITLE))
+    monkeypatch.setattr("forge.gh_comments.gh_api", _fake_api_with_title(VALID_TITLE))
     monkeypatch.setattr("forge.pr_squash_comment.subprocess.run", _fake_run)
     sys.argv.extend(
         [
@@ -1001,7 +1153,7 @@ def test_main_ensure_last_reposts_when_buried(
         jq = args[-1] if args else ""
         if "issues/61/comments" in path:
             return (
-                page_json(OLD_SQUASH_COMMENT)
+                page_json(WRAPUP_COMMENT, OLD_SQUASH_COMMENT)
                 if "body" in jq
                 else page_json("2026-01-01T00:00:00Z")
             )
@@ -1059,7 +1211,7 @@ def test_main_ensure_last_is_quiet_noop_when_already_newest(
         jq = args[-1] if args else ""
         if "issues/61/comments" in path:
             return (
-                page_json(OLD_SQUASH_COMMENT)
+                page_json(WRAPUP_COMMENT, OLD_SQUASH_COMMENT)
                 if "body" in jq
                 else page_json("2026-01-01T00:00:00Z")
             )

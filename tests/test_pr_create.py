@@ -220,8 +220,22 @@ def _publishable_repo(tmp_path: Path) -> Path:
 def test_pr_create_warns_when_the_body_closes_an_unlisted_issue(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A close keyword inside a sentence warns, and publication still proceeds."""
+    """A close keyword inside a sentence warns, and publication still proceeds.
+
+    The named issues are connected to the branch (the commit message
+    names them), so the ownership gate passes and only the loose-form
+    warning fires.
+    """
     repo = _publishable_repo(tmp_path)
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "feature/mentioned-issues"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=True,
+    )
+    (repo / "change.txt").write_text("x")
+    commit_all(repo, "work on #508 and #504")
+    _write_wrapup(repo, _head_sha(repo))
     monkeypatch.chdir(repo)
     (repo / "body.md").write_text("Closes #508, closes #504's doctor half.\n")
     calls = _stub_gh(monkeypatch)
@@ -234,6 +248,97 @@ def test_pr_create_warns_when_the_body_closes_an_unlisted_issue(
     assert len(warnings) == 1
     assert "#508, #504" in warnings[0]
     assert "Part of #N" in warnings[0]
+
+
+def test_pr_create_refuses_a_body_closing_an_issue_the_branch_never_mentions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """#1078: a close keyword for an unconnected issue refuses publication — exit 2.
+
+    SCENARIO: a stale --body-file carries another PR's ``Closes #991``;
+    nothing on this branch (name, commits, fragment) mentions #991.
+    EXPECTED BEHAVIOR: REFUSED, gh never called, the message names #991
+    and the three connection sources checked.
+    """
+    repo = _publishable_repo(tmp_path)
+    monkeypatch.chdir(repo)
+    (repo / "body.md").write_text("Summary of this change.\n\nCloses #991\n")
+    calls = _stub_gh(monkeypatch)
+
+    with caplog.at_level("ERROR", logger=pr_create.__name__):
+        assert _run_main(monkeypatch, repo) == 2
+
+    assert calls == []
+    assert "REFUSED" in caplog.text
+    assert "#991" in caplog.text
+    assert "no connection" in caplog.text
+    assert "commit message" in caplog.text
+
+
+def test_pr_create_allows_a_close_keyword_the_commit_message_mentions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1078: a ``Closes #N`` the branch's own commit message names publishes."""
+    repo = _publishable_repo(tmp_path)
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "fix/thing"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=True,
+    )
+    (repo / "change.txt").write_text("x")
+    commit_all(repo, "fix(#991): the change this PR delivers")
+    _write_wrapup(repo, _head_sha(repo))
+    monkeypatch.chdir(repo)
+    (repo / "body.md").write_text("Summary of this change.\n\nCloses #991\n")
+    calls = _stub_gh(monkeypatch)
+
+    assert _run_main(monkeypatch, repo) == 0
+    assert len(calls) == 1
+
+
+def test_pr_create_allows_a_close_keyword_the_branch_name_mentions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1078: a bare ``-991`` in the branch name connects #991 to the branch."""
+    repo = _publishable_repo(tmp_path)
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "fix/thing-991"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=True,
+    )
+    monkeypatch.chdir(repo)
+    (repo / "body.md").write_text("Summary of this change.\n\nCloses #991\n")
+    calls = _stub_gh(monkeypatch)
+
+    assert _run_main(monkeypatch, repo) == 0
+    assert len(calls) == 1
+
+
+def test_pr_create_allows_a_close_keyword_the_changelog_fragment_mentions(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1078: a ``#991`` in the branch's changelog fragment connects it."""
+    repo = _publishable_repo(tmp_path)
+    subprocess.run(
+        ["git", "checkout", "-q", "-b", "fix/fragment-991"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=True,
+    )
+    frag = repo / "changelog.d" / "thing.fix.md"
+    frag.parent.mkdir(parents=True)
+    frag.write_text("bump: patch\n\n- delivers #991\n")
+    (repo / "change.txt").write_text("x")
+    commit_all(repo, "add fragment")
+    _write_wrapup(repo, _head_sha(repo))
+    monkeypatch.chdir(repo)
+    (repo / "body.md").write_text("Summary of this change.\n\nCloses #991\n")
+    calls = _stub_gh(monkeypatch)
+
+    assert _run_main(monkeypatch, repo) == 0
+    assert len(calls) == 1
 
 
 def test_pr_create_publishes_quietly_when_the_body_file_is_unreadable(

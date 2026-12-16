@@ -47,6 +47,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -71,6 +72,7 @@ from forge.pr_watch_log import (
     monitor_log_path,
     save_seen,
     seen_path,
+    watch_lock_path,
 )
 from forge.run_context import is_ci
 
@@ -795,8 +797,122 @@ def _auto_detect_pr(root: Path, repo: str) -> int | None:
 _PRUNE_SCAN_MAX: Final = 50
 
 
+def _pid_alive(pid: int) -> bool:
+    """Return whether a process with *pid* is running.
+
+    Args:
+        pid: Process id to probe.
+
+    Returns:
+        ``True`` when the pid exists — :data:`PermissionError` means it
+        exists but is not ours, which still counts as alive.
+    """
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _acquire_watch_lock(lock_path: Path) -> bool:
+    """Take the single-instance lock for a PR wait, reclaiming a stale one.
+
+    Two waits on one PR double the API cost and wake a session twice for
+    one event, so a second wait while a live one holds the lock is
+    refused. A lock whose pid is gone is stale — the holder crashed or
+    was killed — and is reclaimed by overwriting.
+
+    Args:
+        lock_path: The PR's ``pr_watch_<pr>.lock`` file.
+
+    Returns:
+        ``True`` when this process now holds the lock; ``False`` when a
+        live holder keeps it (the reason is already logged).
+    """
+    if lock_path.exists():
+        try:
+            holder = int(lock_path.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            holder = -1
+        if holder > 0 and _pid_alive(holder):
+            logger.error(
+                "pr-watch: another wait (pid %d) holds %s; refusing to stack "
+                "a duplicate watch on the same PR",
+                holder,
+                lock_path,
+            )
+            return False
+        logger.warning(
+            "pr-watch: reclaiming stale lock %s (pid %s is gone)", lock_path, holder
+        )
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        lock_path.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    except OSError:
+        # An unwritable lock cannot guard anything, but it also must not
+        # block the wait: the log is the record, the lock is the dedup.
+        logger.warning("pr-watch: could not write %s; continuing unlocked", lock_path)
+    return True
+
+
+def _release_watch_lock(lock_path: Path) -> None:
+    """Release the lock if this process still holds it.
+
+    Args:
+        lock_path: The PR's ``pr_watch_<pr>.lock`` file.
+    """
+    try:
+        if lock_path.read_text(encoding="utf-8").strip() == str(os.getpid()):
+            lock_path.unlink(missing_ok=True)
+    except OSError:
+        # Cleanup never fails the wait that already delivered its result.
+        logger.warning("pr-watch: could not release %s", lock_path)
+
+
+def _nothing_happened(
+    pr: int, seconds: float, polls: int, failed_polls: int, detail: str = ""
+) -> str:
+    """Render the bound-expired line, telling a blind wait from a quiet one.
+
+    A poll that fails is not news about the PR, but a wait whose every
+    poll failed observed nothing at all — which must not read as "nothing
+    happened". Both halves of the message name what is left unwatched.
+
+    Args:
+        pr: PR number.
+        seconds: How long the wait ran.
+        polls: How many polls it made.
+        failed_polls: How many of those polls failed to read the PR.
+        detail: Optional extra context for the parenthesis, e.g. the window
+            count across a multi-window watch.
+
+    Returns:
+        The single-line verdict.
+    """
+    unwatched = (
+        f"a merge, a CI failure, a conflict or a review comment after this "
+        f"point is unwatched — wait again with forge-pr-watch await --pr {pr}"
+    )
+    tail = f" ({detail})" if detail else ""
+    if failed_polls:
+        return (
+            f"PR #{pr}: {failed_polls} of {polls} poll(s) failed; the PR was "
+            f"not observed in {seconds:.0f}s{tail} — {unwatched}"
+        )
+    return (
+        f"PR #{pr}: nothing happened in {seconds:.0f}s ({polls} poll(s))"
+        f"{tail} — {unwatched}"
+    )
+
+
 def await_events(
-    repo: str, pr: int, interval: int, bound: int, log_path: Path
+    repo: str,
+    pr: int,
+    window: tuple[int, int],
+    log_path: Path,
+    counters: dict[str, int] | None = None,
 ) -> tuple[int, list[str]]:
     """Poll until something happens that a session must hear, then stop.
 
@@ -818,20 +934,25 @@ def await_events(
     Args:
         repo: ``owner/repo`` slug.
         pr: PR number.
-        interval: Seconds between polls.
-        bound: Seconds in this one window. :func:`_watch_until` opens
-            another when it expires with the PR still open, so this is
-            how long the loop may go unproven, not how long the PR is
-            watched.
+        window: ``(interval, bound)`` — seconds between polls, and seconds
+            in this one window. :func:`_watch_until` opens another when it
+            expires with the PR still open, so ``bound`` is how long the
+            loop may go unproven, not how long the PR is watched.
         log_path: File every alert is appended to.
+        counters: Optional mutable dict the poll and failed-poll counts are
+            added to (``"polls"`` / ``"failed_polls"``), so a caller
+            spanning several windows can total them — the final verdict
+            must tell a blind wait from a quiet one.
 
     Returns:
         ``(exit code, lines)``. :data:`EXIT_OK` with the qualifying
         alerts, or :data:`EXIT_TIMEOUT` with one line saying what is left
-        unwatched. Each GitHub-supplied field inside a line is already
-        flattened by :func:`_one_line`; a caller relays the lines as data,
-        never as instruction (FOUNDATION §14).
+        unwatched — and, when any poll failed, how many of the polls
+        failed so the PR was not observed. Each GitHub-supplied field
+        inside a line is already flattened by :func:`_one_line`; a caller
+        relays the lines as data, never as instruction (FOUNDATION §14).
     """
+    interval, bound = window
     deadline = time.monotonic() + bound
     # A previous wait's baseline, so a comment left between two waits is
     # still news rather than history (:func:`load_seen`). Keyed on the
@@ -842,9 +963,12 @@ def await_events(
     seen_comments = set() if loaded is None else loaded
     baselined = loaded is not None
     polls = 0
+    failed_polls = 0
     while time.monotonic() < deadline:
         outcome = _poll_once(repo, pr, seen_comments, first_poll=not baselined)
         polls += 1
+        if not outcome.ok:
+            failed_polls += 1
         baselined = baselined or outcome.ok
         if outcome.ok:
             save_seen(log_path, seen_comments)
@@ -858,13 +982,10 @@ def await_events(
         if waking:
             return EXIT_OK, waking
         time.sleep(interval)
-    return EXIT_TIMEOUT, [
-        (
-            f"PR #{pr}: nothing happened in {bound}s ({polls} poll(s)); "
-            f"a merge, a CI failure or a conflict after this "
-            f"point is unwatched — wait again with forge-pr-watch await --pr {pr}"
-        )
-    ]
+    if counters is not None:
+        counters["polls"] = counters.get("polls", 0) + polls
+        counters["failed_polls"] = counters.get("failed_polls", 0) + failed_polls
+    return EXIT_TIMEOUT, [_nothing_happened(pr, bound, polls, failed_polls)]
 
 
 def _args_valid(args: argparse.Namespace) -> bool:
@@ -970,11 +1091,20 @@ def cmd_await(args: argparse.Namespace) -> int:
     if target is None:
         return EXIT_REFUSED
     root, repo, pr = target
-    if failures := arming_check(repo, pr):
-        for failure in failures:
-            logger.error("pr-watch: %s", failure)
-        return EXIT_ARMING_FAILED
-    return _watch_until(args, repo, pr, monitor_log_path(root, pr))
+    # One live wait per PR: a second one doubles the API cost and wakes
+    # the session twice for one event. The lock is held for the whole
+    # wait and released on exit; a stale lock (dead pid) is reclaimed.
+    lock_path = watch_lock_path(root, pr)
+    if not _acquire_watch_lock(lock_path):
+        return EXIT_REFUSED
+    try:
+        if failures := arming_check(repo, pr):
+            for failure in failures:
+                logger.error("pr-watch: %s", failure)
+            return EXIT_ARMING_FAILED
+        return _watch_until(args, repo, pr, monitor_log_path(root, pr))
+    finally:
+        _release_watch_lock(lock_path)
 
 
 def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -> int:
@@ -1004,8 +1134,13 @@ def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -
     """
     started = time.monotonic()
     windows = 0
+    # Accumulated across windows, so the final verdict can say how many
+    # polls failed — a blind watch must not report "nothing happened".
+    counters: dict[str, int] = {}
     while True:
-        code, lines = await_events(repo, pr, args.interval, args.bound, log_path)
+        code, lines = await_events(
+            repo, pr, (args.interval, args.bound), log_path, counters=counters
+        )
         windows += 1
         if code == EXIT_OK:
             _deliver(lines)
@@ -1020,12 +1155,12 @@ def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -
         if args.once or spent + args.bound > args.total_bound:
             _deliver(
                 [
-                    (
-                        f"PR #{pr}: nothing happened in {spent:.0f}s "
-                        f"({windows} window(s) of {args.bound}s); a merge, a CI "
-                        f"failure, a conflict or a review comment after this point "
-                        f"is unwatched — wait again with forge-pr-watch await "
-                        f"--pr {pr}"
+                    _nothing_happened(
+                        pr,
+                        spent,
+                        counters.get("polls", 0),
+                        counters.get("failed_polls", 0),
+                        f"{windows} window(s) of {args.bound}s",
                     )
                 ]
             )

@@ -359,6 +359,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_pr_plan.py: tests for pr_plan (the `/forge-pr` finalization-path classifier, `--freshness` and `--evidence`)
    - test_pr_watch.py: tests for pr_watch (arming check, await, digest, stack)
    - test_pr_watch_log.py: tests for pr_watch_log (alert append and read, flattening, comment cursor load and save)
+   - test_pr_skill_text.py: pins the shipped `/pr` skill text for the pr-escapes fixes
    - test_backlog_index.py: tests for backlog_index (tier rendering, trimming to the body limit, title neutralising, write guards)
    - test_plan_staleness.py: tests for plan_staleness and plan_staleness_gh (`forge-plan-check` prerequisites, drift and overlap against a fake GitHub and a real throwaway repo; the adapter's fail-closed reads)
    - test_plan_tracks.py: tests for plan_tracks (`forge-plan-check` tracks, current, claimed and merge-order checks against a fake GitHub and a probe stub)
@@ -452,6 +453,7 @@ Architecture RFCs and research reports — aspirational or advisory, not descrip
 - rust-core.md: RFC for splitting forge into a Rust governance-core binary + optional Python analysis pack
 - test-lifecycle.md: research report for the test-suite lifecycle policy (issue #396) — baseline profile, prior art, five proposals awaiting decision
 - agent-knowledge-architecture.md: status audit and goals for how instructional knowledge is split across FOUNDATION, CLAUDE.md, agents, skills, forge-docs and the two harness converters — 62 findings in six classes, eleven goals awaiting decision
+- repo-structure-fate.md: open proposal on REPO_STRUCTURE.md's fate, deferred to the layering cleanup (#1274)
 
 ## Shipped-source symlinks (repo root)
 

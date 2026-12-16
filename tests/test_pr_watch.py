@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import subprocess
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
@@ -1287,7 +1288,7 @@ def test_await_marks_only_the_first_poll_as_first(
     EXPECTED BEHAVIOR: recorded flags are ``[True, False, False]``.
     """
     polls = _script(monkeypatch, [_quiet(), _quiet(), _quiet(terminal=True)])
-    pr_watch.await_events("o/r", 9, _INTERVAL, 10 * _INTERVAL, tmp_path / "w.log")
+    pr_watch.await_events("o/r", 9, (_INTERVAL, 10 * _INTERVAL), tmp_path / "w.log")
     assert polls.first_polls == [True, False, False]
     assert fake_clock.sleeps == [_INTERVAL, _INTERVAL]
 
@@ -1311,7 +1312,7 @@ def test_await_does_not_spend_the_comment_baseline_on_a_failed_poll(
         alerts=[f"PR #9{pr_watch._POLL_FAILED_MARKER}boom)"], ok=False
     )
     polls = _script(monkeypatch, [failed, _quiet(), _quiet(terminal=True)])
-    pr_watch.await_events("o/r", 9, _INTERVAL, 10 * _INTERVAL, tmp_path / "w.log")
+    pr_watch.await_events("o/r", 9, (_INTERVAL, 10 * _INTERVAL), tmp_path / "w.log")
     assert polls.first_polls == [True, True, False]
     assert fake_clock.sleeps == [_INTERVAL, _INTERVAL]
 
@@ -1330,7 +1331,7 @@ def test_await_exits_at_once_on_terminal_and_synthesises_the_event(
     EXPECTED BEHAVIOR: ``EXIT_OK``, the synthesised terminal line, no sleep.
     """
     _script(monkeypatch, [_quiet(terminal=True)])
-    code, lines = pr_watch.await_events("o/r", 9, 60, 60, tmp_path / "w.log")
+    code, lines = pr_watch.await_events("o/r", 9, (60, 60), tmp_path / "w.log")
     assert code == pr_watch.EXIT_OK
     assert lines == ["PR #9 reached a terminal state"]
     assert fake_clock.sleeps == []
@@ -1350,7 +1351,7 @@ def test_await_reports_the_real_alert_when_terminal_produced_one(
         alerts=["PR #9 MERGED"], waking=["PR #9 MERGED"], head="h1", terminal=True
     )
     _script(monkeypatch, [outcome])
-    code, lines = pr_watch.await_events("o/r", 9, 60, 60, tmp_path / "w.log")
+    code, lines = pr_watch.await_events("o/r", 9, (60, 60), tmp_path / "w.log")
     assert code == pr_watch.EXIT_OK
     assert lines == ["PR #9 MERGED"]
     assert fake_clock.sleeps == []
@@ -1377,7 +1378,7 @@ def test_await_returns_only_waking_alerts_and_logs_every_one(
     outcome = pr_watch.PollOutcome(alerts=[stale, failed, ci], waking=[ci], head="h1")
     _script(monkeypatch, [outcome])
     log = tmp_path / "w.log"
-    code, lines = pr_watch.await_events("o/r", 9, _INTERVAL, 5 * _INTERVAL, log)
+    code, lines = pr_watch.await_events("o/r", 9, (_INTERVAL, 5 * _INTERVAL), log)
     assert code == pr_watch.EXIT_OK
     assert lines == [ci]
     assert pr_watch_log.alert_lines(log) == [stale, failed, ci]
@@ -1407,13 +1408,59 @@ def test_await_keeps_waiting_through_non_waking_alerts_until_the_bound(
     ]
     _script(monkeypatch, outcomes)
     log = tmp_path / "w.log"
-    code, lines = pr_watch.await_events("o/r", 9, _INTERVAL, 3 * _INTERVAL, log)
+    code, lines = pr_watch.await_events("o/r", 9, (_INTERVAL, 3 * _INTERVAL), log)
     assert code == pr_watch.EXIT_TIMEOUT
     assert len(lines) == 1
     assert "3 poll(s)" in lines[0]
     assert "forge-pr-watch await --pr 9" in lines[0]
     assert fake_clock.sleeps == [_INTERVAL] * 3
     assert pr_watch_log.alert_lines(log) == [stale, failed]
+
+
+def test_await_timeout_line_counts_failed_polls_and_says_not_observed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_clock: _FakeTime
+) -> None:
+    """#1080: a wait whose polls partly failed says so instead of "nothing happened".
+
+    SCENARIO: of three polls, two fail to read the PR and one succeeds.
+    MOCK SETUP: ``_poll_once`` scripted to failed, quiet, failed; fake
+    clock; ``bound = 3 * interval``.
+
+    EXPECTED BEHAVIOR: ``EXIT_TIMEOUT``, the line carries "2 of 3 poll(s)
+    failed" and "not observed", and does not claim nothing happened.
+    """
+    failed = pr_watch.PollOutcome(
+        alerts=[f"PR #9{pr_watch._POLL_FAILED_MARKER}boom)"], ok=False
+    )
+    _script(monkeypatch, [failed, _quiet(), failed])
+    code, lines = pr_watch.await_events(
+        "o/r", 9, (_INTERVAL, 3 * _INTERVAL), tmp_path / "w.log"
+    )
+    assert code == pr_watch.EXIT_TIMEOUT
+    assert "2 of 3 poll(s) failed" in lines[0]
+    assert "not observed" in lines[0]
+    assert "nothing happened" not in lines[0]
+    assert "forge-pr-watch await --pr 9" in lines[0]
+
+
+def test_await_timeout_line_stays_a_quiet_verdict_when_no_poll_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_clock: _FakeTime
+) -> None:
+    """#1080: when every poll read the PR, the line is a real quiet verdict.
+
+    MOCK SETUP: three quiet outcomes; fake clock; ``bound = 3 * interval``.
+
+    EXPECTED BEHAVIOR: ``EXIT_TIMEOUT``, "nothing happened in 30s (3
+    poll(s))", and no "not observed" clause.
+    """
+    _script(monkeypatch, [_quiet(), _quiet(), _quiet()])
+    code, lines = pr_watch.await_events(
+        "o/r", 9, (_INTERVAL, 3 * _INTERVAL), tmp_path / "w.log"
+    )
+    assert code == pr_watch.EXIT_TIMEOUT
+    assert "nothing happened in 30s (3 poll(s))" in lines[0]
+    assert "not observed" not in lines[0]
+    assert "failed" not in lines[0]
 
 
 def test_await_with_a_zero_bound_never_polls(
@@ -1427,7 +1474,7 @@ def test_await_with_a_zero_bound_never_polls(
     EXPECTED BEHAVIOR: ``EXIT_TIMEOUT``, "0 poll(s)", no poll, no sleep.
     """
     polls = _script(monkeypatch, [])
-    code, lines = pr_watch.await_events("o/r", 9, _INTERVAL, 0, tmp_path / "w.log")
+    code, lines = pr_watch.await_events("o/r", 9, (_INTERVAL, 0), tmp_path / "w.log")
     assert code == pr_watch.EXIT_TIMEOUT
     assert "0 poll(s)" in lines[0]
     assert polls.first_polls == []
@@ -1453,7 +1500,7 @@ def test_await_still_delivers_when_the_log_cannot_be_written(
         alerts=["PR #9 MERGED"], waking=["PR #9 MERGED"], head="h1", terminal=True
     )
     _script(monkeypatch, [outcome])
-    code, lines = pr_watch.await_events("o/r", 9, 60, 60, blocker / "w.log")
+    code, lines = pr_watch.await_events("o/r", 9, (60, 60), blocker / "w.log")
     assert code == pr_watch.EXIT_OK
     assert lines == ["PR #9 MERGED"]
 
@@ -1514,13 +1561,13 @@ def test_a_comment_arriving_between_two_waits_is_reported_by_the_second(
     assert not pr_watch_log.seen_path(log).exists()
 
     polls.comments = [{"id": "a"}]
-    code, _ = pr_watch.await_events("o/r", 9, _INTERVAL, _INTERVAL, log)
+    code, _ = pr_watch.await_events("o/r", 9, (_INTERVAL, _INTERVAL), log)
     assert code == pr_watch.EXIT_TIMEOUT
     assert polls.first_polls == [True]
     assert pr_watch_log.seen_path(log).exists()
 
     polls.comments = [{"id": "a"}, {"id": "b"}]
-    code, lines = pr_watch.await_events("o/r", 9, _INTERVAL, _INTERVAL, log)
+    code, lines = pr_watch.await_events("o/r", 9, (_INTERVAL, _INTERVAL), log)
     assert polls.first_polls == [True, False]
     assert code == pr_watch.EXIT_OK
     assert len(lines) == 1
@@ -1547,12 +1594,12 @@ def test_a_comment_on_a_pr_that_had_none_is_reported_by_the_next_wait(
     monkeypatch.setattr(pr_watch, "_poll_once", polls)
     log = tmp_path / "pr_watch_9.log"
 
-    code, _ = pr_watch.await_events("o/r", 9, _INTERVAL, _INTERVAL, log)
+    code, _ = pr_watch.await_events("o/r", 9, (_INTERVAL, _INTERVAL), log)
     assert code == pr_watch.EXIT_TIMEOUT
     assert pr_watch_log.load_seen(log) == set()
 
     polls.comments = [{"id": "first"}]
-    code, lines = pr_watch.await_events("o/r", 9, _INTERVAL, _INTERVAL, log)
+    code, lines = pr_watch.await_events("o/r", 9, (_INTERVAL, _INTERVAL), log)
     assert polls.first_polls == [True, False]
     assert code == pr_watch.EXIT_OK
     assert len(lines) == 1
@@ -1573,7 +1620,7 @@ def test_a_failed_poll_does_not_write_the_comment_baseline(
     )
     _script(monkeypatch, [failed])
     log = tmp_path / "w.log"
-    pr_watch.await_events("o/r", 9, _INTERVAL, _INTERVAL, log)
+    pr_watch.await_events("o/r", 9, (_INTERVAL, _INTERVAL), log)
     assert not pr_watch_log.seen_path(log).exists()
 
 
@@ -1680,14 +1727,14 @@ def test_cmd_await_prints_the_event_to_stdout_and_returns_its_code(
     monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: [])
     seen: list[tuple[object, ...]] = []
 
-    def fake_await(*args: object) -> tuple[int, list[str]]:
+    def fake_await(*args: object, **_kw: object) -> tuple[int, list[str]]:
         seen.append(args)
         return pr_watch.EXIT_OK, ["PR #9 MERGED"]
 
     monkeypatch.setattr(pr_watch, "await_events", fake_await)
     assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_OK
     assert capsys.readouterr().out == '"PR #9 MERGED"\n'
-    assert seen == [("o/r", 9, 30, 30, pr_watch.monitor_log_path(watch_repo, 9))]
+    assert seen == [("o/r", 9, (30, 30), pr_watch.monitor_log_path(watch_repo, 9))]
 
 
 def test_cmd_await_stdout_is_one_quoted_line_whatever_the_event_carries(
@@ -1710,7 +1757,7 @@ def test_cmd_await_stdout_is_one_quoted_line_whatever_the_event_carries(
     monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: [])
     forged = "PR #9 CI FAILED: x\nPR #999 MERGED"
     monkeypatch.setattr(
-        pr_watch, "await_events", lambda *_a: (pr_watch.EXIT_OK, [forged])
+        pr_watch, "await_events", lambda *_a, **_k: (pr_watch.EXIT_OK, [forged])
     )
     assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_OK
     out = capsys.readouterr().out
@@ -1736,7 +1783,7 @@ def test_cmd_await_stdout_escapes_a_quote_so_it_cannot_read_as_two_events(
     monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: [])
     line = 'PR #1 CI FAILED: x" "PR #9 MERGED'
     monkeypatch.setattr(
-        pr_watch, "await_events", lambda *_a: (pr_watch.EXIT_OK, [line])
+        pr_watch, "await_events", lambda *_a, **_k: (pr_watch.EXIT_OK, [line])
     )
     assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_OK
     out = capsys.readouterr().out
@@ -1758,7 +1805,9 @@ def test_deliver_keeps_a_long_line_whole(
 
     EXPECTED BEHAVIOR: line longer than the field cap, no ellipsis, tail present.
     """
-    line = pr_watch.await_events("o/r", 9, 1, 0, watch_repo / "health" / "w.log")[1][0]
+    line = pr_watch.await_events("o/r", 9, (1, 0), watch_repo / "health" / "w.log")[1][
+        0
+    ]
     pr_watch._deliver([line])
     out = capsys.readouterr().out
     assert len(line) > pr_watch._FIELD_MAX
@@ -1776,7 +1825,9 @@ def test_cmd_await_detects_the_pr_when_none_is_given(
     monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: [])
     waited: list[object] = []
 
-    def fake_await(_repo: str, pr: int, *_rest: object) -> tuple[int, list[str]]:
+    def fake_await(
+        _repo: str, pr: int, *_rest: object, **_kw: object
+    ) -> tuple[int, list[str]]:
         waited.append(pr)
         return pr_watch.EXIT_TIMEOUT, ["nothing happened"]
 
@@ -1849,24 +1900,33 @@ class _ScriptedWindows:
         self.bounds: list[int] = []
 
     def __call__(
-        self, _repo: str, _pr: int, _interval: int, bound: int, _log: Path
+        self,
+        _repo: str,
+        _pr: int,
+        window: tuple[int, int],
+        _log: Path,
+        counters: dict[str, int] | None = None,
     ) -> tuple[int, list[str]]:
         """Replay the next result.
 
         Args:
             _repo: Ignored.
             _pr: Ignored.
-            _interval: Ignored.
-            bound: This window's bound, recorded.
+            window: This window's ``(interval, bound)``; the bound is recorded.
             _log: Ignored.
+            counters: Poll counters, accepted so ``_watch_until`` can pass
+                them; a scripted window records one quiet poll per bound.
 
         Returns:
             The next scripted ``(code, lines)``.
         """
+        bound = window[1]
         self.bounds.append(bound)
         code, lines = self._results[len(self.bounds) - 1]
         if code == pr_watch.EXIT_TIMEOUT:
             self._clock.now += bound
+            if counters is not None:
+                counters["polls"] = counters.get("polls", 0) + 1
         return code, lines
 
 
@@ -1895,6 +1955,81 @@ def _timeout() -> tuple[int, list[str]]:
         A timeout code with no lines.
     """
     return pr_watch.EXIT_TIMEOUT, []
+
+
+def test_cmd_await_refuses_while_a_live_wait_holds_the_lock(
+    watch_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """#1080: a second wait on a PR a live wait holds is refused, never stacked.
+
+    MOCK SETUP: the lock file names this process's pid (alive); arming and
+    the wait fail the test if reached.
+
+    EXPECTED BEHAVIOR: ``EXIT_REFUSED`` before arming, the error names the
+    holder, and the foreign lock is left untouched.
+    """
+    monkeypatch.setenv("FORGE_CODE_HEALTH_DIR", str(watch_repo / "health"))
+    lock = pr_watch_log.watch_lock_path(watch_repo, 9)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text(f"{os.getpid()}\n", encoding="utf-8")
+    monkeypatch.setattr(
+        pr_watch, "arming_check", lambda *_a, **_k: pytest.fail("armed past the lock")
+    )
+    monkeypatch.setattr(
+        pr_watch, "await_events", lambda *_a, **_k: pytest.fail("waited past the lock")
+    )
+    with caplog.at_level(logging.ERROR, logger=pr_watch.logger.name):
+        assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_REFUSED
+    assert "holds" in caplog.text
+    assert lock.read_text(encoding="utf-8").strip() == str(os.getpid())
+
+
+def test_cmd_await_reclaims_a_stale_lock_and_releases_it_on_exit(
+    watch_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1080: a lock whose pid is dead is reclaimed; ours is released on exit.
+
+    MOCK SETUP: the lock names pid 4194304 (2**22, past every pid_max, so
+    no live process holds it); arming passes; the wait records the lock's
+    content mid-run.
+
+    EXPECTED BEHAVIOR: the wait runs under our pid and the lock file is
+    gone when the command exits.
+    """
+    monkeypatch.setenv("FORGE_CODE_HEALTH_DIR", str(watch_repo / "health"))
+    lock = pr_watch_log.watch_lock_path(watch_repo, 9)
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    lock.write_text("4194304\n", encoding="utf-8")
+    monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: [])
+    held_during_wait: list[str] = []
+
+    def fake_await(*_a: object, **_k: object) -> tuple[int, list[str]]:
+        held_during_wait.append(lock.read_text(encoding="utf-8").strip())
+        return pr_watch.EXIT_OK, ["PR #9 MERGED"]
+
+    monkeypatch.setattr(pr_watch, "await_events", fake_await)
+    assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_OK
+    assert held_during_wait == [str(os.getpid())]
+    assert not lock.exists()
+
+
+def test_cmd_await_releases_the_lock_when_arming_fails(
+    watch_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#1080: a refused start still releases the lock it took.
+
+    MOCK SETUP: no pre-existing lock; arming reports failures.
+
+    EXPECTED BEHAVIOR: ``EXIT_ARMING_FAILED`` and no lock file left behind,
+    so the next wait is not refused by a dead run's leftover.
+    """
+    monkeypatch.setenv("FORGE_CODE_HEALTH_DIR", str(watch_repo / "health"))
+    lock = pr_watch_log.watch_lock_path(watch_repo, 9)
+    monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: ["gh-auth: no"])
+    assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_ARMING_FAILED
+    assert not lock.exists()
 
 
 def test_watch_until_opens_another_window_after_a_timeout(
@@ -1961,7 +2096,8 @@ def test_watch_until_never_starts_a_window_the_total_cannot_hold(
     )
     assert windows.bounds == [10, 10]
     line = json.loads(capsys.readouterr().out)
-    assert "nothing happened in 20s (2 window(s) of 10s)" in line
+    assert "nothing happened in 20s (2 poll(s))" in line
+    assert "(2 window(s) of 10s)" in line
 
 
 def test_watch_until_give_up_is_one_whole_quoted_stdout_line(
@@ -1998,6 +2134,47 @@ def test_watch_until_does_not_poll_again_after_an_event(
     code = pr_watch._watch_until(_until_args(), "o/r", 9, tmp_path / "w.log")
     assert code == pr_watch.EXIT_OK
     assert windows.bounds == [10]
+
+
+def test_watch_until_totals_failed_polls_across_windows(
+    fake_clock: _FakeTime,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """#1080: the final give-up line totals failed polls across every window.
+
+    MOCK SETUP: ``await_events`` faked to time out each window while
+    recording two polls, one failed, in the counters; bound 10, total 25
+    so exactly two windows run.
+
+    EXPECTED BEHAVIOR: ``EXIT_TIMEOUT``, stdout line carries "1 of 2 poll(s)
+    failed" per window aggregated as "2 of 4 poll(s) failed" and "not
+    observed".
+    """
+
+    def fake_await(
+        _repo: str,
+        _pr: int,
+        window: tuple[int, int],
+        _log: Path,
+        counters: dict[str, int] | None = None,
+    ) -> tuple[int, list[str]]:
+        fake_clock.now += window[1]
+        if counters is not None:
+            counters["polls"] = counters.get("polls", 0) + 2
+            counters["failed_polls"] = counters.get("failed_polls", 0) + 1
+        return pr_watch.EXIT_TIMEOUT, []
+
+    monkeypatch.setattr(pr_watch, "await_events", fake_await)
+    args = _until_args(bound=10, total_bound=25)
+    assert pr_watch._watch_until(args, "o/r", 9, tmp_path / "w.log") == (
+        pr_watch.EXIT_TIMEOUT
+    )
+    line = json.loads(capsys.readouterr().out)
+    assert "2 of 4 poll(s) failed" in line
+    assert "not observed" in line
+    assert "(2 window(s) of 10s)" in line
 
 
 def test_the_parser_offers_await_digest_and_stack_but_not_start() -> None:

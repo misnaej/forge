@@ -1161,6 +1161,130 @@ def test_wrapup_freshness_cause_no_verified_at(
     assert result.cause == "no-verified-at"
 
 
+# --- wrapup_freshness(): local unpushed rework (#1160) --------------------
+
+
+def _gh_only_run(monkeypatch: pytest.MonkeyPatch, stdout: str) -> None:
+    """Fake only ``gh`` argvs; git calls (the rework probe) stay real.
+
+    Args:
+        monkeypatch: Pytest's monkeypatch fixture.
+        stdout: The canned gh stdout.
+    """
+    real_run = subprocess.run
+
+    def fake_run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess[str]:
+        if cmd and cmd[0] == "gh":
+            return make_fake_run(stdout=stdout)(cmd)
+        return real_run(cmd, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(pr_plan.subprocess, "run", fake_run)
+
+
+def _repo_with_unpushed_feature(tmp_path: Path) -> tuple[Path, str]:
+    """Build a repo whose ``feature`` branch has one commit its upstream lacks.
+
+    Args:
+        tmp_path: Pytest's per-test temporary directory.
+
+    Returns:
+        ``(repo, head_sha)`` with ``origin/feature`` pinned one commit
+        behind ``HEAD`` and the upstream configured.
+    """
+    repo = _init_feature_repo(tmp_path)
+    head = _commit_files(repo, {"f.txt": "rework"}, "local rework commit")
+    for args in (
+        ["config", "remote.origin.url", "https://example.com/x.git"],
+        ["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"],
+        ["update-ref", "refs/remotes/origin/feature", "main"],
+        ["config", "branch.feature.remote", "origin"],
+        ["config", "branch.feature.merge", "refs/heads/feature"],
+    ):
+        subprocess.run(["git", *args], cwd=repo, env=GIT_ENV, check=True)
+    return repo, head
+
+
+def test_wrapup_freshness_reports_local_unpushed_rework(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1160: a fresh verdict still names unpushed local commits on the PR branch.
+
+    SCENARIO: the pushed head matches ``verified-at:`` (fresh), but the
+    local ``feature`` branch holds one commit its upstream lacks.
+    EXPECTED BEHAVIOR: ``fresh`` stays ``True`` (report, never block) and the
+    reason says the PR is not verified at what the author is about to
+    push.
+    """
+    repo, head = _repo_with_unpushed_feature(tmp_path)
+    stdout = json.dumps(
+        {
+            "headRefOid": head,
+            "headRefName": "feature",
+            "comments": [{"body": f"verified-at: {head[:7]} wrap-up"}],
+        }
+    )
+    _gh_only_run(monkeypatch, stdout)
+    monkeypatch.setattr(pr_plan, "repo_root", lambda: repo)
+
+    result = pr_plan.wrapup_freshness(7)
+
+    assert result.fresh is True
+    assert "1 unpushed commit(s)" in result.reason
+    assert "not verified at what the author is about to push" in result.reason
+
+
+def test_wrapup_freshness_quiet_when_nothing_is_unpushed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1160: with the upstream at HEAD the reason carries no rework clause."""
+    repo, head = _repo_with_unpushed_feature(tmp_path)
+    subprocess.run(
+        ["git", "update-ref", "refs/remotes/origin/feature", "HEAD"],
+        cwd=repo,
+        env=GIT_ENV,
+        check=True,
+    )
+    stdout = json.dumps(
+        {
+            "headRefOid": head,
+            "headRefName": "feature",
+            "comments": [{"body": f"verified-at: {head[:7]} wrap-up"}],
+        }
+    )
+    _gh_only_run(monkeypatch, stdout)
+    monkeypatch.setattr(pr_plan, "repo_root", lambda: repo)
+
+    result = pr_plan.wrapup_freshness(7)
+
+    assert result.fresh is True
+    assert "unpushed" not in result.reason
+
+
+def test_wrapup_freshness_rework_note_only_on_the_prs_own_branch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """#1160: local commits on a DIFFERENT branch are not the PR's rework.
+
+    Watching a PR from ``main`` while ``main`` has local commits must not
+    claim the PR is being reworked.
+    """
+    repo, head = _repo_with_unpushed_feature(tmp_path)
+    stdout = json.dumps(
+        {
+            "headRefOid": head,
+            "headRefName": "some-other-branch",
+            "comments": [{"body": f"verified-at: {head[:7]} wrap-up"}],
+        }
+    )
+    _gh_only_run(monkeypatch, stdout)
+    monkeypatch.setattr(pr_plan, "repo_root", lambda: repo)
+
+    result = pr_plan.wrapup_freshness(7)
+
+    assert result.fresh is True
+    assert "unpushed" not in result.reason
+
+
 def test_main_freshness_threads_repo_flag(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -1255,7 +1379,14 @@ def test_main_freshness_happy_path_emits_verdict_json(
     assert payload["head_oid"] == "cafebabe1234567890000000000000000000000"
     assert payload["latest_verified_at"] == "cafebab"
     assert captured.calls == [
-        ["gh", "pr", "view", "7", "--json", "headRefOid,comments,baseRefName"]
+        [
+            "gh",
+            "pr",
+            "view",
+            "7",
+            "--json",
+            "headRefOid,headRefName,comments,baseRefName",
+        ]
     ]
 
 
