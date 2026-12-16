@@ -180,7 +180,7 @@ precommit_fixer = ["block_fixer_recon", "require_fixer_verdict"]
 # Forge dogfoods its own opt-in steps: typecheck (see [tool.forge.typecheck]),
 # c4 (architecture-diagram drift guard — keeps docs/architecture.dsl + the
 # C4 block in docs/architecture.md in sync with the import graph; self-skips without
-# [tool.forge.c4]), layering (see [tool.forge.layering]), and
+# [tool.forge.c4]), and
 # cli_reference_check (a stale generated docs/cli-reference.md fails here
 # and in CI instead of passing silently).
 # changelog_version is the fragment gate: structure, one fragment per PR,
@@ -188,34 +188,9 @@ precommit_fixer = ["block_fixer_recon", "require_fixer_verdict"]
 # an agent/skill doc exceeds the 1500-word hard cap (suite-enforced too).
 # agent_design_check runs delegation-marker resolution on changed agent/skill
 # files (semantic review via agent-design-checker at PR finalization).
-enable = ["typecheck", "c4", "layering", "changelog_version", "cli_reference_check", "agent_word_cap", "agent_design_check", "workflow_injection"]
-
-# Forge dogfoods its own layering gate. Two contracts: every audit script
-# composes the shared audit seam (audit.common — the log format / scope /
-# severity contract every forge-audit-* must speak), and smart_test's
-# graph-facing children compose forge.import_graph. The five exempt
-# smart_test children are deliberately graph-independent support modules
-# (coverage-JSON parsing, git plumbing, pytest invocation, test-
-# lifecycle mechanics, the run-log lock and sink) — visible
-# exemptions, re-reviewed whenever one starts doing graph work.
-[[tool.forge.layering.layer]]
-name = "audit-common"
-package = "forge.audit.common"
-
-[[tool.forge.layering.layer]]
-name = "import-graph"
-package = "forge.import_graph"
-
-[[tool.forge.layering.layer]]
-name = "audit"
-package = "forge.audit"
-composes_all_of = ["audit-common"]
-
-[[tool.forge.layering.layer]]
-name = "smart-test"
-package = "forge.smart_test"
-composes_all_of = ["import-graph"]
-exempt = ["coverage", "git_helpers", "runner", "lifecycle", "run_log"]
+# layering is deactivated in forge itself; the step and CLI remain for
+# consumers until the design-gate machinery replaces them.
+enable = ["typecheck", "c4", "changelog_version", "cli_reference_check", "agent_word_cap", "agent_design_check", "workflow_injection"]
 
 [tool.forge.changelog]
 mode = "fragments"
