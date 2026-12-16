@@ -42,6 +42,7 @@ from forge.agent_harness import (
     get_harness_profile,
     map_plugin_references,
     resolve_hooks_base,
+    translate_tool_name,
 )
 from forge.gen_vibe_agents import (
     flatten_vibe_instructions,
@@ -187,6 +188,39 @@ def _extract_frontmatter_field(content: str, field: str) -> str:
     return ""
 
 
+def _extract_frontmatter_list(content: str, field: str) -> list[str]:
+    """Extract a YAML list field from frontmatter in an agent markdown file.
+
+    Args:
+        content: The full markdown file content.
+        field: The frontmatter field name whose list to extract.
+
+    Returns:
+        The list items, in declared order; empty when the field is absent
+        or holds a scalar instead of a list.
+    """
+    lines = content.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return []
+    items: list[str] = []
+    in_field = False
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        if line.startswith(f"{field}:"):
+            in_field = True
+            # Inline empty list ("tools: []") carries no items.
+            continue
+        if in_field:
+            stripped = line.strip()
+            if stripped.startswith("- "):
+                items.append(stripped[2:].strip().strip('"').strip("'"))
+            elif line and not line.startswith((" ", "\t")):
+                # A new top-level field ends the list.
+                break
+    return items
+
+
 def _generate_subagent_toml(agent_file: Path) -> tuple[str, str]:
     """Generate a Vibe subagent TOML file from an agent.md file.
 
@@ -220,6 +254,16 @@ def _generate_subagent_toml(agent_file: Path) -> tuple[str, str]:
         f'description = "{description}"\n'
         f'system_prompt_id = "{prompt_id}"\n'
     )
+    # The md declares tools in the engine vocabulary; enabled_tools needs
+    # Vibe's. An unmappable declared name raises (fail-closed) rather than
+    # silently dropping a tool the agent's doc promises.
+    declared_tools = _extract_frontmatter_list(content, "tools")
+    if declared_tools:
+        vibe_tools = [
+            translate_tool_name(tool, HarnessName.VIBE.value) for tool in declared_tools
+        ]
+        rendered = ", ".join(f'"{tool}"' for tool in vibe_tools)
+        toml_content += f"enabled_tools = [{rendered}]\n"
     alias = (
         get_harness_profile("vibe").model_alias_map.get(model_tier)
         if model_tier

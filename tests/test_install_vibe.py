@@ -16,10 +16,19 @@ import pytest
 
 from forge import hook_registry
 from forge import install_vibe as install_vibe_module
-from forge.agent_harness import PLUGIN_REFERENCE_RE, match_is_marker
+from forge.agent_harness import (
+    PLUGIN_REFERENCE_RE,
+    match_is_marker,
+    translate_tool_name,
+)
 from forge.audit.agents import REQUIRED_SECTIONS
-from forge.install_vibe import _generate_roster_sidecar, install_vibe
-from forge.instruction_files import generated_name, shipped_path
+from forge.install_vibe import (
+    _extract_frontmatter_list,
+    _generate_roster_sidecar,
+    _generate_subagent_toml,
+    install_vibe,
+)
+from forge.instruction_files import AGENT_TEMPLATE, generated_name, shipped_path
 from forge.plugin_roster import roster_names
 
 
@@ -309,6 +318,42 @@ def test_subagent_toml_pins_active_model_from_tier(
     assert install_vibe(root) == 0
     toml_text = (root / ".vibe" / "agents" / f"{generated_name('a')}.toml").read_text()
     assert 'active_model = "forge-sonnet"' in toml_text
+
+
+def test_shipped_agents_emit_mapped_enabled_tools_parity(consumer_repo: Path) -> None:
+    """Every shipped agent's TOML carries enabled_tools mapped from its md.
+
+    The generated ``enabled_tools`` must equal the md frontmatter's
+    ``tools:`` list run through the Vibe tool-name map, in declared order,
+    for ALL shipped agents — a new agent declaring an unmapped tool must
+    fail the suite, not slip through install.
+    """
+    assert install_vibe(consumer_repo) == 0
+    shipped_agents = shipped_path("agents")
+    mds = sorted(md for md in shipped_agents.glob("*.md") if md.name != AGENT_TEMPLATE)
+    assert mds, "no shipped agents found"
+    for md in mds:
+        declared = _extract_frontmatter_list(md.read_text(encoding="utf-8"), "tools")
+        expected = [translate_tool_name(t, "vibe") for t in declared]
+        toml_path = (
+            consumer_repo / ".vibe" / "agents" / f"{generated_name(md.stem)}.toml"
+        )
+        with toml_path.open("rb") as f:
+            data = tomllib.load(f)
+        assert data.get("enabled_tools") == expected, md.name
+
+
+def test_generate_subagent_toml_fails_closed_on_unmappable_tool(
+    tmp_path: Path,
+) -> None:
+    """A declared tool with no Vibe mapping raises instead of being dropped."""
+    agent = tmp_path / "bad.md"
+    agent.write_text(
+        "---\nname: bad\ndescription: d\ntools:\n  - Read\n  - NoSuchTool\n---\nbody\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="NoSuchTool"):
+        _generate_subagent_toml(agent)
 
 
 def test_agent_sources_carry_terse_block_and_audit_enforces_it() -> None:
