@@ -39,6 +39,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `emit_error(reason: str, harness_name: str) -> tuple[int, str]` — Emit an error verdict for the specified harness.
 - `translate_event(vibe_event: str, harness_name: str) -> str | None` — Translate a Vibe event name to the corresponding Claude event name.
 - `translate_tool_matcher(harness_matcher: str, harness_name: str) -> str | None` — Translate a harness-specific tool matcher to Claude matcher.
+- `translate_tool_name(engine_tool: str, harness_name: str) -> str` — Translate an engine tool name to the harness's tool name.
 - `translate_payload_field(field_name: str, harness_name: str) -> str | None` — Translate a payload field name from harness format to Claude format.
 - `resolve_hooks_base() -> Path` — Return the directory guard scripts live in for this checkout.
 - `map_plugin_references(text: str, *, harness: str, names: Iterable[str] | None = None) -> str` — Rewrite canonical agent and skill references into *harness*'s namespace.
@@ -1267,6 +1268,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_generate_roster_sidecar(repo_root: Path) -> tuple[dict, list[str]]` _(internal)_ — Generate the roster sidecar from forge's canonical hook wiring.
 - `_write_roster_sidecar(roster: dict, repo_root: Path) -> tuple[Path, int]` _(internal)_ — Write the roster sidecar to .vibe/forge-roster.json.
 - `_extract_frontmatter_field(content: str, field: str) -> str` _(internal)_ — Extract a field from YAML frontmatter in an agent markdown file.
+- `_extract_frontmatter_list(content: str, field: str) -> list[str]` _(internal)_ — Extract a YAML list field from frontmatter in an agent markdown file.
 - `_generate_subagent_toml(agent_file: Path) -> tuple[str, str]` _(internal)_ — Generate a Vibe subagent TOML file from an agent.md file.
 - `_generate_prompt_file(agent_file: Path) -> str` _(internal)_ — Generate a prompt file from an agent.md file.
 - `_publish_subagents(agents_dir: Path, repo_root: Path, *, check_mode: bool = False) -> tuple[int, list[str]]` _(internal)_ — Generate subagent TOML + prompt pairs from agents/*.md.

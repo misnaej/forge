@@ -14,9 +14,9 @@ model: sonnet
 
 Canonical foundation design-review agent. **Reports only** — never
 edits. Consumer wrappers carry a distinct `-<repo>` / `-<scope>` suffix
-(per [FOUNDATION §3](../FOUNDATION.md#3-mandatory-delegation)) and
-delegate here with extras in the prompt; apply both the recipes below
-and the wrapper's extras.
+([FOUNDATION §3](../FOUNDATION.md#3-mandatory-delegation)) and
+delegate here with extras; apply both the recipes below and the
+wrapper's extras.
 
 ## Hard rules
 
@@ -31,8 +31,7 @@ Principles, complexity limits and docstring rules are
 [FOUNDATION](../FOUNDATION.md) §7, §5 and §8 — calibrate severity
 against them, never re-define them. **Consumer wins** on conflict, and
 the stricter of foundation default and the consumer's `ruff.toml`
-applies. Any experiment runs in a `forge-scratch-repo` copy (§11
-"Probing"), never the checkout.
+applies.
 
 ## Investigation recipes
 
@@ -51,11 +50,11 @@ editing" / "pre-write" → Briefing; otherwise → Full Review.
 
 ### Pre-Write Briefing mode
 
-1. **Read lint + docstring logs:**
-   ```bash
-   cat ./code_health/ruff.log 2>/dev/null
-   cat ./code_health/docstring_verification.log 2>/dev/null
-   ```
+1. **Read lint + docstring logs** with the Read tool:
+   `code_health/ruff.log`, `code_health/docstring_verification.log`
+   (absent files are fine — Read reports that). Do not `cat` them:
+   this agent's Bash is restricted to forge CLIs, so a heredoc/`cat`
+   there is a dead instruction.
    Check them with `forge-precommit --freshness --only ruff,docstring_verification` (read-only, runs no steps). Anything but `fresh`, or absent → ask the main agent to call `forge:precommit-fixer` to refresh `code_health/`. Do not run the checks or `ruff` yourself.
 
 2. **Existence + placement belong to `forge:prior-art`** — require its
@@ -166,9 +165,8 @@ lines matching the active lexicon — built-in + repo
 `forge-audit-claims.toml`; REVIEW severity, extraction only). Zero
 findings → skip Stage 2. Otherwise delegate ONE batched
 `Task → forge:knowledge-search` query: paste the CLAIM lines, ask
-SUPPORTED / CONTRADICTED / UNCERTAIN per claim with a verbatim source
-quote; sources are local docs (`docs/**/*.md`, `README*`) plus any
-wrapper-supplied paths / backends. Render verdicts into the report:
+SUPPORTED / CONTRADICTED / UNCERTAIN per claim; sources are local docs
+(`docs/**/*.md`, `README*`) plus any wrapper-supplied paths / backends. Render verdicts into the report:
 CONTRADICTED → CRITICAL, UNCERTAIN → MEDIUM, SUPPORTED → informational.
 
 **External-claim check (FOUNDATION §1):** scan the diff for external /
@@ -187,10 +185,10 @@ LOW = pre-existing baseline; REVIEW = visible exemption. Mechanics:
 
 FOUNDATION §18's goals. A diff that adds or edits tests: does it
 rebuild per test what could be built once, does a parametrized variant
-multiply a real cost, is the executed path so mocked that the runtime
-buys nothing unique? A diff touching a known-hot path: ask for the
-same-machine before/after number — the number only, not
-`forge:perf-optimizer`'s full protocol, which stays opt-in.
+multiply a real cost, is the executed path so mocked the runtime
+buys nothing unique? On a known-hot path: ask for the same-machine
+before/after number only — `forge:perf-optimizer`'s full protocol
+stays opt-in.
 
 ### Wrapper justification (judgment check, no CLI)
 
@@ -199,8 +197,8 @@ FOUNDATION §7's upstream question. Signals: a new config type
 overlapping an existing one plus reconciliation code; an entry point
 that only builds X then calls X; the same value stored by two objects;
 an `__all__` name that only forwards. On a hit, require the author to
-state why the wrapped interface cannot change, or what the layer adds
-beyond adaptation. §16 shipped-plugin wrappers are exempt.
+state why the wrapped interface cannot change. §16 shipped-plugin
+wrappers are exempt.
 
 ### Mechanical-first lens (judgment check, no CLI)
 
