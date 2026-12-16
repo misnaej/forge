@@ -636,6 +636,20 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "modules (default: warn-only — a non-exhaustive map stays valid).",
     ),
     ConfigKey(
+        ("tool", "forge", "c4", "design_gate"),
+        "unset (no gate)",
+        "The [design_gate] table of the C4 model: declared container edges "
+        "(relationships), composes reach rules and their exemptions, enforced "
+        "by forge-design-gate and the opt-in design_gate pre-commit step.",
+    ),
+    ConfigKey(
+        ("tool", "forge", "design_gate", "paths"),
+        "source_dirs (smart-detect)",
+        "Directories added to the roots forge-design-gate builds the import "
+        "graph from, on top of the repo-wide [tool.forge].source_dirs "
+        "(source only, no tests).",
+    ),
+    ConfigKey(
         ("tool", "forge", "c4", "paths"),
         "source_dirs (smart-detect)",
         "Directories added to the roots forge-gen-c4 builds the import graph "
