@@ -27,14 +27,14 @@ user-invocable: true
 `$ARGUMENTS`. PR exists → Steps 1–3 verify the local tree and fixes land
 as commits on the branch. No PR yet → do NOT create it:
 verification runs first against the tree about to be pushed; the PR is
-created in Step 3.95. Draft escape hatch → `forge-pr-create --draft`,
-readied in Step 3.95 — CI skips drafts.
+created in Step 3.95 (`--draft` escape: `forge-pr-create --draft`, readied
+in Step 3.95; CI skips drafts).
 
 ## Step 0.5: Base-sync gate — check before reviewing, never silently merge
 
-A PR behind or conflicting with its base is not ready; publication
-repeats the check (`forge-pr-create` refuses a stale or conflicting
-branch). `mergeable: CONFLICTING` → `forge-update-branch --base <base>`
+A PR behind or conflicting with its base is not ready; `forge-pr-create`
+refuses a stale or conflicting branch at publication.
+`mergeable: CONFLICTING` → `forge-update-branch --base <base>`
 (exit 3 → `forge:merge-resolver`, then re-run); behind but clean → same
 command, push via `forge-commit --push-only`; up to date → proceed.
 `CONFLICTING` against an unmerged stacked parent is the expected steady
@@ -76,16 +76,15 @@ Reporters (each prompt names the evidence pack, branch and HEAD):
 `design-checker`, `security-checker`, `docs-types-checker`. Each
 report's first line MUST be `verified-at: <HEAD sha>`
 (`forge-docs/agent-contracts.md`). The `code-review` built-in is
-**offered once, user-triggered, never a soft blocker** (self-skip under
-`is_ci()` and on delta runs): `forge-docs/pr-code-review.md`.
+**offered once, user-triggered, never a soft blocker** (self-skips in CI
+and on delta runs): `forge-docs/pr-code-review.md`.
 
 ## Step 2: Fix any issues
 
 `precommit-fixer` (mode `strict`) clears every pre-commit failure. A
-finding this PR did not cause is investigated (FOUNDATION §1): in scope
-and unheld → fixed on the user's yes; otherwise filed only if it happened, else not
-filed with the reason — every finding carries a disposition in the wrap-up
-(`filed as #N` / `not filed: <why>`). Cleanup this PR's change made
+finding this PR did not cause is investigated (FOUNDATION §1): in scope →
+fixed on the user's yes; otherwise filed only if it happened — every
+finding carries a disposition in the wrap-up (`filed as #N` / `not filed: <why>`). Cleanup this PR's change made
 necessary is fixed in the PR, never deferred (FOUNDATION §7). Mechanical
 fixes keep the reporters' `verified-at:`; a non-mechanical fix re-runs
 the affected reporter. On rule-surface PRs (plan JSON `rule_surface:
@@ -96,11 +95,12 @@ true`), offer `/memory-audit` once — offered, never run.
 Only when the PR changed what affects them: `.plan/STATUS.md` and
 `.plan/<PHASE>_*.md`; `README.md`; `CLAUDE.md`; the repo's changelog
 convention (fragments-mode repos: never write `CHANGELOG.md` — the
-`changelog.d/` fragment is the entry); `REPO_STRUCTURE.md` (enforced by
-`repo_structure_check`); per-component READMEs; the agent-architecture
-doc via `verify-forge-agent-doc --diff <base>` when `agents/`, `skills/`
-or `claude-hooks/` changed; cross-references. A PR that changes code
-without updating affected docs is not ready to merge.
+`changelog.d/` fragment is the entry); `docs/intake/` (a record written
+during the flow rides the PR that produced it); `REPO_STRUCTURE.md`
+(enforced by `repo_structure_check`); per-component READMEs; the
+agent-architecture doc via `verify-forge-agent-doc --diff <base>` when
+`agents/`, `skills/` or `claude-hooks/` changed; cross-references. A PR
+that changes code without updating affected docs is not ready to merge.
 
 ## Step 3.5: Permission rules — propose, never auto-apply
 
@@ -135,9 +135,9 @@ user request, never agent judgment.
 3–5 bullets, each opening with the changelog bullets it covers (`[1,2]`)
 — an unclaimed fragment refuses the post; every bullet states a
 behaviour change or its consequence (never test counts, green checks, or
-fragment existence); terse, not prose; 15 words a bullet, 45 the message
-— limits, not targets; conventional-commit title; title + bullets only,
-in two fences; no AI attribution; own comment, posted last and kept last.
+fragment existence); 15 words a bullet, 45 the message; conventional-commit
+title; title + bullets only, in two fences; no AI attribution; own comment,
+posted last and kept last.
 `forge-pr-squash-comment --pr <N> --title … --bullet …` enforces.
 
 ## Step 3.95: Publish — push, then open (or ready) the PR
@@ -146,14 +146,17 @@ in two fences; no AI attribution; own comment, posted last and kept last.
    --push-only` for unpushed commits — the wrap-up naming HEAD opens the
    push gate).
 2. No PR yet → push, then `forge-pr-create --base <base> --title …
-   --body-file …` (the raw form is refused; it also refuses a branch
-   with no CVE scan since base and a stale or conflicting base). Body
+   --body-file …` (the raw form is refused; so are a branch with no CVE
+   scan since base and a stale/conflicting base). Body
    rules (the 300-word ceiling is refused past): sections Summary /
    Changes / Testing / Breaking Changes (omit if none); Summary in plain
    English for the product user — no internals, consequence first; Summary
    and Changes carry the change, never release bookkeeping; a partly
    delivered issue is `Part of #N`, never a close keyword in the body.
-3. Draft opened in Step 0 → `forge-pr-ready <PR#>`.
+3. Any draft PR — opened in this run or an earlier one — is a decision
+   point: once verification passes, mark it ready via
+   `forge-pr-ready <PR#>` unless the user re-confirms keeping it draft
+   in this run.
 4. After a rework → `forge-pr-draft <PR#>` (no evidence gate; withdrawing a
    readiness verifies nothing), then `forge-pr-ready` once Step 4 posts
    the refreshed wrap-up.
@@ -162,8 +165,8 @@ in two fences; no AI attribution; own comment, posted last and kept last.
 
 `forge-pr-wrapup post --pr <PR#>` (refuses exit 3 on an unreadable PR, a
 stale `verified-at:`, or a branch behind/conflicting with its base —
-never merges; refreshes CI Status without waiting, collapses superseded
-wrap-ups, keeps the squash comment newest), then
+never merges; collapses superseded wrap-ups, keeps the squash comment
+newest), then
 `forge-pr-squash-comment --pr <PR#> --title … --bullet …`. After posting,
 re-offer `/memory-audit` once if proposals exist — never blocking.
 
@@ -178,14 +181,14 @@ issues (it writes only on issues, never the PR). Skip under `is_ci()`.
 
 Delegate `forge:issue-triage` `post-pr` mode (closed issues, tier
 labels, overlap sweep, placement, Index refresh if stale); record the PR's cost with `forge-metrics record --pr
-<N>` (best effort). After the merge, re-sync the base (fetch + update
-the local base) so the next pickup re-check compares against reality.
+<N>` (best effort). After the merge, re-sync the base so the next pickup
+re-check compares against reality.
 
 ## Step 6: Update CONTINUATION state
 
 `forge-pr-wrapup post` refreshes the status panel of
-`.plan/CONTINUATION.md` (FOUNDATION §10); rewrite the written section
-only if the PR changed what the next session needs to know.
+`.plan/CONTINUATION.md` (FOUNDATION §10); rewrite it only if the PR
+changed what the next session needs to know.
 
 ## Step 7: Background PR monitor (default)
 
@@ -197,7 +200,7 @@ digest` is the catch-up read (`/forge-post-pr` runs it with
 (FOUNDATION §14).
 
 A terminal watch job is the delivery: read its log and report the event
-in the next reply, before anything else. Exit 0 = first watched event,
+in the next reply, before anything else.
 
 ## Rules
 

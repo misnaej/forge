@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import Final, cast
 
 from forge import emergency, pip_audit_json
+from forge.changelog_fragments import branch_added_fragments
 from forge.config import load_config
 from forge.git_utils import (
     behind_ahead,
@@ -54,10 +55,11 @@ from forge.git_utils import (
     fork_point_time,
     merge_tree_clean,
     repo_root,
+    resolve_base_branch_ref,
     resolve_current_branch,
     run_git,
 )
-from forge.pr_delta import unlisted_closing_refs
+from forge.pr_delta import ISSUE_REF_RE, find_loose_closing_refs, unlisted_closing_refs
 from forge.pr_plan import classify
 from forge.pr_wrapup import WRAPUP_NAME, base_sync_verdict, wrapup_names_head
 from forge.precommit import install_refresh_hint, resolve_steps
@@ -611,6 +613,86 @@ def _body_length_refusal(body: str) -> str | None:
     return None
 
 
+#: A bare number token inside a branch name — `fix/foo-1154` names #1154
+#: without the `#` a commit message would need. Branch names carry no
+#: spaces, so any digit run delimited by non-digits is a candidate.
+_BRANCH_NUMBER_RE: Final[re.Pattern[str]] = re.compile(
+    r"(?:^|[^0-9])(\d{1,7})(?=$|[^0-9])"
+)
+
+
+def _branch_issue_refs(root: Path, base: str, branch: str) -> set[int]:
+    """Return the issue numbers this branch itself names.
+
+    The ownership evidence for a body's close keywords: the branch
+    name, every commit message since the base, and the branch's changelog
+    fragment(s) — the three places a PR's own text names its issue.
+
+    Args:
+        root: Checkout holding the branch.
+        base: Base branch name the PR targets (``--base``).
+        branch: Branch being published.
+
+    Returns:
+        Every issue number any of those three mention.
+    """
+    refs: set[int] = {int(m.group(1)) for m in ISSUE_REF_RE.finditer(branch)}
+    refs.update(int(m.group(1)) for m in _BRANCH_NUMBER_RE.finditer(branch))
+    base_ref = resolve_base_branch_ref(root, base)
+    log_range = f"{base_ref}..HEAD" if base_ref else "HEAD"
+    messages = run_git("log", "--format=%B", log_range, cwd=root, check=False)
+    refs.update(int(m.group(1)) for m in ISSUE_REF_RE.finditer(messages))
+    for fragment in branch_added_fragments(root, base_ref=base_ref):
+        refs.update(int(m.group(1)) for m in ISSUE_REF_RE.finditer(fragment))
+        try:
+            text = (root / fragment).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        refs.update(int(m.group(1)) for m in ISSUE_REF_RE.finditer(text))
+    return refs
+
+
+def _unconnected_close_refusal(
+    body: str, root: Path, base: str, branch: str
+) -> str | None:
+    """Refuse close keywords naming an issue the branch has no connection to.
+
+    A stale ``--body-file`` publishes another PR's description verbatim,
+    close keywords included, and a close keyword closes the whole issue
+    on merge however little the PR delivers (FOUNDATION §6). A body whose
+    close keywords name an issue no commit message, changelog fragment or
+    the branch name mentions is almost certainly that stale, so it is
+    refused, not warned about.
+
+    Args:
+        body: The PR body text.
+        root: Checkout holding the branch.
+        base: Base branch name the PR targets (``--base``).
+        branch: Branch being published.
+
+    Returns:
+        The refusal message naming the unconnected issues, or ``None``
+        when every closing ref is connected (or there are none).
+    """
+    refs = find_loose_closing_refs(body)
+    if not refs:
+        return None
+    connected = _branch_issue_refs(root, base, branch)
+    unconnected = [ref for ref in refs if ref not in connected]
+    if not unconnected:
+        return None
+    names = ", ".join(f"#{ref}" for ref in unconnected)
+    plural = "s" if len(unconnected) > 1 else ""
+    return (
+        f"the PR body's close keywords name {names}, but branch '{branch}' "
+        f"has no connection to issue{plural} {names} — no commit message, "
+        "changelog fragment or the branch name mentions "
+        f"{'them' if len(unconnected) > 1 else 'it'}. A stale --body-file "
+        "publishes another PR's description, and merging would close an "
+        "issue this branch never touched. Rewrite the body for this branch."
+    )
+
+
 def _warn_unlisted_closes(body: str) -> None:
     """Warn when the body would close an issue forge's summary does not list.
 
@@ -711,7 +793,7 @@ def main() -> int:
         *(["--draft"] if args.draft else []),
         *extra,
     ]
-    body_refusal = _body_refusal(args.body_file)
+    body_refusal = _body_refusal(args.body_file, root, branch, args.base)
     if body_refusal is not None:
         logger.error("REFUSED: %s", body_refusal)
         return 2
@@ -723,15 +805,18 @@ def main() -> int:
     return _publish(root, branch, cmd, is_emergency=is_emergency)
 
 
-def _body_refusal(body_file: str) -> str | None:
+def _body_refusal(body_file: str, root: Path, branch: str, base: str) -> str | None:
     """Return why the PR body is refused, warning about unlisted closes when it passes.
 
     Args:
         body_file: Path to the PR body file.
+        root: Checkout holding the branch being published.
+        branch: Branch being published.
+        base: Base branch name the PR targets (``--base``).
 
     Returns:
-        The refusal message, or ``None`` when the body is absent or passes the
-        length check.
+        The refusal message, or ``None`` when the body is absent or passes
+        the length and close-keyword checks.
     """
     body = _read_body(body_file)
     if body is None:
@@ -744,9 +829,13 @@ def _body_refusal(body_file: str) -> str | None:
             "Pipe or write a real body and retry."
         )
     refusal = _body_length_refusal(body)
-    if refusal is None:
-        _warn_unlisted_closes(body)
-    return refusal
+    if refusal is not None:
+        return refusal
+    refusal = _unconnected_close_refusal(body, root, base, branch)
+    if refusal is not None:
+        return refusal
+    _warn_unlisted_closes(body)
+    return None
 
 
 def _publish(root: Path, branch: str, cmd: list[str], *, is_emergency: bool) -> int:

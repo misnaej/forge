@@ -2,7 +2,7 @@ r"""forge-pr-squash-comment — post the squash-merge message and keep it last.
 
 The message reaches GitHub's squash dialog by hand, so the comment
 carries its two halves in two separate fences: the title in one, the
-3-5 bullet body in the other, each a one-gesture copy into the matching
+bullet body in the other, each a one-gesture copy into the matching
 field. GitHub prefills the title field from the PR title, so a posting
 run also **forces the PR title to match** the title it posts — prefill
 and message never drift apart.
@@ -34,9 +34,15 @@ Usage:
 Rules (FOUNDATION §6 "Squash-merge messages"):
 
 - title matches conventional-commit ``<type>(...)?: <subject>``
-- 3-5 ``--bullet`` entries, each optionally opening with the changelog
+- up to 5 ``--bullet`` entries, each optionally opening with the changelog
   bullets it covers (``[1,4-6] text``); every changelog bullet must be
-  claimed by some entry
+  claimed by some entry. Under 3 bullets warns (advisory) and still
+  posts — a one-change PR is one bullet
+- the PR must already carry a wrap-up comment (``forge-pr-wrapup
+  post``); the squash message is the PR's newest comment and means
+  nothing without the wrap-up beside it, so posting without one —
+  e.g. after a refused wrap-up post whose exit code was lost in a pipe —
+  is refused
 - total whitespace-split word count (title + bullets): 45-word ceiling;
   over it warns and still posts, however far over
 - per-bullet ceiling (``BULLET_WORD_CEILING``, 15 words): a longer
@@ -94,6 +100,7 @@ from forge.config import load_config
 from forge.gh_comments import (
     GH_LIST_TIMEOUT,
     SQUASH_MARKER,
+    WRAPUP_MARKER,
     ValidationError,
     delete_comment,
     list_marker_comments,
@@ -204,24 +211,28 @@ def _check_title(title: str) -> list[str]:
 
 
 def _check_bullets(bullets: list[str]) -> list[str]:
-    """Return the bullet-count problem and one problem per bad bullet.
+    """Return the over-cap count problem and one problem per bad bullet.
 
     A bullet is one line, like the title: the body renders inside a fixed
     code fence, so a line break could close that fence early and turn the
-    rest of the comment into live markdown.
+    rest of the comment into live markdown. The count floor
+    (:data:`MIN_BULLETS`) is deliberately NOT refused here — under it
+    warns through :func:`min_bullet_warning` — because meeting the floor
+    by splitting one change into three, or by adding bullets about
+    something else, writes exactly the filler the content rule bans.
 
     Args:
         bullets: List of ``--bullet`` strings as passed by the caller.
 
     Returns:
-        A message when the count is outside ``[MIN_BULLETS, MAX_BULLETS]``,
-        followed by one message per whitespace-only or multi-line bullet.
+        A message when the count is above :data:`MAX_BULLETS`, followed by
+        one message per whitespace-only or multi-line bullet.
     """
     problems: list[str] = []
     n = len(bullets)
-    if not MIN_BULLETS <= n <= MAX_BULLETS:
+    if n > MAX_BULLETS:
         problems.append(
-            f"got {n} bullet(s); FOUNDATION §6 requires {MIN_BULLETS}-{MAX_BULLETS}"
+            f"got {n} bullet(s); FOUNDATION §6 caps the body at {MAX_BULLETS}"
         )
     for i, b in enumerate(bullets, start=1):
         if not b.strip():
@@ -229,6 +240,30 @@ def _check_bullets(bullets: list[str]) -> list[str]:
         elif "\n" in b or "\r" in b:
             problems.append(f"bullet {i} must be a single line")
     return problems
+
+
+def min_bullet_warning(bullets: list[str]) -> str | None:
+    """Return the advisory for a message under the bullet floor, or ``None``.
+
+    The floor is advisory like every length rule here: a one-change PR has
+    one behaviour change to describe, so it is described in one bullet —
+    not padded to three. Warns and never refuses.
+
+    Args:
+        bullets: Bullet strings.
+
+    Returns:
+        The warning naming the count and the floor, or ``None`` when the
+        count is at or above :data:`MIN_BULLETS`.
+    """
+    n = len(bullets)
+    if n >= MIN_BULLETS:
+        return None
+    return (
+        f"got {n} bullet(s); FOUNDATION §6 asks {MIN_BULLETS}-{MAX_BULLETS} — "
+        "advisory only, posting anyway: a one-change PR is one bullet, and "
+        "padding to the floor writes the filler the content rule bans"
+    )
 
 
 def _word_total(title: str, bullets: list[str]) -> int:
@@ -576,7 +611,7 @@ def build_body(title: str, bullets: list[str]) -> str:
 
     Args:
         title: Squash title (single line, conventional-commit form).
-        bullets: 3-5 bullet strings.
+        bullets: Bullet strings (at most :data:`MAX_BULLETS`).
 
     Returns:
         Markdown body suitable for ``gh pr comment --body-file -``.
@@ -634,6 +669,40 @@ def validate(
     if claims is not None and fragment_items:
         problems += _check_coverage(claims, fragment_items)
     return problems
+
+
+def _require_wrapup_present(pr_number: int) -> str | None:
+    """Return why the squash comment may not post on *pr_number*, or ``None``.
+
+    The squash comment is specified as the PR's newest comment beside the
+    wrap-up, so it is meaningful only after a wrap-up exists. The pair is
+    run in sequence, and a caller piping the two can lose the wrap-up
+    post's non-zero refusal and run this one anyway — so the absence is
+    refused here, mechanically. Fails CLOSED: a listing that cannot be
+    read cannot confirm a wrap-up, so it refuses too.
+
+    Args:
+        pr_number: GitHub PR number.
+
+    Returns:
+        ``None`` when the PR carries at least one wrap-up comment;
+        otherwise the refusal message.
+    """
+    wrapups = list_marker_comments(pr_number, WRAPUP_MARKER)
+    if wrapups is None:
+        return (
+            f"REFUSED: PR #{pr_number}'s comments could not be read, so no "
+            "wrap-up can be confirmed — post the wrap-up first "
+            f"(forge-pr-wrapup post --pr {pr_number})"
+        )
+    if not wrapups:
+        return (
+            f"REFUSED: PR #{pr_number} carries no wrap-up comment — the "
+            "squash-merge message is posted only after the wrap-up "
+            f"(forge-pr-wrapup post --pr {pr_number}); a refused wrap-up "
+            "post means nothing may be posted beside it"
+        )
+    return None
 
 
 def _list_squash_comments(pr_number: int) -> list[dict[str, object]] | None:
@@ -817,6 +886,55 @@ def ensure_last(pr_number: int) -> int:
     return 0
 
 
+def _repost_existing(pr: int) -> int:
+    """Re-post the existing squash comment so it is the newest again.
+
+    Args:
+        pr: PR number to comment on.
+
+    Returns:
+        ``0`` on success, ``1`` when the wrap-up gate refuses.
+    """
+    if problem := _require_wrapup_present(pr):
+        sys.stderr.write(f"forge-pr-squash-comment: {problem}\n")
+        return 1
+    return ensure_last(pr)
+
+
+def _emit_warnings(title: str, bullets: list[str]) -> None:
+    """Print every advisory warning the body earns, one per line.
+
+    Args:
+        title: The squash title being validated.
+        bullets: The parsed bullet texts.
+    """
+    for warning in (
+        min_bullet_warning(bullets),
+        long_bullet_warning(bullets),
+        word_cap_warning(title, bullets),
+    ):
+        if warning:
+            sys.stderr.write(f"forge-pr-squash-comment: warning: {warning}\n")
+
+
+def _dry_run(title: str, body: str, bullets: list[str]) -> int:
+    """Print the wrapped body to stdout and the word counts to stderr.
+
+    Args:
+        title: The squash title being validated.
+        body: The already-built wrapped body.
+        bullets: The parsed bullet texts.
+
+    Returns:
+        Always ``0``: a dry run never calls ``gh``.
+    """
+    sys.stdout.write(body)
+    breakdown = "\n".join(_word_breakdown(title, bullets))
+    total = _word_total(title, bullets)
+    sys.stderr.write(f"{total}/{MAX_WORDS} words\n{breakdown}\n")
+    return 0
+
+
 def main() -> int:
     """Validate the body, post it (or print it), and keep it last.
 
@@ -865,7 +983,8 @@ def main() -> int:
         metavar="TEXT",
         help=(
             "Bullet line, optionally opening with the changelog bullets it "
-            "covers: '[1,4-6] text'. Repeat 3-5 times. Every changelog "
+            "covers: '[1,4-6] text'. Repeat up to 5 times; under 3 warns "
+            "but still posts. Every changelog "
             "bullet must be claimed by some bullet or the post is refused; "
             "run --dry-run to see them numbered. The claim never appears in "
             "the posted message."
@@ -874,9 +993,10 @@ def main() -> int:
     args = parser.parse_args()
 
     # Keeping the comment last is the default, not a mode: a bare
-    # `--pr N` is the "PR moved on, move the comment" call.
+    # `--pr N` is the "PR moved on, move the comment" call. It re-posts,
+    # so it needs the wrap-up gate like the full post does.
     if args.pr is not None and not args.bullet:
-        return ensure_last(args.pr)
+        return _repost_existing(args.pr)
 
     # The claim is authoring input; strip it before anything renders, so
     # no index can reach the comment that becomes the `main` commit.
@@ -911,19 +1031,20 @@ def main() -> int:
             sys.stderr.write(f"forge-pr-squash-comment: {problem}\n")
         return 1
 
+    # Before any PR mutation (the title sync below), and never on a dry
+    # run (no gh call): a wrap-up post can be refused with its exit code
+    # lost in a pipe, and this command must not then post beside a
+    # wrap-up that was never posted.
+    if args.pr is not None and (problem := _require_wrapup_present(args.pr)):
+        sys.stderr.write(f"forge-pr-squash-comment: {problem}\n")
+        return 1
+
     body = build_body(args.title, bullets)
-    if warning := long_bullet_warning(bullets):
-        sys.stderr.write(f"forge-pr-squash-comment: warning: {warning}\n")
-    if warning := word_cap_warning(args.title, bullets):
-        sys.stderr.write(f"forge-pr-squash-comment: warning: {warning}\n")
+    _emit_warnings(args.title, bullets)
 
     if args.dry_run:
         # stdout stays exactly the body; the counts go to stderr beside it.
-        sys.stdout.write(body)
-        breakdown = "\n".join(_word_breakdown(args.title, bullets))
-        total = _word_total(args.title, bullets)
-        sys.stderr.write(f"{total}/{MAX_WORDS} words\n{breakdown}\n")
-        return 0
+        return _dry_run(args.title, body, bullets)
 
     title_synced = sync_pr_title(args.pr, args.title)
     rc = post_squash_comment(args.pr, body)

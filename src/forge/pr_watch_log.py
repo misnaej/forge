@@ -10,6 +10,8 @@ Two artefacts, one per watched PR, both under ``code_health/``:
   It outlives the process on purpose: each wait is its own run, and a
   baseline that restarted every time swallowed any comment left between
   two waits.
+- ``pr_watch_<pr>.lock`` — the pid of the wait currently holding the PR,
+  so a second wait refuses instead of stacking a duplicate.
 
 Separated from the polling and waiting in :mod:`forge.pr_watch` because
 they change for different reasons — one follows what GitHub reports, the
@@ -81,6 +83,25 @@ def monitor_log_path(root: Path, pr: int) -> Path:
         Path to the PR's log file.
     """
     return code_health_dir(root) / f"pr_watch_{pr}.log"
+
+
+def watch_lock_path(root: Path, pr: int) -> Path:
+    """Return the single-instance lock a PR's wait holds while it runs.
+
+    Beside the log, one per PR, holding the holding process's pid. Two
+    waits on one PR double the API cost and deliver the same event twice,
+    so a second wait refuses while a live one holds the lock; a lock whose
+    pid is gone is stale and is reclaimed. Like the log, it is a runtime
+    artefact with no ``# produced-at:`` stamp.
+
+    Args:
+        root: Git repo root.
+        pr: PR number.
+
+    Returns:
+        Path to the PR's lock file.
+    """
+    return code_health_dir(root) / f"pr_watch_{pr}.lock"
 
 
 def append_alert(path: Path, line: str) -> None:
