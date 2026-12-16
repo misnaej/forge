@@ -102,6 +102,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - run_context.py: `forge.run_context` — CI vs workstation detection (`is_non_interactive`, `git_auth_mode`, `progress_logger`) per FOUNDATION §15
    - scratch_repo.py: `forge-scratch-repo` — isolated scratch copies for agent experiments (FOUNDATION §11 "Probing"): `snapshot [--ref REF | --worktree]` copies the checkout into a fresh one-commit repo, `build --spec` makes a repo from a JSON spec of commits; writes the `forge.scratchRepo` marker into each scratch repo's local config so the git guards can verify the carve-out; reads the source checkout only, refuses a non-ignored target inside a work tree
    - ci_tree_gate.py: `forge-tree-verified` — CI tree-identity gate: answers whether HEAD's tree already passed its suite in the merged pull request, so a push run can skip a redundant execution; always exits 0, prints one verdict line, and fails closed to "run the suite" on every unknown
+   - design_gate.py: `forge-design-gate` — enforces `[design_gate]` rules declared in the C4 model (declared container edges, composes reach rules, component classification); `--changed` limits blocking to commit-touched paths
 
 2. **Audit Subpackage (`src/forge/audit/`)**
    - common.py: shared helpers (scope enum, file iteration)
@@ -282,6 +283,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_install_claude.py: tests for install_claude (consumer files never clobbered, transitive helper copying, publish/prune idempotence, settings merge and plugin-era key cleanup, ignore-file semantics, exit codes)
    - test_gen_api_digest.py: tests for gen_api_digest
    - test_gen_c4.py: tests for gen_c4 (C4 / Structurizr DSL generator)
+   - test_design_gate.py: tests for design_gate (edge, composes and classified findings; `--changed` severity split)
    - test_gen_cli_reference.py: tests for gen_cli_reference
    - test_gen_commit_types.py: tests for gen_commit_types
    - test_gen_common.py: tests for gen_common shared helpers

@@ -663,6 +663,21 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_pr_fields(pr: PrState | None) -> dict[str, tuple[str, str | None]]` _(internal)_ — Return fresh PR fields, or ``unknown`` when GitHub was not read.
 - `write_state(root: Path, *, attempt: str | None = None, pr: PrState | None = None) -> WriteOutcome` — Rewrite the note's status panel, migrating an old-format note first.
 
+## `forge.design_gate`
+
+> _forge-design-gate — enforce ``[design_gate]`` rules declared in the C4 model._
+
+- `_model_design_gate(root: Path) -> dict | None` _(internal)_ — Return the model's ``[design_gate]`` table, or None when absent.
+- `_container_of(model: dict) -> dict[str, str]` _(internal)_ — Map every component module prefix to its container name.
+- `_module_container(module: str, prefixes: dict[str, str]) -> str | None` _(internal)_ — Return the container owning *module*, longest prefix wins.
+- `_declared_edges(model: dict) -> dict[tuple[str, str], str]` _(internal)_ — Return declared container→container edges and their debt reason.
+- `edge_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str]) -> list[Finding]` — Find imports between containers no ``[[relationship]]`` declares.
+- `_direct_children(package: str, modules: dict[str, ModuleNode]) -> dict[str, set[str]]` _(internal)_ — Group a package's modules by their direct child segment.
+- `composes_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str]) -> list[Finding]` — Enforce ``[[design_gate.composes]]`` reach rules.
+- `classified_findings(model: dict, modules: dict[str, ModuleNode]) -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
+- `run(root: Path, *, changed: bool) -> int` — Evaluate all design-gate rules over the module graph.
+- `main() -> int` — CLI entry point for ``forge-design-gate``.
+
 ## `forge.doctor`
 
 > _forge-doctor — diagnose a forge install in the current environment._
@@ -2154,6 +2169,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_c4(repo_root: Path) -> StepResult` — Run ``forge-gen-c4 --check`` — C4 model + README-block drift guard.
 - `_layering_configured(repo_root: Path) -> bool` _(internal)_ — Return whether ``[tool.forge.layering]`` gives the layering step work.
 - `step_layering(repo_root: Path) -> StepResult` — Run ``forge-audit-layering`` — layer-composition gate.
+- `step_design_gate(repo_root: Path) -> StepResult` — Run ``forge-design-gate --changed`` — C4-model design-gate enforcement.
 - `step_api_digest_check(repo_root: Path) -> StepResult` — Run ``forge-gen-api-digest --check`` — api-digest drift guard (opt-in).
 - `step_cli_reference_check(repo_root: Path) -> StepResult` — Run ``forge-gen-cli-reference --check`` — cli-reference drift guard (opt-in).
 - `step_foundation_md_check(repo_root: Path) -> StepResult` — Verify ``FOUNDATION.md`` reproduces the installed foundation (opt-in).

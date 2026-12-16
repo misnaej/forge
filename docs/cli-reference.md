@@ -444,6 +444,20 @@ options:
   -h, --help            show this help message and exit
 ```
 
+## forge-design-gate
+
+```text
+usage: forge-design-gate [-h] [--changed]
+
+Enforce [design_gate] rules declared in the C4 model: declared container
+edges, composes reach rules, component classification. --changed limits
+blocking to commit-touched paths.
+
+options:
+  -h, --help  show this help message and exit
+  --changed   only findings in added/moved paths refuse; older ones are listed
+```
+
 ## forge-doctor
 
 ```text

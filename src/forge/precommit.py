@@ -1345,6 +1345,38 @@ def step_layering(repo_root: Path) -> StepResult:
     return StepResult(name="layering", passed=passed, output=output)
 
 
+def step_design_gate(repo_root: Path) -> StepResult:
+    """Run ``forge-design-gate --changed`` — C4-model design-gate enforcement.
+
+    Enforces the ``[design_gate]`` table of the C4 model (declared container
+    edges, composes reach rules, component classification). Only findings in
+    commit-touched paths block. Self-skips when the model declares no
+    ``[design_gate]`` table.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` mirroring the CLI exit code, or a skipped result
+        when no gate is configured.
+
+    Raises:
+        SystemExit: If ``forge-design-gate`` is not on PATH.
+    """
+    model = resolve_model_section(repo_root)
+    gate = model.get("design_gate") if model else None
+    if not isinstance(gate, dict) or not gate:
+        return StepResult(
+            name="design_gate",
+            passed=True,
+            output="(no [design_gate] table in the C4 model — skipped)",
+            skipped=True,
+        )
+    require_cli("forge-design-gate", caller="forge-precommit")
+    passed, output = _run(["forge-design-gate", "--changed"], cwd=repo_root)
+    return StepResult(name="design_gate", passed=passed, output=output)
+
+
 def step_api_digest_check(repo_root: Path) -> StepResult:
     """Run ``forge-gen-api-digest --check`` — api-digest drift guard (opt-in).
 
@@ -3761,6 +3793,7 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
         default_on=False,
     ),
     StepDef("layering", step_layering, default_on=False),
+    StepDef("design_gate", step_design_gate, default_on=False),
     StepDef(
         "changelog_version",
         step_changelog_version,

@@ -133,12 +133,14 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.c4].output` | `"docs/architecture.dsl"` |
 | `[tool.forge.c4].readme` | unset (no README block) |
 | `[tool.forge.c4].strict_coverage` | `false` |
+| `[tool.forge.c4].design_gate` | unset (no gate) |
 | `[tool.forge.c4].paths` | source_dirs (smart-detect) |
 | `[tool.forge.c4].direction` | `"LR"` |
 | `[tool.forge.c4].edges` | `"imports"` |
 | `[tool.forge.c4].container_edges` | inherit edges |
 | `[tool.forge.c4].component_edges` | inherit edges |
 | `[tool.forge.c4].blocking` | `true` |
+| `[tool.forge.design_gate].paths` | source_dirs (smart-detect) |
 | `[tool.forge.c4.render].pdf_fit` | `"auto"` |
 | `[tool.forge.c4.render].pdf_page_size` | `"A4"` |
 | `[tool.forge.c4.render].pdf_orientation` | `"landscape"` |
