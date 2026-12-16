@@ -11,10 +11,19 @@ from forge.design_gate import (
 
 
 def _modules(*names: str) -> dict[str, object]:
+    """Build a module map with fake ``path`` attributes for the given names.
+
+    Args:
+        *names: Dotted module names to include.
+
+    Returns:
+        Module name → SimpleNamespace(path=...) mapping.
+    """
     return {n: SimpleNamespace(path=f"src/{n.replace('.', '/')}.py") for n in names}
 
 
 def _model() -> dict:
+    """Return a C4 model with two containers, one debt edge, one composes rule."""
     return {
         "container": [{"name": "cli"}, {"name": "core"}],
         "component": [
