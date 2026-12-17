@@ -6,7 +6,7 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         forge = softwareSystem "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + pre-commit hook + optional Claude Code plugin" {
             commit_gate = container "Commit gate" "What runs at commit time: the dispatcher and every check it shells out to" "Python, run by git hooks" {
                 pre_commit_dispatcher = component "Pre-commit dispatcher" "The single quality gate — runs each step by shelling out, reading back exit code + code_health/<step>.log" "Python"
-                audit_suite = component "Audit suite" "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks" "Python (AST)"
+                audit_suite = component "Audit suite" "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks, C4 design gate" "Python (AST)"
                 verifiers = component "Verifiers" "Single-responsibility pre-commit checks: docstrings, naming, repo structure, wiring, CVE usage" "Python (AST)"
                 doc_generators = component "Doc generators" "Generate drift-checked docs: API digest, CLI reference, config tables, this C4 model; verify the agent-architecture doc" "Python"
                 git_hook_entrypoints = component "Git-hook entrypoints" "Managed post-merge / post-checkout hooks: foundation drift check + backgrounded self-refresh" "Python"
@@ -28,6 +28,12 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
                 config_shared = component "Config + shared" "Shared foundation: pyproject/[tool.forge] config, git + logging utils, CI run-context, ruff/doctor, single-scan pip-audit helper" "Python"
                 harness_integration = component "Harness integration" "Turns the shipped agents, skills and guard wiring into each harness's generated form" "Python"
             }
+            audit_seam = container "Audit seam" "The shared audit log contract (forge.audit.common) every forge.audit child composes" "Python" {
+                audit_common = component "Audit common" "Log format / scope / severity contract every forge-audit-* speaks (longest-prefix claim wins over forge.audit)" "Python"
+            }
+            import_graph_seam = container "Import-graph seam" "The shared import-graph builder (forge.import_graph) graph-facing packages compose" "Python" {
+                import_graph = component "Import graph" "Module discovery + transitive closure shared by the audit suite and smart-test" "Python (AST)"
+            }
         }
         github = softwareSystem "GitHub" "Hosts repos, PRs, issues, labels, releases"
 
@@ -39,8 +45,11 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         pre_commit_dispatcher -> audit_suite "runs audit steps via subprocess"
         pre_commit_dispatcher -> doc_generators "runs --check drift steps"
         installers -> doc_generators "bootstrap runs generators"
+        audit_common -> config_shared "imports"
+        audit_suite -> audit_common "imports"
         audit_suite -> config_shared "imports"
         audit_suite -> harness_integration "imports"
+        audit_suite -> import_graph "imports"
         backlog_planning_2 -> config_shared "imports"
         backlog_planning_2 -> pr_workflow "imports"
         backlog_planning_2 -> release_tooling "imports"
@@ -54,8 +63,10 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         cost_metrics -> doc_generators "imports"
         cost_metrics -> harness_integration "imports"
         cost_metrics -> release_tooling "imports"
+        doc_generators -> audit_common "imports"
         doc_generators -> audit_suite "imports"
         doc_generators -> config_shared "imports"
+        doc_generators -> import_graph "imports"
         doc_generators -> pr_workflow "imports"
         emergency_bypass -> config_shared "imports"
         emergency_bypass -> pr_workflow "imports"
@@ -75,6 +86,7 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         installers -> config_shared "imports"
         installers -> harness_integration "imports"
         installers -> release_tooling "imports"
+        pr_workflow -> audit_common "imports"
         pr_workflow -> audit_suite "imports"
         pr_workflow -> backlog_planning_2 "imports"
         pr_workflow -> config_shared "imports"
@@ -82,6 +94,7 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         pr_workflow -> emergency_bypass "imports"
         pr_workflow -> pre_commit_dispatcher "imports"
         pr_workflow -> release_tooling "imports"
+        pre_commit_dispatcher -> audit_common "imports"
         pre_commit_dispatcher -> backlog_planning_2 "imports"
         pre_commit_dispatcher -> config_shared "imports"
         pre_commit_dispatcher -> continuation "imports"
@@ -93,8 +106,9 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         release_tooling -> doc_generators "imports"
         release_tooling -> installers "imports"
         smart_test -> config_shared "imports"
+        smart_test -> import_graph "imports"
         smart_test -> pr_workflow "imports"
-        verifiers -> audit_suite "imports"
+        verifiers -> audit_common "imports"
         verifiers -> config_shared "imports"
         verifiers -> harness_integration "imports"
         verifiers -> pr_workflow "imports"
@@ -122,6 +136,14 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
             autolayout tb
         }
         component setup_foundation "Setup & foundation Components" {
+            include *
+            autolayout tb
+        }
+        component audit_seam "Audit seam Components" {
+            include *
+            autolayout tb
+        }
+        component import_graph_seam "Import-graph seam Components" {
             include *
             autolayout tb
         }
