@@ -560,7 +560,8 @@ UNENFORCED_VIBE_HOOKS: Mapping[str, str] = {
     ),
     "load_continuation.sh": (
         "SessionStart context injection - no blocking Vibe equivalent; "
-        "replaced by post_agent vibe_session_start.sh"
+        "replaced by post_agent vibe_session_start.sh (continuation note "
+        "plus the once-per-session terse instruction)"
     ),
     "keep_continuation_state.sh": (
         "PreCompact state write - Vibe has no PreCompact; replaced by "

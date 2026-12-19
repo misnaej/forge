@@ -347,3 +347,77 @@ def test_age_unknown_warning_identical_in_both_session_hooks() -> None:
     )
     for name in ("load_continuation.sh", "vibe_session_start.sh"):
         assert sentence in (hooks / name).read_text(), name
+
+
+_TERSE_FRAGMENT = "Terse mode is on for this session"
+
+
+def _run_vibe_session_start(
+    project: Path, agent: str = "main", session: str = "s1"
+) -> subprocess.CompletedProcess[str]:
+    """Run vibe_session_start.sh against a payload in *project*.
+
+    Args:
+        project: Directory used as ``CLAUDE_PROJECT_DIR``.
+        agent: The ``agent_name`` the payload carries.
+        session: The ``session_id`` the payload carries.
+
+    Returns:
+        The completed process, stdout and stderr as text.
+    """
+    env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
+    payload = {"agent_name": agent, "session_id": session}
+    return subprocess.run(
+        ["bash", str(shipped_path("claude-hooks") / "vibe_session_start.sh")],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def test_vibe_session_start_injects_terse_once_per_session(tmp_path: Path) -> None:
+    """SCENARIO: a main-session payload, with and without a continuation note.
+
+    EXPECTED BEHAVIOR: the first run of a session denies with the terse
+    instruction in the reason; a second run in the same session prints
+    nothing (marker file); a non-main agent never triggers it.
+
+    Args:
+        tmp_path: Project dir used as ``CLAUDE_PROJECT_DIR``.
+    """
+    first = _run_vibe_session_start(tmp_path)
+    assert first.returncode == 0
+    decision = json.loads(first.stdout)
+    assert decision["decision"] == "deny"
+    assert _TERSE_FRAGMENT in decision["reason"]
+
+    second = _run_vibe_session_start(tmp_path)
+    assert second.returncode == 0
+    assert second.stdout == ""
+
+    other_agent = _run_vibe_session_start(tmp_path, agent="child", session="s2")
+    assert other_agent.returncode == 0
+    assert other_agent.stdout == ""
+
+
+def test_vibe_session_start_terse_with_continuation_note(tmp_path: Path) -> None:
+    """SCENARIO: a continuation note exists alongside the terse injection.
+
+    EXPECTED BEHAVIOR: the once-per-session reason carries both the fenced
+    note and the terse instruction.
+
+    Args:
+        tmp_path: Project dir used as ``CLAUDE_PROJECT_DIR``.
+    """
+    (tmp_path / ".plan").mkdir()
+    (tmp_path / ".plan" / "CONTINUATION.md").write_text(
+        _panel_note_with_stamp("2026-01-01T0000Z")
+    )
+    result = _run_vibe_session_start(tmp_path)
+    assert result.returncode == 0
+    decision = json.loads(result.stdout)
+    assert decision["decision"] == "deny"
+    assert "CONTINUATION.md" in decision["reason"]
+    assert _TERSE_FRAGMENT in decision["reason"]
