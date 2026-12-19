@@ -60,6 +60,21 @@ name = "Setup & foundation"
 technology = "Python"
 description = "What runs at install and upgrade, plus the library every container imports"
 
+# The two shared seams the design gate composes rules target. Each seam is
+# its own container so a ``reaches`` rule names exactly one seam, not a
+# grab-bag of shared library modules.
+[[container]]
+tags = ["container"]
+name = "Audit seam"
+technology = "Python"
+description = "The shared audit log contract (forge.audit.common) every forge.audit child composes"
+
+[[container]]
+tags = ["container"]
+name = "Import-graph seam"
+technology = "Python"
+description = "The shared import-graph builder (forge.import_graph) graph-facing packages compose"
+
 # Components — rich form: each carries a description + technology (C4 wants
 # meaningful boxes) plus the module prefixes that constitute it. The simple
 # `[components]` name = [prefixes] map is also accepted for quick starts.
@@ -76,8 +91,8 @@ tags = ["component"]
 name = "Audit suite"
 container = "Commit gate"
 technology = "Python (AST)"
-description = "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks"
-modules = ["forge.audit"]
+description = "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks, C4 design gate"
+modules = ["forge.audit", "forge.design_gate"]
 
 [[component]]
 tags = ["component"]
@@ -133,7 +148,23 @@ name = "Config + shared"
 container = "Setup & foundation"
 technology = "Python"
 description = "Shared foundation: pyproject/[tool.forge] config, git + logging utils, CI run-context, ruff/doctor, single-scan pip-audit helper"
-modules = ["forge.config", "forge.forge_config", "forge.git_utils", "forge.run_context", "forge.fix_ruff", "forge.doctor", "forge.slow_tests_report", "forge.pip_audit_json", "forge.import_graph", "forge.ledger", "forge.text_budget", "forge.text_clip", "forge.scratch_repo"]
+modules = ["forge.config", "forge.forge_config", "forge.git_utils", "forge.run_context", "forge.fix_ruff", "forge.doctor", "forge.slow_tests_report", "forge.pip_audit_json", "forge.ledger", "forge.text_budget", "forge.text_clip", "forge.scratch_repo"]
+
+[[component]]
+tags = ["component"]
+name = "Audit common"
+container = "Audit seam"
+technology = "Python"
+description = "Log format / scope / severity contract every forge-audit-* speaks (longest-prefix claim wins over forge.audit)"
+modules = ["forge.audit.common"]
+
+[[component]]
+tags = ["component"]
+name = "Import graph"
+container = "Import-graph seam"
+technology = "Python (AST)"
+description = "Module discovery + transitive closure shared by the audit suite and smart-test"
+modules = ["forge.import_graph"]
 
 [[component]]
 tags = ["component"]
@@ -212,3 +243,23 @@ description = "runs --check drift steps"
 source = "Installers"
 destination = "Doc generators"
 description = "bootstrap runs generators"
+
+# Design gate — what the code must do to stay consistent with the model
+# above. Hosted here so forge dogfoods its own opt-in design_gate step; the
+# two composes rules are the retired [tool.forge.layering] contracts.
+[design_gate]
+
+# Every direct child of forge.audit composes the shared audit seam.
+[[design_gate.composes]]
+package = "forge.audit"
+reaches = ["Audit seam"]
+
+# smart_test's graph-facing children compose forge.import_graph; the five
+# exempt children are deliberately graph-independent support modules
+# (coverage-JSON parsing, git plumbing, pytest invocation, test-lifecycle
+# mechanics, the run-log lock and sink) — visible exemptions, re-reviewed
+# whenever one starts doing graph work.
+[[design_gate.composes]]
+package = "forge.smart_test"
+reaches = ["Import-graph seam"]
+exempt = ["coverage", "git_helpers", "runner", "lifecycle", "run_log"]

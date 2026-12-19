@@ -189,9 +189,11 @@ precommit_fixer = ["block_fixer_recon", "require_fixer_verdict"]
 # an agent/skill doc exceeds the 1500-word hard cap (suite-enforced too).
 # agent_design_check runs delegation-marker resolution on changed agent/skill
 # files (semantic review via agent-design-checker at PR finalization).
+# design_gate enforces the [design_gate] table in c4.toml — forge dogfoods
+# its own gate (the two composes rules are the retired layering contracts).
 # layering is deactivated in forge itself; the step and CLI remain for
 # consumers until the design-gate machinery replaces them.
-enable = ["typecheck", "c4", "changelog_version", "cli_reference_check", "agent_word_cap", "agent_design_check", "workflow_injection"]
+enable = ["typecheck", "c4", "design_gate", "changelog_version", "cli_reference_check", "agent_word_cap", "agent_design_check", "workflow_injection"]
 
 [tool.forge.changelog]
 mode = "fragments"

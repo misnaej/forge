@@ -80,6 +80,16 @@ plan and measure`"]
 What runs at install and
 upgrade, plus the library
 every container imports`"]
+        audit_seam["`**Audit seam**
+[Python]
+The shared audit log contract
+(forge.audit.common) every
+forge.audit child composes`"]
+        import_graph_seam["`**Import-graph seam**
+[Python]
+The shared import-graph
+builder (forge.import_graph)
+graph-facing packages compose`"]
     end
     github[["`**GitHub**
 [External system]
@@ -88,12 +98,16 @@ labels, releases`"]]
     forge_developer -->|"develops, commits, runs CLIs"| forge
     consumer_repo -->|"installs + invokes forge<br/>CLIs/hooks"| forge
     forge -->|"reads/writes via gh"| github
+    audit_seam -->|"uses"| setup_foundation
     backlog_planning -->|"uses"| commit_gate
     backlog_planning -->|"uses"| pr_release
     backlog_planning -->|"uses"| setup_foundation
+    commit_gate -->|"uses"| audit_seam
     commit_gate -->|"uses"| backlog_planning
+    commit_gate -->|"uses"| import_graph_seam
     commit_gate -->|"uses"| pr_release
     commit_gate -->|"uses"| setup_foundation
+    pr_release -->|"uses"| audit_seam
     pr_release -->|"uses"| backlog_planning
     pr_release -->|"uses"| commit_gate
     pr_release -->|"uses"| setup_foundation
@@ -111,6 +125,8 @@ labels, releases`"]]
     class pr_release container
     class backlog_planning container
     class setup_foundation container
+    class audit_seam container
+    class import_graph_seam container
 ```
 
 ### Commit gate Components
@@ -128,7 +144,8 @@ code_health/&lt;step&gt;.log`"]
 [Python (AST)]
 Deeper code-health audits:
 dependency graph, duplication,
-dead code, doc-claim checks`"]
+dead code, doc-claim checks,
+C4 design gate`"]
         verifiers["`**Verifiers**
 [Python (AST)]
 Single-responsibility
@@ -162,7 +179,6 @@ pytest batches`"]
     pre_commit_dispatcher -->|"runs audit steps via<br/>subprocess"| audit_suite
     pre_commit_dispatcher -->|"runs --check drift steps"| doc_generators
     doc_generators -->|"imports"| audit_suite
-    verifiers -->|"imports"| audit_suite
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87
@@ -292,6 +308,43 @@ each harness's generated form`"]
     class installers component
     class config_shared component
     class harness_integration component
+```
+
+### Audit seam Components
+
+```mermaid
+graph TB
+    subgraph audit_seam["Audit seam"]
+        audit_common["`**Audit common**
+[Python]
+Log format / scope / severity
+contract every forge-audit-*
+speaks (longest-prefix claim
+wins over forge.audit)`"]
+    end
+    classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    classDef person fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    class audit_common component
+```
+
+### Import-graph seam Components
+
+```mermaid
+graph TB
+    subgraph import_graph_seam["Import-graph seam"]
+        import_graph["`**Import graph**
+[Python (AST)]
+Module discovery + transitive
+closure shared by the audit
+suite and smart-test`"]
+    end
+    classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
+    classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87
+    classDef person fill:#fef9c3,stroke:#ca8a04,color:#713f12
+    class import_graph component
 ```
 <!-- forge:c4:end -->
 

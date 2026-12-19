@@ -1,5 +1,7 @@
 """Tests for forge.design_gate — C4-model [design_gate] enforcement."""
 
+import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 
 from forge.audit.common import Severity
@@ -94,3 +96,34 @@ def test_classified_flags_unclaimed_top_level_package() -> None:
     findings = classified_findings(_model(), modules)
     assert len(findings) == 1
     assert "orphanpkg" in findings[0].message
+
+
+def test_repo_c4_toml_design_gate_contract_is_pinned() -> None:
+    """Pin forge's own c4.toml [design_gate] so the dogfooded contract can't drift."""
+    c4_path = Path(__file__).resolve().parents[1] / "c4.toml"
+    model = tomllib.loads(c4_path.read_text(encoding="utf-8"))
+
+    composes = model["design_gate"]["composes"]
+    assert any(
+        rule.get("package") == "forge.audit" and rule.get("reaches") == ["Audit seam"]
+        for rule in composes
+    )
+    assert any(
+        rule.get("package") == "forge.smart_test"
+        and rule.get("reaches") == ["Import-graph seam"]
+        and rule.get("exempt")
+        == ["coverage", "git_helpers", "runner", "lifecycle", "run_log"]
+        for rule in composes
+    )
+
+    components = model["component"]
+    assert any(
+        c.get("modules") == ["forge.audit.common"]
+        and c.get("container") == "Audit seam"
+        for c in components
+    )
+    assert any(
+        c.get("modules") == ["forge.import_graph"]
+        and c.get("container") == "Import-graph seam"
+        for c in components
+    )

@@ -62,6 +62,11 @@ items are removed when the work lands — nothing expires on its own, and the
 `SessionStart` hook prints the note as the first thing an agent reads, so a
 stale line is indistinguishable from a live one.
 
+**The note holds only what a fresh session needs to resume ongoing work.**
+Finished projects and task data never persist in it — not as entries, not as
+collapsed `merged` stubs, not as "DONE" lists. Git and GitHub are the record
+of what landed; the note is the record of what is live.
+
 ## Detail pointer files
 
 Long detail does not belong in the note. Put it in a file beside the note
@@ -96,12 +101,14 @@ Reference, don't restate: when a PR's wrap-up holds detail the next session
 needs, write `- Wrap-up: PR #N` (or `- Detail: .plan/<file>`) — never copy
 the wrap-up prose into the note.
 
-## Landed-PR collapse
+## Landed references
 
 Once a referenced `#N` lands (issue closed / PR merged), the line naming it
-collapses to `- PR #N merged`. This happens mechanically inside
-`forge-continuation handoff` — not on every `state` write, so the agent's
-written section is never rewritten unasked.
+is **removed outright** — a `- PR #N merged` stub is still a record of
+finished work, and finished work never persists here. Git and GitHub hold
+that history; the note holds only live work. The mechanical pass inside
+`forge-continuation handoff` must delete the line, not stub it — until the
+CLI is aligned, strip any `merged` stubs it leaves at handoff time.
 
 ## Handoff ritual (pre-`/clear`)
 
@@ -128,6 +135,9 @@ landed refs, orphans). This is the pre-`/clear` ritual referenced by
   written.
 - Out-list — never hold what git/GitHub/another file re-derives (SHAs,
   branch, PR state, CI). Thin note = work landed; read the log.
+- Forward-only content — only information relevant for resuming ongoing
+  activity belongs here. Finished projects and task data never persist,
+  even as references or stubs.
 - When context runs low, hand off; never clear: run
   `forge-continuation handoff`, then say "handoff complete — `/clear` is
   safe now".
