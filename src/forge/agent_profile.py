@@ -78,8 +78,9 @@ from forge.agent_profile_tokens import (
     FEW_TOOL_CALLS,
     FIXED_SHARE_THRESHOLD,
     LARGE_RESULT_CHARS,
-    LONG_REPORT_CHARS,
     MAIN_AGENT,
+    REPORT_CHARS_PER_WORD,
+    REPORT_WORD_CEILING,
     BranchUsageTally,
     SessionTokens,
     TokenReport,
@@ -103,6 +104,7 @@ from forge.git_utils import (
 )
 from forge.instruction_files import generated_name
 from forge.ledger import append_jsonl_record, append_ledger_line, parse_ledger
+from forge.text_budget import length_verdict
 from forge.text_clip import truncate
 from forge.vibe_metadata import default_sessions_dir
 from forge.vibe_sessions import (
@@ -1927,12 +1929,16 @@ def waste_flags(run: AgentRun) -> list[WasteFlag]:
                 stats.largest_result_chars // _CHARS_PER_TOKEN,
             )
         )
-    if run.handback_chars >= LONG_REPORT_CHARS:
+    report_words = run.handback_chars // REPORT_CHARS_PER_WORD
+    report_verdict = length_verdict(report_words, REPORT_WORD_CEILING)
+    if report_verdict != "ok":
         flags.append(
             WasteFlag(
-                "long-report",
+                f"long-report-{report_verdict}",
                 label,
-                f"report back to the caller was {run.handback_chars} chars",
+                f"report back to the caller was {run.handback_chars} chars "
+                f"(~{report_words} words): {report_verdict} against the "
+                f"{REPORT_WORD_CEILING}-word hand-back budget",
                 run.handback_chars // _CHARS_PER_TOKEN,
             )
         )
