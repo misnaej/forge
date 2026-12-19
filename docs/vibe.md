@@ -111,8 +111,8 @@ The `/forge-terse` and `/forge-terse-max` voice skills are vendored into
 published to `.agents/skills/`. Because Vibe's `session_start` extra is
 non-blocking and only prints the plugin version, the once-per-session
 `post_agent` hook `vibe_session_start.sh` also injects the terse
-instruction into the main session at startup — reply `/stop terse` to
-turn it off for the session.
+instruction into the main session — reply `/stop terse` to turn it off
+for the session.
 
 ## Checking the install
 
