@@ -94,7 +94,6 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         pr_workflow -> emergency_bypass "imports"
         pr_workflow -> pre_commit_dispatcher "imports"
         pr_workflow -> release_tooling "imports"
-        pre_commit_dispatcher -> audit_common "imports"
         pre_commit_dispatcher -> backlog_planning_2 "imports"
         pre_commit_dispatcher -> config_shared "imports"
         pre_commit_dispatcher -> continuation "imports"

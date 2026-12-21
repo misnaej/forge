@@ -119,7 +119,7 @@ Each recipe = `(read log, summarize substantive findings, propose fixes)`.
 | **4. Orphans** | `code_health/audit_orphans.log` | `forge-audit-orphans --scope full` |
 | **5. Data integrity** | `code_health/audit_data.log` | `forge-audit-data --roots . --scope full` |
 | **6. Claims** | `code_health/audit_claims.log` | `forge-audit-claims --scope full` |
-| **7. Layering** | `code_health/audit_layering.log` | `forge-audit-layering --scope changed` reviewing a PR, else `--scope full` |
+| **7. Design gate** | `code_health/design_gate.log` | `forge-design-gate --changed` reviewing a PR, else `--scope full` |
 | **All in one** | `code_health/audit_summary.log` | `forge-audit-all --scope full` |
 
 ### Recipe 1 — Duplicate detection
@@ -173,13 +173,12 @@ CONTRADICTED → CRITICAL, UNCERTAIN → MEDIUM, SUPPORTED → informational.
 web-research claims stated as fact without `forge:knowledge-search`
 verification. Each is a MEDIUM finding: cite claim, mark unverified.
 
-### Recipe 7 — Layering
+### Recipe 7 — Design gate
 
-Read `code_health/audit_layering.log` (config-gated — self-reports when
-no `[tool.forge.layering]` layers exist). HIGH = an added/moved module
-violating `composes_all_of` (placement being decided wrong *now*);
-LOW = pre-existing baseline; REVIEW = visible exemption. Mechanics:
-[`docs/audit-pack.md`](../docs/audit-pack.md).
+Read `code_health/design_gate.log` (self-reports without a
+`[design_gate]` table). HIGH = an added/moved path violating a composes
+reach rule or an undeclared container edge; LOW = pre-existing baseline;
+REVIEW = visible exemption. Mechanics: [`docs/audit-pack.md`](../docs/audit-pack.md).
 
 ### Cost lens (judgment check, no CLI)
 
@@ -243,7 +242,7 @@ verified-at: <sha>   (PR #<num>, branch <branch>)
 
 ### Recipe 1..7 findings
 <one subsection per recipe (Duplicates / Dependencies / Suppressions /
- Orphans / Data integrity / Claims / Layering): substantive findings
+ Orphans / Data integrity / Claims / Design gate): substantive findings
  with file:line — suppressions carry the "does this hide a design
  problem?" analysis — or an explicit "clean">
 

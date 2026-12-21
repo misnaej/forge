@@ -2,7 +2,7 @@
 
 # MOCKING STRATEGY:
 #   - `pr_evidence._run_tool`: the module's single subprocess seam — every
-#     `forge-audit-*` invocation it runs itself (`dup`, `layering`) AND the
+#     `forge-audit-*` invocation it runs itself (`dup`) AND the
 #     `forge-precommit --only ...` generated-artifact gate route through it,
 #     so a fake dispatches on `argv[0]` to tell the two apart; no real audit
 #     or precommit CLI spawns. Audit fakes seed the on-disk log a real audit
@@ -267,7 +267,7 @@ def test_build_pack_snapshots_timing_before_the_gates_rewrite_it(
     ``forge-precommit`` branch overwrites ``code_health/precommit_timing.log``
     with a different row set before returning, modelling what a real
     ``forge-precommit --only`` gate run does; every other argv (the
-    ``dup``/``layering`` audits) fails fast, since the Audits section's own
+    ``dup`` audit) fails fast, since the Audits section's own
     content is irrelevant here.
     EXPECTED BEHAVIOR: the rendered Code health section still shows the
     pre-gate marker (``ruff: PASS``), even though the file on disk now
@@ -313,12 +313,12 @@ def test_build_pack_snapshots_timing_before_the_gates_rewrite_it(
 # ---------------------------------------------------------------------------
 
 
-def test_audit_lines_runs_only_dup_and_layering_at_changed_scope(
+def test_audit_lines_runs_only_dup_at_changed_scope(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Run audits selectively: dup and layering via ``_run_tool``, others from logs.
+    """Run audits selectively: dup via ``_run_tool``, others from logs.
 
-    Only ``dup`` and ``layering`` invoke ``_run_tool`` at changed scope.
+    Only ``dup`` invokes ``_run_tool`` at changed scope.
     All other audits read their own pre-written logs instead.
     """
     repo = _repo(tmp_path)
@@ -336,7 +336,6 @@ def test_audit_lines_runs_only_dup_and_layering_at_changed_scope(
 
     assert invoked == [
         ("forge-audit-dup", "--scope", "changed"),
-        ("forge-audit-layering", "--scope", "changed"),
     ]
 
 
@@ -462,7 +461,7 @@ def test_reported_audit_reports_freshness_without_running_anything(
         expected: The single line ``_reported_audit`` must return for that
             state.
 
-    A reported audit (everything but dup/layering) never calls
+    A reported audit (everything but dup) never calls
     ``_run_tool`` — only its own log's freshness and header count are read.
     """
     repo = _repo(tmp_path)
@@ -502,18 +501,15 @@ def test_audit_lines_names_base_divergence_from_the_configured_base(
     )
 
 
-def test_audit_lines_isolates_one_run_audit_failure_from_the_other(
+def test_audit_lines_reports_unavailable_when_the_run_audit_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One ``_run_tool`` failure only takes down its own bullet, never its sibling's."""
+    """A missing ``_run_tool`` target renders ``unavailable`` for its bullet only."""
     repo = _repo(tmp_path)
 
     def _fake_run_tool(argv: list[str], *, cwd: object, timeout: object) -> FakeProc:
         del cwd, timeout
-        if argv[0] == "forge-audit-dup":
-            raise FileNotFoundError(2, "No such file or directory", "forge-audit-dup")
-        _seed_audit_log(repo, "layering", count=0)
-        return FakeProc(returncode=0)
+        raise FileNotFoundError(2, "No such file or directory", argv[0])
 
     monkeypatch.setattr(pr_evidence, "_run_tool", _fake_run_tool)
 
@@ -523,9 +519,6 @@ def test_audit_lines_isolates_one_run_audit_failure_from_the_other(
         "forge-audit-dup --scope changed: unavailable: forge-audit-dup not found"
         in line
         for line in lines
-    )
-    assert any(
-        "forge-audit-layering --scope changed: 0 finding(s)" in line for line in lines
     )
 
 
