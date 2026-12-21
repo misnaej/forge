@@ -33,7 +33,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - plan_check_cli.py: `forge-plan-check` — the thin argparse dispatcher over plan_staleness and plan_tracks (the only module importing both)
    - backlog_index.py: `forge-backlog-index` — renders the pinned 📋 Backlog Index body from live GitHub state (tiers, status lanes, trimming to the body limit) and writes it only when every guard passes; `--dry-run` prints the body and writes nothing
    - plan_staleness_gh.py: GitHub reads for `forge-plan-check` — the issue / comment / prerequisite-status / merged-PR / open-PR records and `GhSource`, the fail-closed `gh api` adapter behind plan_staleness's `GitHubSource` Protocol
-   - pr_evidence.py: the review evidence pack `forge-pr-plan --evidence` writes to `code_health/pr_evidence.log` — PR identity and diff, log freshness and pre-commit step markers, dup/layering findings at changed scope plus other audit logs' freshness, generated-artifact checks, api-digest changes, closing keywords and fragment presence; each item rendered `unavailable` on failure, the audits and generated-artifact checks under a timeout
+   - pr_evidence.py: the review evidence pack `forge-pr-plan --evidence` writes to `code_health/pr_evidence.log` — PR identity and diff, log freshness and pre-commit step markers, dup findings at changed scope plus other audit logs' freshness, generated-artifact checks, api-digest changes, closing keywords and fragment presence; each item rendered `unavailable` on failure, the audits and generated-artifact checks under a timeout
    - slow_tests_report.py: `forge-slow-tests-report` — parses pytest `--durations` sections from a log (or stdin), merges across batches, prints the slowest tests; `--baseline`/`--update-baseline` compare against the committed `.forge-test-durations.json` (WARN-shaped, never gates; absent or malformed baseline = one skip line, not a wall of new-slow); `--coverage-json` ranks test functions by unique covered statements per second from a `coverage json --show-contexts` export; wired via the `/forge-perf` skill
    - telemetry.py: `forge-telemetry` — process-tree RSS + host CPU sampler around a wrapped command; per-run log/plot artifacts, append-only `code_health/telemetry_history.log`, `--history` trend reader
    - agent_profile.py: `forge-agent-profile` — where agent and subagent time goes: pairs the `log_agent_timing` hook ledger (`code_health/agent_timing.jsonl`) with the subagent transcripts it names into per-agent-type wall/active time, slowest runs, per-tool cost, loop suspects, and `forge-precommit-fixer` cap breaches; also ingests Vibe session journals via `vibe_sessions.py` (`--vibe-sessions`, keyed `vibe:<session_id>`) since Vibe has no `log_agent_timing` hook; append-only `code_health/agent_profile_history.log` and `code_health/agent_transcript_digest.jsonl` (per-run transcript signals that outlive Claude Code's transcript sweep); wired via `/forge-perf` and `/forge-report-to-forge`
@@ -112,7 +112,6 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - data.py: `forge-audit-data` — data file audit
    - deps.py: `forge-audit-deps` — dependency audit
    - dup.py: `forge-audit-dup` — duplicate code detection
-   - layering.py: `forge-audit-layering` — positive layer-composition contracts (`[[tool.forge.layering.layer]]` `composes_all_of`, per direct child over the transitive import closure); blocking only on added/moved modules; backs the opt-in `layering` pre-commit step
    - orphans.py: `forge-audit-orphans` — dead code detection
    - suppressions.py: `forge-audit-suppressions` — noqa/ignore audit
 
@@ -387,7 +386,6 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_data.py: tests for audit.data
    - test_deps.py: tests for audit.deps
    - test_dup.py: tests for audit.dup
-   - test_layering.py: tests for audit.layering (layer-composition enforcement)
    - test_orphans.py: tests for audit.orphans
    - test_suppressions.py: tests for audit.suppressions
 

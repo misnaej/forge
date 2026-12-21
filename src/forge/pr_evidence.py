@@ -2,7 +2,7 @@
 
 A reviewer of a PR otherwise re-derives what the tree already settled —
 which ``code_health/`` logs describe this tree, whether the generated docs
-match their generators, what the duplicate and layering audits found in
+match their generators, what the duplicate audit found in
 the changed files, which issues the PR closes. The pack gathers those once
 into ``code_health/pr_evidence.log``, stamped with the tree it describes;
 each reviewer starts from it (the reporter contract in
@@ -64,10 +64,10 @@ logger = logging.getLogger(__name__)
 EVIDENCE_LOG_NAME: Final[str] = "pr_evidence"
 
 # Audits the pack runs itself, at changed scope. Their changed scope stays
-# full-tree-aware (dup matches changed units against a whole-tree index,
-# layering builds the whole module graph), so the result is exact for the
-# diff; every other audit's is not, so the pack reports only its log.
-RUN_AUDITS: Final[tuple[str, ...]] = ("dup", "layering")
+# full-tree-aware (dup matches changed units against a whole-tree index),
+# so the result is exact for the diff; every other audit's is not, so the
+# pack reports only its log.
+RUN_AUDITS: Final[tuple[str, ...]] = ("dup",)
 REPORTED_AUDITS: Final[tuple[str, ...]] = tuple(
     name for name in SUB_AUDITS if name not in RUN_AUDITS
 )
@@ -331,7 +331,7 @@ def _reported_audit(root: Path, name: str, current: str | None) -> list[str]:
 
 
 def _audit_lines(root: Path, base: str, current: str | None) -> list[str]:
-    """Run dup and layering at changed scope; report every other audit log.
+    """Run dup at changed scope; report every other audit log.
 
     Args:
         root: Repo root.

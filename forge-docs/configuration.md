@@ -105,10 +105,6 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.pr].docs_only_globs` | `[]` |
 | `[tool.forge.plan_check].hub_paths` | `[]` |
 | `[tool.forge.plan_check].track_order` | `{category_precedence = ["security", "bug", "docs", "feature", "housekeeping"], count = "desc", newest = "desc"}` |
-| `[tool.forge.layering].paths` | unset (source_dirs → auto-detect) |
-| `[tool.forge.layering].layer` | unset (audit + step skipped) |
-| `[tool.forge.layering].require_all_classified` | `false` |
-| `[tool.forge.layering].unclassified_allow` | `[]` |
 | `[tool.forge.smart_test].paths` | source_dirs + test_dirs |
 | `[tool.forge.smart_test].follow_mock_patches` | `false` |
 | `[tool.forge.smart_test].coverage_validate` | `false` |
@@ -407,8 +403,8 @@ the selection is inspectable before you commit to a mode.
 file you have not `git add`-ed: in `diff` scope, the four steps above
 (git's diff holds branch commits plus staged and unstaged edits to tracked
 files, never an untracked file); in `all` scope, `docstring_verification`
-and `test_naming_check` (they read the tracked set). `layering` and
-`changelog_updated` skip untracked files in every scope — layering always
+and `test_naming_check` (they read the tracked set). `changelog_updated`
+skips untracked files in every scope — it always
 weighs only the changed files, and the changelog check counts a fragment
 only once it is staged or committed (it still validates the format of one
 on disk). `ruff` and `typecheck` in `all` scope walk their roots on disk and
@@ -608,104 +604,12 @@ profile: [`docs/telemetry.md`](../docs/telemetry.md).
 | `sample_interval` | Seconds between samples (floored at 0.1). | Long runs drown the log (raise it) or short runs need finer resolution (lower it). |
 | `plot` | Render `code_health/telemetry.png` alongside the text log when matplotlib is importable; otherwise text-only, logging a skip notice. | You never want the chart artifact. |
 
-## `[tool.forge.layering]` — opt-in layer-composition gate
+## `[tool.forge.layering]` — retired
 
-Drives [`forge-audit-layering`](../docs/cli-reference.md#forge-audit-layering) and
-the optional `layering` pre-commit step. **Off by default** — the audit
-reports nothing and the step self-skips unless at least one
-`[[tool.forge.layering.layer]]` table exists. The contract is *positive*:
-each direct child of a layer's package must reach every layer named in
-`composes_all_of` through its transitive internal-import closure —
-"must be built on X", which import-permission tools cannot express.
-Pre-existing violations report as LOW and never block (the diff is the
-baseline); a violation in an **added or renamed** module fails the step.
-The layer tables are the enforcement source; a C4 model
-(`[tool.forge.c4]`) describing the same packages stays the *descriptive*
-view — keep the two aligned when both exist.
-
-**What it does not express, and will not.** Two rules are the complement
-of this one, and an import-permission tool (import-linter and its kin)
-expresses both natively: **direction**, that a layer's members may not
-import upward, and **forbidding** a named import outright. A child that
-reaches both of two layers satisfies `composes_all_of` however its edges
-point, and a package in no layer cannot be named by any clause — give it
-a layer of its own with no `composes_all_of` if it must be nameable.
-
-**It also fits some layers much better than others.** The clause is
-sharp where every member shares a seam, and misfits a layer of
-heterogeneous members, where a leaf that correctly imports nothing gets
-flagged and the contract degrades into an `exempt` list. A layer needing
-most of its children excused is a sign the clause is wrong for that
-layer, not that the exemptions need better wording.
-
-```toml
-[[tool.forge.layering.layer]]
-name = "pipelines"
-package = "myproj.pipelines"
-composes_all_of = ["domain"]
-exempt = ["legacy_import_job"]   # visible, per-child exemptions
-
-[[tool.forge.layering.layer]]
-name = "domain"
-packages = ["myproj.models", "myproj.rules"]   # multi-package layer
-```
-
-Scan roots are **source-only** by default: `[tool.forge].source_dirs` → smart
-auto-detect, plus `[tool.forge.layering].paths` (the shared
-`resolve_tool_roots` seam) — test directories are never scanned unless
-named via explicit `--roots`, so a test package mirroring a source
-namespace is not evaluated as a layer child.
-
-| Key (per layer) | What it does |
-|---|---|
-| `name` | Layer name, referenced by other layers' `composes_all_of`. Must be unique — a duplicate is a config error. |
-| `package` | Dotted package prefix owning the layer's modules. Exactly one of `package` / `packages` per layer — omitting both or setting both is a config error. |
-| `packages` | Non-empty array of dotted prefixes for a layer spanning several top-level packages. Composing *any* of the prefixes satisfies a `composes_all_of` clause naming this layer. |
-| `composes_all_of` | Layer names each direct child must compose (reach in its import closure). Omit for layers that are only *targets*. |
-| `exempt` | Direct-child names excluded from evaluation — rendered as REVIEW findings so exemptions stay visible. Bare names: one entry covers a same-named child under every prefix. |
-
-Config validation is strict — never coercing, never silent. Each of the
-following produces a single HIGH config-error finding (anchored at
-`pyproject.toml`):
-
-- Omitting both `package` and `packages`, or setting both on one layer
-- A non-string `name` or `package`; a `packages` that is not a non-empty
-  array of strings
-- A duplicate layer `name` (the first definition wins)
-- A layer whose prefixes match **no modules on disk** (typo'd or emptied
-  namespace) — one loud finding, and the layer is skipped as a
-  `composes_all_of` target instead of failing every child of every
-  composing layer
-
-### `require_all_classified` — coverage gate for package-dissolve refactors
-
-| Key (table-level) | What it does |
-|---|---|
-| `require_all_classified` | Every **top-level** source package must be classified — reached by some layer's prefix, or listed in `unclassified_allow`. An unclassified package is a **blocking HIGH** finding anchored at the package's first module. |
-| `unclassified_allow` | Deliberate opt-outs, surfaced as REVIEW findings (visible, reviewed — never silent). A stale entry (matches no discovered package) or a redundant one (names an already-classified package) is flagged for removal. |
-
-Why: `packages = [...]` makes a multi-package domain *expressible*; this
-gate makes it *safe under refactoring*. When a dissolving umbrella
-package promotes code into new top-level packages, each promotion must
-be added to its domain's `packages` list — forget it and the layering
-gate silently stops seeing exactly the code just moved. With the gate
-on, the omission **fails at commit** instead.
-
-Two things to know before enabling:
-
-- **Granularity is top-level only.** A package counts as classified when
-  any layer prefix shares its first dotted segment — so in a single-root
-  layout (everything under `myproj.`), the root is always classified and
-  the gate adds no protection; it earns its keep in multi-root layouts
-  where dissolves mint new top-level packages. A new *sub*-package under
-  an already-classified root is likewise not covered.
-- **Findings are HIGH immediately, with no pre-existing baseline.** Turning
-  the flag on with existing unclassified packages blocks commits until each
-  is classified or allow-listed — seed `unclassified_allow` with the
-  current unclassified set at opt-in, then shrink it deliberately.
-
-`require_all_classified = true` with zero configured layers is a config
-error, not a silent no-op.
+The layering gate (`forge-audit-layering`, the `layering` pre-commit step,
+`[tool.forge.layering]`) is removed; its composition contract lives on the
+C4 model as `[design_gate]` composes rules — see `[tool.forge.c4].design_gate`
+above and `docs/c4-architecture.md`.
 
 ## `[tool.forge.env_sync]` — install-freshness gate (default-on)
 
@@ -869,7 +773,7 @@ element warns and is skipped.
 it from a drawing into a **contract**: `forge-gen-c4 --check` fails unless the
 source component's modules actually reach the destination component's in the
 import graph, directly or transitively. This is the component-level counterpart
-of `composes_all_of` in `[tool.forge.layering]`, so a composition rule can move
+of a `[design_gate]` composes rule, so a composition rule can move
 onto the architecture model without losing its must-reach half, and both answer
 over the same **runtime** graph: an import that exists only under
 `if TYPE_CHECKING:` satisfies neither, since it is erased at runtime. The drawn

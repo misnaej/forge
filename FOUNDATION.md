@@ -785,7 +785,7 @@ Reviewed by `forge-design-checker`.
     `forge-precommit --only`: fix nothing in the tree, rewrite those steps'
     logs and `precommit_only_timing.log`. A `--only` run never replaces
     full-run `precommit_timing.log`. `--evidence` also refreshes
-    `audit_dup.log` and `audit_layering.log`.
+    `audit_dup.log`.
   - Log missing or stale → call forge-precommit-fixer. **Never rewrite the logs from
     agents.**
 - **A log names the tree it describes.** First line:

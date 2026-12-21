@@ -446,36 +446,6 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "zero merge conflicts by construction).",
     ),
     ConfigKey(
-        ("tool", "forge", "layering", "paths"),
-        "unset (source_dirs → auto-detect)",
-        "Directories added to forge-audit-layering's scan roots (source-only "
-        "resolution; test dirs are never scanned unless named via --roots).",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "layer"),
-        "unset (audit + step skipped)",
-        "Array of layer tables (name, package OR packages, composes_all_of, "
-        "exempt) for forge-audit-layering: every direct child of a layer's "
-        "package(s) must reach each composes_all_of layer in its import "
-        "closure. Blocking only for added/moved modules.",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "require_all_classified"),
-        default=False,
-        description="Coverage gate: every top-level source package must be "
-        "classified (reached by some layer's package prefix) or listed in "
-        "unclassified_allow — an unclassified package is a blocking HIGH "
-        "finding. Guards package-dissolve refactors where a promoted "
-        "package silently drops out of the layering gate.",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "unclassified_allow"),
-        default=[],
-        description="Top-level packages deliberately exempt from "
-        "require_all_classified — visible REVIEW findings, never silent; "
-        "stale entries (matching no package) are flagged.",
-    ),
-    ConfigKey(
         ("tool", "forge", "smart_test", "paths"),
         "source_dirs + test_dirs",
         "Directories added to the import-graph scan roots, on top of the "

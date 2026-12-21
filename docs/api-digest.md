@@ -337,24 +337,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `run(scope: Scope, roots: list[Path], config: DupConfig) -> int` — Execute the full duplicate-detection pipeline.
 - `main() -> int` — CLI entry point for ``forge-audit-dup``.
 
-## `forge.audit.layering`
-
-> _forge-audit-layering: enforce layer-composition contracts._
-
-- `class LayerSpec` — One configured layer contract.
-- `class LayeringConfig` — Tunable knobs for the layering audit.
-- `_parse_one_layer(entry: dict[str, object], index: int) -> LayerSpec | str` _(internal)_ — Parse one ``[[tool.forge.layering.layer]]`` table.
-- `parse_layers(raw: dict[str, object]) -> tuple[list[LayerSpec], list[str]]` — Parse ``[tool.forge.layering]`` into layer specs.
-- `_direct_children(layer: LayerSpec, modules: dict[str, ModuleNode]) -> dict[tuple[str, str], set[str]]` _(internal)_ — Group a layer's modules by direct child under each package prefix.
-- `_child_finding_anchor(mods: set[str], modules: dict[str, ModuleNode]) -> tuple[str, int]` _(internal)_ — Pick a stable file anchor for a child-level finding.
-- `evaluate(layers: list[LayerSpec], modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, escalate_paths: set[str]) -> list[Finding]` — Evaluate every layer contract over the module graph.
-- `_parse_coverage_config(raw: dict[str, object], *, has_layers: bool) -> tuple[bool, tuple[str, ...], list[str]]` _(internal)_ — Parse the coverage-gate keys of ``[tool.forge.layering]``.
-- `_top_level_packages(modules: dict[str, ModuleNode]) -> dict[str, set[str]]` _(internal)_ — Group modules by top-level package (first dotted segment).
-- `_coverage_findings(layers: list[LayerSpec], modules: dict[str, ModuleNode], *, allow: tuple[str, ...]) -> tuple[list[Finding], int]` _(internal)_ — Flag top-level packages no layer classifies (``require_all_classified``).
-- `_summary(n_layers: int, n_children: int, findings: list[Finding], *, n_config_errors: int = 0, n_unclassified: int = 0) -> str` _(internal)_ — Render the one-paragraph audit summary.
-- `run(scope: Scope, roots: list[Path], config: LayeringConfig) -> int` — Execute the layering audit.
-- `main() -> int` — CLI entry point for ``forge-audit-layering``.
-
 ## `forge.audit.orphans`
 
 > _forge-audit-orphans: dead-code detection via vulture._
@@ -1683,7 +1665,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_health_lines(root: Path) -> list[str]` _(internal)_ — Render each log's freshness beside the latest pre-commit step marker.
 - `_audit_result(root: Path, name: str, current: str | None) -> list[str]` _(internal)_ — Run one audit at changed scope and read its findings back.
 - `_reported_audit(root: Path, name: str, current: str | None) -> list[str]` _(internal)_ — Report an audit the pack does not run: its log's freshness and count.
-- `_audit_lines(root: Path, base: str, current: str | None) -> list[str]` _(internal)_ — Run dup and layering at changed scope; report every other audit log.
+- `_audit_lines(root: Path, base: str, current: str | None) -> list[str]` _(internal)_ — Run dup at changed scope; report every other audit log.
 - `_gate_steps(root: Path) -> list[str]` _(internal)_ — Return the ``forge-precommit`` steps that check the generated artifacts.
 - `_gate_lines(root: Path) -> tuple[list[str], bool]` _(internal)_ — Run the generated-artifact checks through ``forge-precommit --only``.
 - `_surface_lines(root: Path, base: str, *, digest_checked: bool) -> list[str]` _(internal)_ — Render the committed api-digest's changed lines over ``base...HEAD``.
@@ -2169,8 +2151,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_config_doc_check(repo_root: Path) -> StepResult` — Run ``forge-gen-config-doc --check`` — config-doc key-table drift guard.
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
 - `step_c4(repo_root: Path) -> StepResult` — Run ``forge-gen-c4 --check`` — C4 model + README-block drift guard.
-- `_layering_configured(repo_root: Path) -> bool` _(internal)_ — Return whether ``[tool.forge.layering]`` gives the layering step work.
-- `step_layering(repo_root: Path) -> StepResult` — Run ``forge-audit-layering`` — layer-composition gate.
 - `step_design_gate(repo_root: Path) -> StepResult` — Run ``forge-design-gate --changed`` — C4-model design-gate enforcement.
 - `step_api_digest_check(repo_root: Path) -> StepResult` — Run ``forge-gen-api-digest --check`` — api-digest drift guard (opt-in).
 - `step_cli_reference_check(repo_root: Path) -> StepResult` — Run ``forge-gen-cli-reference --check`` — cli-reference drift guard (opt-in).

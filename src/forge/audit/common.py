@@ -199,7 +199,7 @@ def under_module_prefix(module: str, prefix: str) -> bool:
     """Return whether *module* equals *prefix* or is a dotted child of it.
 
     The one prefix matcher shared by every module-grouping consumer
-    (``forge-gen-c4`` components, ``forge-audit-layering`` layers) — a
+    (``forge-gen-c4`` components, ``forge-design-gate`` composes rules) — a
     ``forge.audit`` prefix matches ``forge.audit`` and ``forge.audit.deps``
     but not ``forge.auditor``.
 
