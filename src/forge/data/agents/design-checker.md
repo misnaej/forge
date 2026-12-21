@@ -119,7 +119,7 @@ Each recipe = `(read log, summarize substantive findings, propose fixes)`.
 | **4. Orphans** | `code_health/audit_orphans.log` | `forge-audit-orphans --scope full` |
 | **5. Data integrity** | `code_health/audit_data.log` | `forge-audit-data --roots . --scope full` |
 | **6. Claims** | `code_health/audit_claims.log` | `forge-audit-claims --scope full` |
-| **7. Design gate** | `code_health/design_gate.log` | `forge-design-gate --changed` reviewing a PR, else `--scope full` |
+| **7. Design gate** | `code_health/design_gate.log` | `forge-design-gate --changed` reviewing a PR, else bare `forge-design-gate` |
 | **All in one** | `code_health/audit_summary.log` | `forge-audit-all --scope full` |
 
 ### Recipe 1 — Duplicate detection

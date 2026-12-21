@@ -59,7 +59,9 @@ repo root.
 | `forge-design-gate`        | C4-model `[design_gate]` rules (edges, composes reach, classification); blocking only on added/moved modules | SDP / SAP, architecture consistency |
 | `forge-audit-all`           | run everything; aggregate summary | — |
 
-Every CLI accepts `--scope full|changed`, `--roots <dirs>`, `--output <path>`.
+Every `forge-audit-*` CLI accepts `--scope full|changed`, `--roots <dirs>`,
+`--output <path>`; `forge-design-gate` takes only `--changed` (a full run
+is the bare command).
 
 ## Per-script reference
 
