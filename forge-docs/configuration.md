@@ -137,6 +137,7 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.c4].component_edges` | inherit edges |
 | `[tool.forge.c4].blocking` | `true` |
 | `[tool.forge.design_gate].paths` | source_dirs (smart-detect) |
+| `[tool.forge.design_gate].strict` | `"true"` |
 | `[tool.forge.c4.render].pdf_fit` | `"auto"` |
 | `[tool.forge.c4.render].pdf_page_size` | `"A4"` |
 | `[tool.forge.c4.render].pdf_orientation` | `"landscape"` |

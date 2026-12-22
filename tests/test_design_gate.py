@@ -6,6 +6,9 @@ from types import SimpleNamespace
 
 from forge.audit.common import Severity
 from forge.design_gate import (
+    _claimed_prefixes,
+    _exempt_tables,
+    _validate_gate_table,
     classified_findings,
     composes_findings,
     edge_findings,
@@ -41,7 +44,13 @@ def _model() -> dict:
             },
         ],
         "design_gate": {
-            "composes": [{"package": "app", "reaches": ["core"], "exempt": ["legacy"]}]
+            "composes": [
+                {
+                    "package": "app",
+                    "reaches": ["core"],
+                    "exempt": [{"child": "legacy", "reason": "grandfathered"}],
+                }
+            ]
         },
     }
 
@@ -77,6 +86,18 @@ def test_stale_debt_entry_is_reported() -> None:
     assert any("debt entry no import exercises" in f.message for f in findings)
 
 
+def test_stale_debt_uses_model_path() -> None:
+    """Stale-debt findings anchor at the resolved model path."""
+    modules = _modules("app.cli", "app.core")
+    graph = {"app.cli": {"app.core"}, "app.core": set()}
+    findings = edge_findings(
+        _model(), modules, graph, changed_paths=set(), model_path="custom_model.toml"
+    )
+    debt = [f for f in findings if "debt entry" in f.message]
+    assert debt
+    assert debt[0].path == "custom_model.toml"
+
+
 def test_composes_reach_failure_and_exemption() -> None:
     """Unreached composes children are LOW; exempt children are REVIEW."""
     modules = _modules("app.feature", "app.legacy", "app.core")
@@ -90,12 +111,111 @@ def test_composes_reach_failure_and_exemption() -> None:
     )
 
 
+def test_exempt_table_includes_reason() -> None:
+    """Exempt entries as {child, reason} tables include the reason in the message."""
+    modules = _modules("app.legacy", "app.core")
+    graph = {"app.legacy": set(), "app.core": set()}
+    findings = composes_findings(_model(), modules, graph, changed_paths=set())
+    exempt = [f for f in findings if "exempt" in f.message]
+    assert exempt
+    assert "grandfathered" in exempt[0].message
+
+
+def test_stale_exemption_reported() -> None:
+    """An exempt entry naming a non-existent child yields a LOW finding."""
+    model = _model()
+    model["design_gate"]["composes"][0]["exempt"] = [
+        {"child": "ghost", "reason": "removed module"}
+    ]
+    modules = _modules("app.feature", "app.core")
+    graph = {"app.feature": set(), "app.core": set()}
+    findings = composes_findings(model, modules, graph, changed_paths=set())
+    stale = [f for f in findings if "no longer exists" in f.message]
+    assert len(stale) == 1
+    assert "ghost" in stale[0].message
+
+
+def test_exempt_tables_parses_string_and_table_forms() -> None:
+    """_exempt_tables accepts both legacy strings and {child, reason} tables."""
+    rule = {"exempt": ["legacy", {"child": "runner", "reason": "no graph"}]}
+    result = _exempt_tables(rule)
+    assert result == {"legacy": "", "runner": "no graph"}
+
+
 def test_classified_flags_unclaimed_top_level_package() -> None:
-    """A top-level package no [[component]] claims yields one LOW finding."""
+    """A top-level package no [[component]] claims yields one finding."""
     modules = _modules("app.cli", "orphanpkg.mod")
-    findings = classified_findings(_model(), modules)
+    findings = classified_findings(_model(), modules, changed_paths=set())
     assert len(findings) == 1
     assert "orphanpkg" in findings[0].message
+
+
+def test_classified_high_when_touched() -> None:
+    """An unclassified package whose path is in changed_paths yields HIGH."""
+    modules = _modules("app.cli", "orphanpkg.mod")
+    findings = classified_findings(
+        _model(), modules, changed_paths={"src/orphanpkg/mod.py"}
+    )
+    assert len(findings) == 1
+    assert findings[0].severity is Severity.HIGH
+
+
+def test_classified_low_when_not_touched() -> None:
+    """An unclassified package not in changed_paths yields LOW."""
+    modules = _modules("app.cli", "orphanpkg.mod")
+    findings = classified_findings(_model(), modules, changed_paths=set())
+    assert findings[0].severity is Severity.LOW
+
+
+def test_namespace_root_does_not_claim_children() -> None:
+    """A component prefix with no real module doesn't claim dotted children."""
+    model = _model()
+    # "pml" is declared as a module but only pml.foo exists — namespace root.
+    model["component"].append({"name": "ns", "container": "core", "modules": ["pml"]})
+    modules = _modules("app.cli", "app.core", "pml.foo")
+    # pml is NOT in modules — it's a namespace root, should not claim pml.foo.
+    claimed = _claimed_prefixes(
+        modules, {"pml": "core", "app.cli": "cli", "app.core": "core"}
+    )
+    assert "pml" not in claimed
+    assert "app.cli" in claimed
+
+
+def test_namespace_root_claims_when_real_package() -> None:
+    """A prefix that exists as a module claims its dotted children."""
+    modules = _modules("pml", "pml.foo", "app.cli")
+    claimed = _claimed_prefixes(modules, {"pml": "core", "app.cli": "cli"})
+    assert "pml" in claimed
+
+
+def test_validate_gate_table_rejects_unknown_key() -> None:
+    """Unknown [design_gate] keys are rejected."""
+    gate = {"composes": [], "bogus_key": 1}
+    findings = _validate_gate_table(gate, _model(), strict=True)
+    assert any("bogus_key" in f.message for f in findings)
+    assert all(f.severity is Severity.HIGH for f in findings)
+
+
+def test_validate_gate_table_rejects_undeclared_container() -> None:
+    """Reaches naming an undeclared container is rejected."""
+    gate = {"composes": [{"package": "app", "reaches": ["ghost_container"]}]}
+    findings = _validate_gate_table(gate, _model(), strict=True)
+    assert any("ghost_container" in f.message for f in findings)
+
+
+def test_validate_gate_table_non_strict_is_review() -> None:
+    """With strict=False, validation findings are REVIEW not HIGH."""
+    gate = {"bogus": 1}
+    findings = _validate_gate_table(gate, _model(), strict=False)
+    assert findings
+    assert all(f.severity is Severity.REVIEW for f in findings)
+
+
+def test_validate_gate_table_clean_passes() -> None:
+    """A well-formed gate table yields no validation findings."""
+    gate = _model()["design_gate"]
+    findings = _validate_gate_table(gate, _model(), strict=True)
+    assert not findings
 
 
 def test_repo_c4_toml_design_gate_contract_is_pinned() -> None:
@@ -108,13 +228,20 @@ def test_repo_c4_toml_design_gate_contract_is_pinned() -> None:
         rule.get("package") == "forge.audit" and rule.get("reaches") == ["Audit seam"]
         for rule in composes
     )
-    assert any(
-        rule.get("package") == "forge.smart_test"
-        and rule.get("reaches") == ["Import-graph seam"]
-        and rule.get("exempt")
-        == ["coverage", "git_helpers", "runner", "lifecycle", "run_log"]
-        for rule in composes
+    smart_test = next(
+        (r for r in composes if r.get("package") == "forge.smart_test"), None
     )
+    assert smart_test is not None
+    assert smart_test.get("reaches") == ["Import-graph seam"]
+    exempt_children = {e.get("child") for e in smart_test.get("exempt", [])}
+    assert exempt_children == {
+        "coverage",
+        "git_helpers",
+        "runner",
+        "lifecycle",
+        "run_log",
+    }
+    assert all(e.get("reason") for e in smart_test.get("exempt", []))
 
     components = model["component"]
     assert any(

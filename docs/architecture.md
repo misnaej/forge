@@ -114,6 +114,11 @@ labels, releases`"]]
     setup_foundation -->|"uses"| backlog_planning
     setup_foundation -->|"uses"| commit_gate
     setup_foundation -->|"uses"| pr_release
+    commit_gate -->|"audit steps import the shared<br/>log contract"| audit_seam
+    commit_gate -->|"audit and smart-test import<br/>the graph builder"| import_graph_seam
+    commit_gate -->|"all commit-gate modules import<br/>config, git utils, logging"| setup_foundation
+    commit_gate -->|"dispatcher shells out to<br/>PR/release CLIs"| pr_release
+    commit_gate -->|"dispatcher and steps import<br/>backlog/intake state"| backlog_planning
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87

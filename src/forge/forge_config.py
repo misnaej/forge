@@ -620,6 +620,13 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "(source only, no tests).",
     ),
     ConfigKey(
+        ("tool", "forge", "design_gate", "strict"),
+        "true",
+        "When true, [design_gate] table validation failures (unknown keys, "
+        "undeclared container names in reaches, empty packages) are HIGH "
+        "(blocking). When false, they are REVIEW (warning only).",
+    ),
+    ConfigKey(
         ("tool", "forge", "c4", "paths"),
         "source_dirs (smart-detect)",
         "Directories added to the roots forge-gen-c4 builds the import graph "

@@ -422,15 +422,18 @@ options:
 ## forge-design-gate
 
 ```text
-usage: forge-design-gate [-h] [--changed]
+usage: forge-design-gate [-h] [--changed] [--paths [PATH ...]]
 
 Enforce [design_gate] rules declared in the C4 model: declared container
 edges, composes reach rules, component classification. --changed limits
 blocking to commit-touched paths.
 
 options:
-  -h, --help  show this help message and exit
-  --changed   only findings in added/moved paths refuse; older ones are listed
+  -h, --help          show this help message and exit
+  --changed           only findings in added/moved paths refuse; older ones
+                      are listed
+  --paths [PATH ...]  explicit changed-path set (e.g. staged files); overrides
+                      the git-derived added/moved set
 ```
 
 ## forge-doctor

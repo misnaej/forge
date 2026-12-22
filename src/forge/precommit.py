@@ -1326,7 +1326,13 @@ def step_design_gate(repo_root: Path) -> StepResult:
             skipped=True,
         )
     require_cli("forge-design-gate", caller="forge-precommit")
-    passed, output = _run(["forge-design-gate", "--changed"], cwd=repo_root)
+    cfg = config.load_config(repo_root)
+    modified = get_modified_files(
+        repo_root=repo_root, base_branch=cfg.base_branch, include_unstaged=False
+    )
+    passed, output = _run(
+        ["forge-design-gate", "--changed", "--paths", *modified], cwd=repo_root
+    )
     return StepResult(name="design_gate", passed=passed, output=output)
 
 

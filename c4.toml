@@ -244,6 +244,33 @@ source = "Installers"
 destination = "Doc generators"
 description = "bootstrap runs generators"
 
+# Import-graph edges the Audit suite and dispatcher have on shared seams
+# and foundation modules — declared so the design gate can see them.
+[[relationship]]
+source = "Commit gate"
+destination = "Audit seam"
+description = "audit steps import the shared log contract"
+
+[[relationship]]
+source = "Commit gate"
+destination = "Import-graph seam"
+description = "audit and smart-test import the graph builder"
+
+[[relationship]]
+source = "Commit gate"
+destination = "Setup & foundation"
+description = "all commit-gate modules import config, git utils, logging"
+
+[[relationship]]
+source = "Commit gate"
+destination = "PR & release"
+description = "dispatcher shells out to PR/release CLIs"
+
+[[relationship]]
+source = "Commit gate"
+destination = "Backlog & planning"
+description = "dispatcher and steps import backlog/intake state"
+
 # Design gate — what the code must do to stay consistent with the model
 # above. Hosted here so forge dogfoods its own opt-in design_gate step; the
 # two composes rules are the retired [tool.forge.layering] contracts.
@@ -262,4 +289,23 @@ reaches = ["Audit seam"]
 [[design_gate.composes]]
 package = "forge.smart_test"
 reaches = ["Import-graph seam"]
-exempt = ["coverage", "git_helpers", "runner", "lifecycle", "run_log"]
+
+[[design_gate.composes.exempt]]
+child = "coverage"
+reason = "parses coverage JSON, never imports the graph"
+
+[[design_gate.composes.exempt]]
+child = "git_helpers"
+reason = "git plumbing for diff selection, no graph imports"
+
+[[design_gate.composes.exempt]]
+child = "runner"
+reason = "pytest invocation, no graph imports"
+
+[[design_gate.composes.exempt]]
+child = "lifecycle"
+reason = "test-lifecycle mechanics, no graph imports"
+
+[[design_gate.composes.exempt]]
+child = "run_log"
+reason = "run-log lock and sink, no graph imports"
