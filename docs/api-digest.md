@@ -653,12 +653,17 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_model_design_gate(root: Path) -> dict | None` _(internal)_ — Return the model's ``[design_gate]`` table, or None when absent.
 - `_container_of(model: dict) -> dict[str, str]` _(internal)_ — Map every component module prefix to its container name.
 - `_module_container(module: str, prefixes: dict[str, str]) -> str | None` _(internal)_ — Return the container owning *module*, longest prefix wins.
+- `_claimed_prefixes(modules: dict[str, ModuleNode], prefixes: dict[str, str]) -> dict[str, str]` _(internal)_ — Filter component prefixes to those backed by a real package.
 - `_declared_edges(model: dict) -> dict[tuple[str, str], str]` _(internal)_ — Return declared container→container edges and their debt reason.
-- `edge_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str]) -> list[Finding]` — Find imports between containers no ``[[relationship]]`` declares.
+- `edge_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find imports between containers no ``[[relationship]]`` declares.
 - `_direct_children(package: str, modules: dict[str, ModuleNode]) -> dict[str, set[str]]` _(internal)_ — Group a package's modules by their direct child segment.
-- `composes_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str]) -> list[Finding]` — Enforce ``[[design_gate.composes]]`` reach rules.
-- `classified_findings(model: dict, modules: dict[str, ModuleNode]) -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
-- `run(root: Path, *, changed: bool) -> int` — Evaluate all design-gate rules over the module graph.
+- `_exempt_tables(rule: dict) -> dict[str, str]` _(internal)_ — Parse an ``exempt`` list of ``{child, reason}`` tables.
+- `composes_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Enforce ``[[design_gate.composes]]`` reach rules.
+- `classified_findings(model: dict, modules: dict[str, ModuleNode], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
+- `_resolve_model_path(root: Path) -> str` _(internal)_ — Resolve the repo-relative path of the C4 model file.
+- `_validate_gate_table(gate: dict, model: dict, *, strict: bool) -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
+- `run(root: Path, *, changed: bool, paths: list[str] | None = None) -> int` — Evaluate all design-gate rules over the module graph.
+- `_gate_strict(root: Path) -> bool` _(internal)_ — Read ``[tool.forge.design_gate].strict`` (default True).
 - `main() -> int` — CLI entry point for ``forge-design-gate``.
 
 ## `forge.doctor`

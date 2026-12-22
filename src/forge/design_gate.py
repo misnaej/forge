@@ -36,7 +36,14 @@ from forge.audit.common import (
     write_log,
 )
 from forge.audit.deps import ModuleNode, build_module_graph
-from forge.config import load_config, resolve_model_section, resolve_tool_roots
+from forge.config import (
+    DEFAULT_C4_MODEL_FILE,
+    _model_file_in_repo,
+    load_config,
+    read_tool_forge_section,
+    resolve_model_section,
+    resolve_tool_roots,
+)
 from forge.git_utils import added_or_moved_files, configure_cli_logging, repo_root
 from forge.import_graph import transitive_closure
 
@@ -104,6 +111,25 @@ def _module_container(module: str, prefixes: dict[str, str]) -> str | None:
     return prefixes.get(best) if best is not None else None
 
 
+def _claimed_prefixes(
+    modules: dict[str, ModuleNode], prefixes: dict[str, str]
+) -> dict[str, str]:
+    """Filter component prefixes to those backed by a real package.
+
+    A ``modules`` entry that has no corresponding module in the graph is a
+    bare namespace root: it must not claim dotted children (``pml`` with no
+    ``pml`` module does not claim ``pml.foo``).
+
+    Args:
+        modules: Discovered modules keyed by dotted name.
+        prefixes: Component prefix → container mapping.
+
+    Returns:
+        Prefixes whose own name exists as a module, with their containers.
+    """
+    return {p: c for p, c in prefixes.items() if p in modules}
+
+
 def _declared_edges(model: dict) -> dict[tuple[str, str], str]:
     """Return declared container→container edges and their debt reason.
 
@@ -128,6 +154,7 @@ def edge_findings(
     graph: dict[str, set[str]],
     *,
     changed_paths: set[str],
+    model_path: str = "c4.toml",
 ) -> list[Finding]:
     """Find imports between containers no ``[[relationship]]`` declares.
 
@@ -137,6 +164,7 @@ def edge_findings(
         graph: Internal adjacency map.
         changed_paths: Repo-relative paths added/moved by the commit; findings
             touching them are HIGH (blocking), older ones LOW (listed).
+        model_path: Resolved path of the C4 model file, for finding anchors.
 
     Returns:
         Edge findings plus one LOW finding per stale ``debt:`` entry.
@@ -179,7 +207,7 @@ def edge_findings(
                 Finding(
                     audit="design_gate",
                     severity=Severity.LOW,
-                    path="c4.toml",
+                    path=model_path,
                     line=0,
                     message=(
                         f"debt entry no import exercises any more; delete it: "
@@ -213,12 +241,34 @@ def _direct_children(
     return children
 
 
+def _exempt_tables(rule: dict) -> dict[str, str]:
+    """Parse an ``exempt`` list of ``{child, reason}`` tables.
+
+    Args:
+        rule: A single ``[[design_gate.composes]]`` entry.
+
+    Returns:
+        Child name → reason mapping. Legacy plain-string entries are
+        accepted with an empty reason.
+    """
+    result: dict[str, str] = {}
+    for entry in rule.get("exempt", []):
+        if isinstance(entry, str):
+            result[entry] = ""
+        elif isinstance(entry, dict):
+            child = str(entry.get("child", ""))
+            if child:
+                result[child] = str(entry.get("reason", ""))
+    return result
+
+
 def composes_findings(
     model: dict,
     modules: dict[str, ModuleNode],
     graph: dict[str, set[str]],
     *,
     changed_paths: set[str],
+    model_path: str = "c4.toml",
 ) -> list[Finding]:
     """Enforce ``[[design_gate.composes]]`` reach rules.
 
@@ -227,10 +277,12 @@ def composes_findings(
         modules: Discovered modules keyed by dotted name.
         graph: Internal adjacency map.
         changed_paths: Repo-relative paths added/moved by the commit.
+        model_path: Resolved path of the C4 model file, for finding anchors.
 
     Returns:
         One finding per child that fails to reach a required container,
-        plus REVIEW findings for visible exemptions.
+        REVIEW findings for visible exemptions, and LOW findings for stale
+        exemptions naming children that no longer exist.
     """
     gate = model.get(_GATE_TABLE, {})
     prefixes = _container_of(model)
@@ -238,17 +290,22 @@ def composes_findings(
     for rule in gate.get("composes", []):
         package = str(rule.get("package", ""))
         reaches = [str(r) for r in rule.get("reaches", [])]
-        exempt = {str(e) for e in rule.get("exempt", [])}
-        for child, mods in sorted(_direct_children(package, modules).items()):
+        exempt = _exempt_tables(rule)
+        children = _direct_children(package, modules)
+        for child, mods in sorted(children.items()):
             anchor = getattr(modules[min(mods)], "path", package)
             if child in exempt:
+                reason = exempt[child]
+                msg = f"'{package}.{child}' is exempt from composes reach"
+                if reason:
+                    msg += f" — {reason}"
                 findings.append(
                     Finding(
                         audit="design_gate",
                         severity=Severity.REVIEW,
                         path=str(anchor),
                         line=0,
-                        message=f"'{package}.{child}' is exempt from composes reach",
+                        message=msg,
                     )
                 )
                 continue
@@ -274,40 +331,182 @@ def composes_findings(
                         ),
                     )
                 )
+        # Stale exemptions: named children that no longer exist under package.
+        findings.extend(
+            Finding(
+                audit="design_gate",
+                severity=Severity.LOW,
+                path=model_path,
+                line=0,
+                message=(
+                    f"exempt entry '{package}.{child}' names a child that "
+                    "no longer exists; delete it"
+                ),
+            )
+            for child in sorted(exempt)
+            if child not in children
+        )
     return findings
 
 
-def classified_findings(model: dict, modules: dict[str, ModuleNode]) -> list[Finding]:
+def classified_findings(
+    model: dict,
+    modules: dict[str, ModuleNode],
+    *,
+    changed_paths: set[str],
+    model_path: str = "c4.toml",
+) -> list[Finding]:
     """Find top-level packages no ``[[component]]`` claims.
 
     Args:
         model: Parsed C4 model table.
         modules: Discovered modules keyed by dotted name.
+        changed_paths: Repo-relative paths added/moved by the commit; an
+            unclassified package whose path is touched yields HIGH.
+        model_path: Resolved path of the C4 model file, for finding anchors.
 
     Returns:
-        One LOW finding per unclassified top-level package.
+        One finding per unclassified top-level package — HIGH when its
+        path is in *changed_paths*, LOW otherwise.
     """
-    prefixes = _container_of(model)
+    prefixes = _claimed_prefixes(modules, _container_of(model))
     top = {m.split(".", 1)[0] for m in modules}
-    return [
+    findings: list[Finding] = []
+    for pkg in sorted(top):
+        if any(p == pkg or p.startswith(f"{pkg}.") for p in prefixes):
+            continue
+        # A top-level package is "touched" when any module under it appears
+        # in changed_paths.
+        pkg_touched = any(
+            str(getattr(modules[m], "path", "")) in changed_paths
+            for m in modules
+            if m == pkg or m.startswith(f"{pkg}.")
+        )
+        findings.append(
+            Finding(
+                audit="design_gate",
+                severity=Severity.HIGH if pkg_touched else Severity.LOW,
+                path=model_path,
+                line=0,
+                message=f"top-level package '{pkg}' is claimed by no [[component]]",
+            )
+        )
+    return findings
+
+
+def _resolve_model_path(root: Path) -> str:
+    """Resolve the repo-relative path of the C4 model file.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        Repo-relative POSIX path (e.g. ``"c4.toml"``), or the default
+        when the model cannot be located.
+    """
+    section = read_tool_forge_section(root, "c4")
+    configured = section.get("config")
+    if configured:
+        source = str(configured)
+    elif not section.get("system"):
+        source = DEFAULT_C4_MODEL_FILE
+    else:
+        return "pyproject.toml"
+    candidate = _model_file_in_repo(root, source)
+    return str(candidate.relative_to(root.resolve())) if candidate else source
+
+
+def _validate_gate_table(
+    gate: dict,
+    model: dict,
+    *,
+    strict: bool,
+) -> list[Finding]:
+    """Validate the ``[design_gate]`` table against the model.
+
+    Rejects unknown keys, container names in ``reaches`` that no
+    ``[[container]]`` declares, and composes rules whose package has no
+    modules. With *strict* the findings are HIGH (blocking); otherwise
+    they are REVIEW (warning).
+
+    Args:
+        gate: The ``[design_gate]`` table.
+        model: Full parsed C4 model.
+        strict: When True, validation failures are HIGH; otherwise REVIEW.
+
+    Returns:
+        Validation findings.
+    """
+    severity = Severity.HIGH if strict else Severity.REVIEW
+    findings: list[Finding] = []
+    known_containers = {str(c.get("name", "")) for c in model.get("container", [])}
+    known_keys = {"composes"}
+    findings.extend(
         Finding(
             audit="design_gate",
-            severity=Severity.LOW,
+            severity=severity,
             path="c4.toml",
             line=0,
-            message=f"top-level package '{pkg}' is claimed by no [[component]]",
+            message=f"unknown [design_gate] key '{key}'",
         )
-        for pkg in sorted(top)
-        if not any(p == pkg or p.startswith(f"{pkg}.") for p in prefixes)
-    ]
+        for key in gate
+        if key not in known_keys
+    )
+    for rule in gate.get("composes", []):
+        reaches = [str(r) for r in rule.get("reaches", [])]
+        findings.extend(
+            Finding(
+                audit="design_gate",
+                severity=severity,
+                path="c4.toml",
+                line=0,
+                message=f"composes reaches names undeclared container '{r}'",
+            )
+            for r in reaches
+            if r not in known_containers
+        )
+        package = str(rule.get("package", ""))
+        if package and not any(
+            m == package or m.startswith(f"{package}.")
+            for m in model.get("_modules", [])
+        ):
+            # The module list isn't in the model dict; check via components.
+            has_modules = any(
+                any(
+                    str(mod) == package or str(mod).startswith(f"{package}.")
+                    for mod in c.get("modules", [])
+                )
+                for c in model.get("component", [])
+            )
+            if not has_modules:
+                findings.append(
+                    Finding(
+                        audit="design_gate",
+                        severity=severity,
+                        path="c4.toml",
+                        line=0,
+                        message=(
+                            f"composes package '{package}' has no modules in any "
+                            "[[component]]"
+                        ),
+                    )
+                )
+    return findings
 
 
-def run(root: Path, *, changed: bool) -> int:
+def run(
+    root: Path,
+    *,
+    changed: bool,
+    paths: list[str] | None = None,
+) -> int:
     """Evaluate all design-gate rules over the module graph.
 
     Args:
         root: Repository root.
         changed: When True, only findings in commit-touched paths block.
+        paths: Caller-supplied changed-path set (e.g. staged files from a
+            pre-commit hook). When given, overrides the git-derived set.
 
     Returns:
         Process exit code: 0 when clean or baseline-only, 1 on blocking
@@ -324,20 +523,31 @@ def run(root: Path, *, changed: bool) -> int:
         )
         return 0
     model = resolve_model_section(root) or {}
+    model_path = _resolve_model_path(root)
     roots = [(root / r).resolve() for r in resolve_tool_roots(root, "design_gate")]
     modules, graph = build_module_graph(Scope.FULL, roots)
-    changed_paths = (
-        set(
+    if paths is not None:
+        changed_paths = set(paths)
+    elif changed:
+        changed_paths = set(
             added_or_moved_files(
                 repo_root=root, base_branch=load_config(root).base_branch
             )
         )
-        if changed
-        else set()
+    else:
+        changed_paths = set()
+    strict = _gate_strict(root)
+    validation = _validate_gate_table(gate, model, strict=strict)
+    findings = edge_findings(
+        model, modules, graph, changed_paths=changed_paths, model_path=model_path
     )
-    findings = edge_findings(model, modules, graph, changed_paths=changed_paths)
-    findings += composes_findings(model, modules, graph, changed_paths=changed_paths)
-    findings += classified_findings(model, modules)
+    findings += composes_findings(
+        model, modules, graph, changed_paths=changed_paths, model_path=model_path
+    )
+    findings += classified_findings(
+        model, modules, changed_paths=changed_paths, model_path=model_path
+    )
+    findings += validation
     findings.sort(key=lambda f: (f.path, f.message))
     blocking = [f for f in findings if f.severity is Severity.HIGH]
     write_log(
@@ -348,6 +558,19 @@ def run(root: Path, *, changed: bool) -> int:
         scope=Scope.CHANGED if changed else Scope.FULL,
     )
     return 1 if blocking else 0
+
+
+def _gate_strict(root: Path) -> bool:
+    """Read ``[tool.forge.design_gate].strict`` (default True).
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        True when validation failures are blocking, False for REVIEW.
+    """
+    section = read_tool_forge_section(root, "design_gate")
+    return bool(section.get("strict", True))
 
 
 def main() -> int:
@@ -370,8 +593,18 @@ def main() -> int:
         action="store_true",
         help="only findings in added/moved paths refuse; older ones are listed",
     )
+    parser.add_argument(
+        "--paths",
+        nargs="*",
+        default=None,
+        metavar="PATH",
+        help=(
+            "explicit changed-path set (e.g. staged files); overrides the "
+            "git-derived added/moved set"
+        ),
+    )
     args = parser.parse_args()
-    return run(repo_root(), changed=args.changed)
+    return run(repo_root(), changed=args.changed, paths=args.paths)
 
 
 if __name__ == "__main__":
