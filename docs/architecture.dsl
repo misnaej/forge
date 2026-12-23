@@ -50,6 +50,8 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         commit_gate -> setup_foundation "all commit-gate modules import config, git utils, logging"
         commit_gate -> pr_release "dispatcher shells out to PR/release CLIs"
         commit_gate -> backlog_planning "dispatcher and steps import backlog/intake state"
+        pr_release -> setup_foundation "PR modules import config, repo plumbing, run context"
+        pr_release -> backlog_planning "PR modules read intake, continuation and write-access state"
         audit_common -> config_shared "imports"
         audit_suite -> audit_common "imports"
         audit_suite -> config_shared "imports"

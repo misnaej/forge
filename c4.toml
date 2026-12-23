@@ -172,7 +172,7 @@ name = "PR workflow"
 container = "PR & release"
 technology = "Python + gh"
 description = "Publishes and tends a PR: create, wrap-up compose and post, squash message, review comments, watch, evidence and plan freshness"
-modules = ["forge.pr_create", "forge.pr_plan", "forge.pr_evidence", "forge.pr_wrapup", "forge.pr_wrapup_compose", "forge.pr_squash_comment", "forge.pr_delta", "forge.pr_review_comments", "forge.pr_watch", "forge.pr_watch_log", "forge.gh_comments"]
+modules = ["forge.pr_create", "forge.pr_plan", "forge.pr_evidence", "forge.pr_wrapup", "forge.pr_wrapup_compose", "forge.pr_squash_comment", "forge.pr_delta", "forge.pr_review_comments", "forge.pr_watch", "forge.pr_watch_comments", "forge.pr_watch_log", "forge.gh_comments"]
 
 [[component]]
 tags = ["component"]
@@ -244,7 +244,7 @@ source = "Installers"
 destination = "Doc generators"
 description = "bootstrap runs generators"
 
-# Import-graph edges the Audit suite and dispatcher have on shared seams
+# Import-graph edges between containers, on shared seams
 # and foundation modules — declared so the design gate can see them.
 [[relationship]]
 source = "Commit gate"
@@ -270,6 +270,16 @@ description = "dispatcher shells out to PR/release CLIs"
 source = "Commit gate"
 destination = "Backlog & planning"
 description = "dispatcher and steps import backlog/intake state"
+
+[[relationship]]
+source = "PR & release"
+destination = "Setup & foundation"
+description = "PR modules import config, repo plumbing, run context"
+
+[[relationship]]
+source = "PR & release"
+destination = "Backlog & planning"
+description = "PR modules read intake, continuation and write-access state"
 
 # Design gate — what the code must do to stay consistent with the model
 # above. Hosted here so forge dogfoods its own opt-in design_gate step; the

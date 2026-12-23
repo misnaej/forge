@@ -103,6 +103,7 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.audit_agents].reporter_with_artifact_agents` | `[]` |
 | `[tool.forge.audit_agents].exclude` | `[]` |
 | `[tool.forge.pr].docs_only_globs` | `[]` |
+| `[tool.forge.pr].watch_ignore_authors` | `[]` |
 | `[tool.forge.plan_check].hub_paths` | `[]` |
 | `[tool.forge.plan_check].track_order` | `{category_precedence = ["security", "bug", "docs", "feature", "housekeeping"], count = "desc", newest = "desc"}` |
 | `[tool.forge.smart_test].paths` | source_dirs + test_dirs |
@@ -252,6 +253,7 @@ extra directories, or `parts` when it needs fewer. `forge-config --list` shows t
 | Key | What it does | Set it when |
 |---|---|---|
 | `docs_only_globs` | Extra globs a PR diff may consist entirely of and still take the `/forge-pr` docs-only light path (skip design/security reporters + strict whole-tree pre-commit; run path-relevant gates only). Additive to the built-in `*.md` / `*.rst` / `*.txt` set; high-blast-radius paths (`agents/`, `skills/`, `claude-hooks/`, `.claude/`, `.github/workflows/`, configs) always force the full round. | Your repo keeps prose in another doc format (e.g. `*.adoc`). |
+| `watch_ignore_authors` | GitHub logins whose PR comments and approvals `forge-pr-watch await` logs (so `digest` shows them) but never exits on. `name` and `name[bot]` are the same author, so a person or a review bot sharing the name is muted too. Matches by author only, since anyone can paste a marker into a comment. | Your CI comments on PRs and ends every wait (e.g. `["github-actions"]`). |
 
 Glob semantics: matching is `fnmatch`, where `*` crosses `/` — so
 `*.md` already covers nested paths, but a directory glob like

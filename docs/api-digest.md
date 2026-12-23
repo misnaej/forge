@@ -2010,10 +2010,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_check_gh_auth(failures: list[str]) -> None` _(internal)_ — Append a failure when gh auth is not logged in.
 - `_check_pr_view(repo: str, pr: int, failures: list[str]) -> None` _(internal)_ — Parse one full gh pr view and append failures for missing signals.
 - `class PollOutcome` — One poll's alerts plus the state the loop decides from.
-- `_is_forge_comment(comment: dict[str, object]) -> bool` _(internal)_ — Return whether *comment* is one forge posted itself.
 - `_review_feedback(repo: str, pr: int) -> list[dict[str, object]]` _(internal)_ — Return inline review comments and review bodies, comment-shaped.
-- `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, extra: Sequence[dict[str, object]] = ()) -> list[str]` _(internal)_ — Return alerts for comments not seen on an earlier poll.
-- `_poll_once(repo: str, pr: int, seen_comments: set[str], *, first_poll: bool) -> PollOutcome` _(internal)_ — Run one poll cycle over all five signals.
+- `_all_comments(view: dict[str, object]) -> list[dict[str, object]]` _(internal)_ — Return the comment rows a view carries.
+- `_take_fresh(comments: Sequence[dict[str, object]], seen: set[str]) -> list[dict[str, object]]` _(internal)_ — Return the *comments* not in *seen*, and add all of them to it.
+- `_ignored_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return record-only lines for an ignored author's comments and approvals.
+- `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return alerts for comments and approvals not seen on an earlier poll.
+- `_poll_once(repo: str, pr: int, seen_comments: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> PollOutcome` _(internal)_ — Run one poll cycle over all five signals.
 - `_stack_parent(repo: str, base_ref: str) -> bool` _(internal)_ — Return whether *base_ref* is another open PR's head branch.
 - `_state_alerts(pr: int, view: dict[str, object], *, stack_child: bool = False) -> list[str]` _(internal)_ — Return alerts for the PR's state and mergeable fields.
 - `_one_line(text: str) -> str` _(internal)_ — Flatten a GitHub-supplied string to one printable line.
@@ -2024,11 +2026,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_acquire_watch_lock(lock_path: Path) -> bool` _(internal)_ — Take the single-instance lock for a PR wait, reclaiming a stale one.
 - `_release_watch_lock(lock_path: Path) -> None` _(internal)_ — Release the lock if this process still holds it.
 - `_nothing_happened(pr: int, seconds: float, polls: int, failed_polls: int, detail: str = '') -> str` _(internal)_ — Render the bound-expired line, telling a blind wait from a quiet one.
-- `await_events(repo: str, pr: int, window: tuple[int, int], log_path: Path, counters: dict[str, int] | None = None) -> tuple[int, list[str]]` — Poll until something happens that a session must hear, then stop.
+- `class WatchRun` — What one watch carries across its windows.
+- `await_events(repo: str, pr: int, window: tuple[int, int], log_path: Path, run: WatchRun | None = None) -> tuple[int, list[str]]` — Poll until something happens that a session must hear, then stop.
 - `_args_valid(args: argparse.Namespace) -> bool` _(internal)_ — Report whether the wait's own numbers can produce a wait at all.
 - `_resolve_target(args: argparse.Namespace) -> tuple[Path, str, int] | None` _(internal)_ — Resolve the checkout, repo slug and PR this wait is for.
 - `cmd_await(args: argparse.Namespace) -> int` — Wait for the first event on a PR worth telling a session about.
-- `_watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -> int` _(internal)_ — Wait in windows until something happens, or the total runs out.
+- `_watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path, *, policy: CommentPolicy = _DEFAULT_POLICY) -> int` _(internal)_ — Wait in windows until something happens, or the total runs out.
 - `_deliver(lines: list[str]) -> None` _(internal)_ — Write the watch's result to stdout, as quoted data.
 - `cmd_digest(args: argparse.Namespace) -> int` — Report what past waits logged, including what never woke a session.
 - `_prune_settled_logs(root: Path, logs: list[Path]) -> None` _(internal)_ — Delete the log and cursor of every PR that has merged or closed.
@@ -2036,6 +2039,26 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `cmd_stack(args: argparse.Namespace) -> int` — List the open-PR stack in dependency order with per-PR state.
 - `_build_parser() -> argparse.ArgumentParser` _(internal)_ — The CLI surface.
 - `main(argv: Sequence[str] | None = None) -> int` — Entry point for ``forge-pr-watch``.
+
+## `forge.pr_watch_comments`
+
+> _Which PR comments may wake a wait, and how a waking one is described._
+
+- `normalise_login(login: str) -> str` — Fold a login so every spelling GitHub uses for one account is equal.
+- `comment_author(comment: dict[str, object]) -> str` — Return a comment's author login as GitHub spelled it.
+- `_forge_marker(comment: dict[str, object]) -> str | None` _(internal)_ — Find the forge marker a comment's body carries.
+- `_no_lookup(_login: str) -> bool | None` _(internal)_ — Answer "unknown", for a policy with no repository to ask.
+- `class CommentPolicy` — Decides which comments are nobody's review.
+  - `can_write(self, comment: dict[str, object]) -> bool | None` — Return whether the author can write to the repository.
+  - `is_forge(self, comment: dict[str, object]) -> bool` — Return whether *comment* is one forge posted itself.
+  - `is_ignored(self, comment: dict[str, object]) -> bool` — Return whether the consumer asked not to be woken by this author.
+- `_repo_runner(repo: str) -> Callable[..., str | None]` _(internal)_ — Return a ``gh api`` runner bound to *repo* instead of the checkout.
+- `load_policy(root: Path, repo: str) -> CommentPolicy` — Build the policy for one wait from the checkout's config.
+- `_who(comment: dict[str, object], note: str = '') -> str` _(internal)_ — Name a comment's author and their association, for an alert line.
+- `describe_comments(comments: Sequence[dict[str, object]]) -> str` — Name who wrote *comments*, for the line that ends a wait.
+- `is_approval(comment: dict[str, object]) -> bool` — Return whether *comment* is a review that approves the PR.
+- `describe_approval(approval: dict[str, object], *, can_write: bool | None, head: str) -> str` — Say who approved which commit, and whether that settles anything.
+- `_short(commit: str) -> str` _(internal)_ — Abbreviate a commit id for an alert line.
 
 ## `forge.pr_watch_log`
 

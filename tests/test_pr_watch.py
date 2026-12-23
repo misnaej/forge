@@ -24,6 +24,7 @@ import pytest
 
 from forge import pr_watch, pr_watch_log, run_context
 from forge.gh_comments import SQUASH_MARKER, WRAPUP_MARKER
+from forge.pr_watch_comments import CommentPolicy
 
 
 if TYPE_CHECKING:
@@ -107,7 +108,13 @@ class _ScriptedPolls:
         self.first_polls: list[bool] = []
 
     def __call__(
-        self, _repo: str, _pr: int, _seen: set[str], *, first_poll: bool
+        self,
+        _repo: str,
+        _pr: int,
+        _seen: set[str],
+        *,
+        first_poll: bool,
+        **_kw: object,
     ) -> pr_watch.PollOutcome:
         """Return the next scripted outcome.
 
@@ -116,6 +123,7 @@ class _ScriptedPolls:
             _pr: PR number, ignored.
             _seen: Comment identities, ignored.
             first_poll: Recorded for the test to read.
+            **_kw: The comment policy, ignored.
 
         Returns:
             The next outcome.
@@ -931,10 +939,12 @@ def test_an_inline_review_comment_alerts_though_no_issue_comment_is_new(
 def test_a_review_body_alerts_and_an_empty_review_does_not(
     review_world: _ReviewWorld,
 ) -> None:
-    """A submitted review with text is feedback; an approval with none is not.
+    """A submitted review with text is feedback; a bare COMMENTED wrapper is not.
 
     EXPECTED BEHAVIOR: a review with an empty body and one with only
-    whitespace leave the poll quiet; a review with text raises one alert.
+    whitespace (neither approving) leave the poll quiet; a review with text
+    raises one alert. An empty-body approval is the exception, covered by
+    the approval tests below.
     """
     review_world.news(first_poll=True)
     review_world.reviews = [_review_row(1, ""), _review_row(2, "  \n")]
@@ -1016,7 +1026,7 @@ def test_review_rows_obey_the_marker_and_write_access_rule(
 ) -> None:
     """Forge's own review row is filtered; a stranger pasting the marker is not.
 
-    SCENARIO: ``_is_forge_comment`` needs marker AND write access. The new
+    SCENARIO: ``CommentPolicy.is_forge`` needs marker AND write access. The
     rows must carry ``authorAssociation`` through for that to hold.
 
     EXPECTED BEHAVIOR: marker + OWNER stays quiet; marker + NONE alerts;
@@ -1519,7 +1529,13 @@ class _CommentPolls:
         self.first_polls: list[bool] = []
 
     def __call__(
-        self, _repo: str, pr: int, seen: set[str], *, first_poll: bool
+        self,
+        _repo: str,
+        pr: int,
+        seen: set[str],
+        *,
+        first_poll: bool,
+        **_kw: object,
     ) -> pr_watch.PollOutcome:
         """Poll the comment signal only.
 
@@ -1528,6 +1544,7 @@ class _CommentPolls:
             pr: PR number.
             seen: Comment identities, updated by the signal.
             first_poll: Whether this poll is the baseline.
+            **_kw: The comment policy, ignored.
 
         Returns:
             An outcome carrying whatever the comment signal raised.
@@ -1730,7 +1747,7 @@ def test_cmd_await_prints_the_event_to_stdout_and_returns_its_code(
     seen: list[tuple[object, ...]] = []
 
     def fake_await(*args: object, **_kw: object) -> tuple[int, list[str]]:
-        seen.append(args)
+        seen.append(args[:4])
         return pr_watch.EXIT_OK, ["PR #9 MERGED"]
 
     monkeypatch.setattr(pr_watch, "await_events", fake_await)
@@ -1907,7 +1924,7 @@ class _ScriptedWindows:
         _pr: int,
         window: tuple[int, int],
         _log: Path,
-        counters: dict[str, int] | None = None,
+        run: pr_watch.WatchRun,
     ) -> tuple[int, list[str]]:
         """Replay the next result.
 
@@ -1916,8 +1933,8 @@ class _ScriptedWindows:
             _pr: Ignored.
             window: This window's ``(interval, bound)``; the bound is recorded.
             _log: Ignored.
-            counters: Poll counters, accepted so ``_watch_until`` can pass
-                them; a scripted window records one quiet poll per bound.
+            run: The watch, handed over by ``_watch_until``; a scripted
+                window records one quiet poll per bound.
 
         Returns:
             The next scripted ``(code, lines)``.
@@ -1927,8 +1944,7 @@ class _ScriptedWindows:
         code, lines = self._results[len(self.bounds) - 1]
         if code == pr_watch.EXIT_TIMEOUT:
             self._clock.now += bound
-            if counters is not None:
-                counters["polls"] = counters.get("polls", 0) + 1
+            run.polls += 1
         return code, lines
 
 
@@ -2147,7 +2163,7 @@ def test_watch_until_totals_failed_polls_across_windows(
     """#1080: the final give-up line totals failed polls across every window.
 
     MOCK SETUP: ``await_events`` faked to time out each window while
-    recording two polls, one failed, in the counters; bound 10, total 25
+    recording two polls, one failed, on the shared run; bound 10, total 25
     so exactly two windows run.
 
     EXPECTED BEHAVIOR: ``EXIT_TIMEOUT``, stdout line carries "1 of 2 poll(s)
@@ -2160,12 +2176,11 @@ def test_watch_until_totals_failed_polls_across_windows(
         _pr: int,
         window: tuple[int, int],
         _log: Path,
-        counters: dict[str, int] | None = None,
+        run: pr_watch.WatchRun,
     ) -> tuple[int, list[str]]:
         fake_clock.now += window[1]
-        if counters is not None:
-            counters["polls"] = counters.get("polls", 0) + 2
-            counters["failed_polls"] = counters.get("failed_polls", 0) + 1
+        run.polls += 2
+        run.failed_polls += 1
         return pr_watch.EXIT_TIMEOUT, []
 
     monkeypatch.setattr(pr_watch, "await_events", fake_await)
@@ -2267,65 +2282,6 @@ _SQUASH_COMMENT = {
 }
 
 
-def _stranger_marker_comment(association: str) -> dict[str, object]:
-    """Build a marker-carrying comment from an author without write access.
-
-    Args:
-        association: The ``authorAssociation`` the comment claims.
-
-    Returns:
-        A comment pasting forge's wrap-up marker.
-    """
-    return {
-        "id": f"spoof-{association}",
-        "body": f"{WRAPUP_MARKER}\nlooks official",
-        "authorAssociation": association,
-    }
-
-
-@pytest.mark.parametrize(
-    ("comment", "is_forge"),
-    [
-        pytest.param(_WRAPUP_COMMENT, True, id="wrapup-marker"),
-        pytest.param(_SQUASH_COMMENT, True, id="squash-marker"),
-        pytest.param(_HUMAN_COMMENT, False, id="plain-human-comment"),
-        pytest.param(_stranger_marker_comment("NONE"), False, id="spoof-none"),
-        pytest.param(
-            _stranger_marker_comment("CONTRIBUTOR"), False, id="spoof-contributor"
-        ),
-    ],
-)
-def test_is_forge_comment_needs_a_marker_and_a_write_access_author(
-    comment: dict[str, object], *, is_forge: bool
-) -> None:
-    """Behavior test: a marker alone never makes a comment forge's.
-
-    A PR comment is world-writable, so on a marker alone any passer-by could
-    paste the invisible string and silence their own comment; the alert would
-    never fire and nobody would know one was due. A stranger's comment is
-    precisely what the signal is for, so the spoof rows must stay loud.
-
-    Args:
-        comment: One ``gh pr view`` comment entry.
-        is_forge: Whether it must be classified as forge's own.
-    """
-    assert pr_watch._is_forge_comment(comment) is is_forge
-
-
-def test_is_forge_comment_ignores_a_human_quoting_a_markers_visible_prose() -> None:
-    """Behavior test (spoof guard): quoted prose never silences a reviewer.
-
-    The match is on the HTML marker nobody types by hand. A reviewer who
-    quotes the wrap-up's heading or the squash message's wording must still
-    wake the wait, or quoting would be a way to hide a comment.
-    """
-    quoted = {
-        "id": "quoting-human",
-        "body": "Re your '## PR Wrap-up' and 'squash-merge message' — please redo.",
-    }
-    assert pr_watch._is_forge_comment(quoted) is False
-
-
 def test_comment_alerts_count_only_the_human_comment_among_forge_ones() -> None:
     """Behavior test: forge's bookkeeping neither alerts nor enters the cursor.
 
@@ -2340,9 +2296,328 @@ def test_comment_alerts_count_only_the_human_comment_among_forge_ones() -> None:
     assert len(alerts) == 1
     assert "1 new comment" in alerts[0]
     assert "1 total" in alerts[0]
+    assert "unknown (association unknown)" in alerts[0]
     assert seen == {"human-1"}
     forge_only = {"comments": [_WRAPUP_COMMENT, _SQUASH_COMMENT]}
     assert pr_watch._comment_alerts(5, forge_only, set(), first_poll=False) == []
+
+
+# ---------------------------------------------------------------------------
+# A configured ignored author is logged, never waking
+# ---------------------------------------------------------------------------
+
+_IGNORED = CommentPolicy(ignored_authors=frozenset({"ci-bot"}))
+
+
+def _issue_comment_by(
+    comment_id: str, login: str, association: str = "NONE", body: str = "build ok"
+) -> dict[str, object]:
+    """Build an issue comment in ``gh pr view`` shape.
+
+    Args:
+        comment_id: The comment id.
+        login: Author login.
+        association: The ``authorAssociation`` it claims.
+        body: Comment text.
+
+    Returns:
+        A ``gh pr view`` comment-shaped dict.
+    """
+    return {
+        "id": comment_id,
+        "body": body,
+        "author": {"login": login},
+        "authorAssociation": association,
+    }
+
+
+def _poll_with(
+    world: _ReviewWorld, *, first_poll: bool = False
+) -> pr_watch.PollOutcome:
+    """Run one real poll under the ignore policy.
+
+    Args:
+        world: The faked PR.
+        first_poll: Whether this is the baseline poll.
+
+    Returns:
+        The poll outcome.
+    """
+    return pr_watch._poll_once(
+        "o/r", 9, world.seen, first_poll=first_poll, policy=_IGNORED
+    )
+
+
+def _add_ignored_comment(world: _ReviewWorld, kind: str, comment_id: int) -> None:
+    """Add a comment by the ignored author, as an issue or inline comment.
+
+    Args:
+        world: The faked PR.
+        kind: ``"issue"`` or ``"inline"``.
+        comment_id: Numeric id, unique per comment.
+    """
+    if kind == "issue":
+        world.issue_comments.append(_issue_comment_by(str(comment_id), "ci-bot"))
+    else:
+        world.inline.append(
+            _review_row(
+                comment_id,
+                "build ok",
+                user={"login": "ci-bot"},
+                author_association="NONE",
+            )
+        )
+
+
+@pytest.mark.parametrize("kind", ["issue", "inline"])
+def test_an_ignored_authors_comment_is_logged_but_never_wakes(
+    review_world: _ReviewWorld, kind: str
+) -> None:
+    """Behavior test: an ignored author's comment is record-only.
+
+    SCENARIO: a consumer's CI account comments on the PR, as an issue
+    comment or an inline review comment.
+
+    MOCK SETUP: real ``_poll_once`` over a faked gh; policy ignores
+    ``ci-bot``; baseline poll first.
+
+    EXPECTED BEHAVIOR: ``waking`` is empty; ``alerts`` holds one line naming
+    the author and the config key that silenced it.
+
+    Args:
+        kind: Which collection the comment arrives in.
+    """
+    _poll_with(review_world, first_poll=True)
+    _add_ignored_comment(review_world, kind, 5)
+    outcome = _poll_with(review_world)
+    assert outcome.waking == []
+    assert len(outcome.alerts) == 1
+    assert "ci-bot" in outcome.alerts[0]
+    assert "watch_ignore_authors" in outcome.alerts[0]
+
+
+@pytest.mark.parametrize("kind", ["issue", "inline"])
+def test_an_ignored_authors_comment_on_the_baseline_poll_raises_no_alert(
+    review_world: _ReviewWorld, kind: str
+) -> None:
+    """Behavior test: the baseline poll announces no conversation, ignored or not.
+
+    Args:
+        kind: Which collection the comment is in.
+    """
+    _add_ignored_comment(review_world, kind, 5)
+    outcome = _poll_with(review_world, first_poll=True)
+    assert outcome.alerts == []
+    assert outcome.waking == []
+
+
+@pytest.mark.parametrize(
+    ("issue_comment", "inline"),
+    [
+        pytest.param(None, _review_row(301, "please rename"), id="inline-reviewer"),
+        pytest.param(
+            {"id": "ghost", "body": "please fix", "author": None},
+            None,
+            id="deleted-account",
+        ),
+    ],
+)
+def test_a_reviewer_still_wakes_the_wait_while_an_ignore_list_is_set(
+    review_world: _ReviewWorld,
+    issue_comment: dict[str, object] | None,
+    inline: dict[str, object] | None,
+) -> None:
+    """Behavior test: ignoring one author never mutes anybody else.
+
+    EXPECTED BEHAVIOR: under a non-empty ignore list, an inline comment by
+    another author and a comment with no readable author each wake the wait.
+
+    Args:
+        issue_comment: The issue comment that arrives, if any.
+        inline: The inline review comment that arrives, if any.
+    """
+    _poll_with(review_world, first_poll=True)
+    if issue_comment is not None:
+        review_world.issue_comments.append(issue_comment)
+    if inline is not None:
+        review_world.inline.append(inline)
+    assert len(_poll_with(review_world).waking) == 1
+
+
+def test_a_real_comment_beside_an_ignored_one_wakes_without_naming_the_ignored(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: waking text never names the account the consumer muted.
+
+    EXPECTED BEHAVIOR: ``waking`` holds one line naming the reviewer and
+    nothing of ``ci-bot``; ``alerts`` carries both lines.
+    """
+    _poll_with(review_world, first_poll=True)
+    review_world.issue_comments = [
+        _issue_comment_by("1", "ci-bot"),
+        _issue_comment_by("2", "alice", body="please rename this"),
+    ]
+    outcome = _poll_with(review_world)
+    assert len(outcome.waking) == 1
+    assert "alice" in outcome.waking[0]
+    assert "ci-bot" not in outcome.waking[0]
+    assert len(outcome.alerts) == 2
+    assert any("ci-bot" in line for line in outcome.alerts)
+
+
+def test_two_ignored_arrivals_on_separate_polls_render_different_lines(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the running total keeps the digest's text dedup from dropping one.
+
+    EXPECTED BEHAVIOR: the second arrival's line differs from the first's.
+    """
+    _poll_with(review_world, first_poll=True)
+    _add_ignored_comment(review_world, "issue", 1)
+    first = _poll_with(review_world).alerts
+    _add_ignored_comment(review_world, "issue", 2)
+    second = _poll_with(review_world).alerts
+    assert len(first) == len(second) == 1
+    assert first != second
+
+
+def test_a_forge_comment_by_an_ignored_author_raises_no_alert_at_all(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: forge's own bookkeeping is neither waking nor logged as ignored.
+
+    SCENARIO: the forge account is also listed as ignored; its marked,
+    write-association comment is forge's and needs no ignored-author line.
+    """
+    _poll_with(review_world, first_poll=True)
+    review_world.issue_comments = [
+        {
+            "id": "wrapup",
+            "body": f"wrap-up {WRAPUP_MARKER}",
+            "author": {"login": "ci-bot"},
+            "authorAssociation": "OWNER",
+        }
+    ]
+    assert _poll_with(review_world).alerts == []
+
+
+def test_await_with_only_an_ignored_comment_runs_to_the_bound_and_logs_it(
+    tmp_path: Path, review_world: _ReviewWorld, fake_clock: _FakeTime
+) -> None:
+    """Behavior test: an ignored arrival ends no wait but reaches the log.
+
+    SCENARIO: wait 1 baselines an empty PR. The ignored account comments
+    between waits. Wait 2 must time out rather than wake.
+
+    MOCK SETUP: real ``_poll_once`` over a faked gh, real log in tmp, fake
+    clock.
+
+    EXPECTED BEHAVIOR: both waits return ``EXIT_TIMEOUT``; the log holds the
+    ignored-author line.
+    """
+    log = tmp_path / "pr_watch_9.log"
+    window = (_INTERVAL, _INTERVAL)
+    code, _ = pr_watch.await_events("o/r", 9, window, log, pr_watch.WatchRun(_IGNORED))
+    assert code == pr_watch.EXIT_TIMEOUT
+    _add_ignored_comment(review_world, "issue", 1)
+    code, lines = pr_watch.await_events(
+        "o/r", 9, window, log, pr_watch.WatchRun(_IGNORED)
+    )
+    assert code == pr_watch.EXIT_TIMEOUT
+    assert not any("ci-bot" in line for line in lines)
+    logged = log.read_text(encoding="utf-8")
+    assert "ci-bot" in logged
+    assert "watch_ignore_authors" in logged
+
+
+def _configure_ignore_authors(root: Path, value: str) -> None:
+    """Write a ``pyproject.toml`` holding ``watch_ignore_authors``.
+
+    Args:
+        root: Repo root.
+        value: The TOML literal assigned to the key.
+    """
+    (root / "pyproject.toml").write_text(
+        f"[tool.forge.pr]\nwatch_ignore_authors = {value}\n", encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    "value", ['"ci-bot"', '["ci-bot", 3]'], ids=["bare-string", "non-string-entry"]
+)
+def test_cmd_await_refuses_a_malformed_ignore_list_before_waiting(
+    watch_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: str,
+) -> None:
+    """Behavior test: a bad ``watch_ignore_authors`` refuses, naming the key.
+
+    MOCK SETUP: arming and the wait fail the test if reached; health dir
+    pinned into tmp.
+
+    EXPECTED BEHAVIOR: ``EXIT_REFUSED``, the key named on stderr, and no
+    lock file taken.
+
+    Args:
+        value: The malformed TOML value.
+    """
+    monkeypatch.setenv("FORGE_CODE_HEALTH_DIR", str(watch_repo / "health"))
+    _configure_ignore_authors(watch_repo, value)
+    monkeypatch.setattr(
+        pr_watch, "arming_check", lambda *_a, **_k: pytest.fail("armed")
+    )
+    monkeypatch.setattr(
+        pr_watch, "await_events", lambda *_a, **_k: pytest.fail("waited")
+    )
+    assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_REFUSED
+    assert "watch_ignore_authors" in capsys.readouterr().err
+    assert not pr_watch_log.watch_lock_path(watch_repo, 9).exists()
+
+
+def test_cmd_await_hands_the_configured_authors_to_the_wait(
+    watch_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior test: the configured list reaches ``_watch_until`` normalised.
+
+    EXPECTED BEHAVIOR: the policy handed on ignores ``ci-bot`` however the
+    config spelled it.
+    """
+    monkeypatch.setenv("FORGE_CODE_HEALTH_DIR", str(watch_repo / "health"))
+    _configure_ignore_authors(watch_repo, '["CI-Bot[bot]"]')
+    monkeypatch.setattr(pr_watch, "arming_check", lambda *_a, **_k: [])
+    policies: list[CommentPolicy] = []
+
+    def fake_watch(*_a: object, policy: CommentPolicy, **_k: object) -> int:
+        policies.append(policy)
+        return pr_watch.EXIT_OK
+
+    monkeypatch.setattr(pr_watch, "_watch_until", fake_watch)
+    assert pr_watch.cmd_await(_await_args()) == pr_watch.EXIT_OK
+    assert [p.ignored_authors for p in policies] == [frozenset({"ci-bot"})]
+
+
+def test_watch_until_forwards_the_policy_to_every_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_clock: _FakeTime
+) -> None:
+    """Behavior test: the policy reaches ``await_events`` in each window.
+
+    EXPECTED BEHAVIOR: one window, called with the very policy given.
+    """
+    received: list[CommentPolicy] = []
+
+    def fake_await(*_a: object) -> tuple[int, list[str]]:
+        run = _a[-1]
+        assert isinstance(run, pr_watch.WatchRun)
+        received.append(run.policy)
+        return pr_watch.EXIT_OK, ["PR #9 MERGED"]
+
+    monkeypatch.setattr(pr_watch, "await_events", fake_await)
+    code = pr_watch._watch_until(
+        _until_args(once=True), "o/r", 9, tmp_path / "w.log", policy=_IGNORED
+    )
+    assert code == pr_watch.EXIT_OK
+    assert received == [_IGNORED]
 
 
 # ---------------------------------------------------------------------------
@@ -2510,3 +2785,156 @@ def test_digest_prune_terminal_prints_no_cleared_line_when_an_unlink_fails(
     assert asked == ["51"]
     assert "cleared" not in capsys.readouterr().out
     assert cursor.exists()
+
+
+# ---------------------------------------------------------------------------
+# An approving review ends the wait, with or without text
+# ---------------------------------------------------------------------------
+
+_SHA = "0123456789abcdef"
+
+
+def _approval(row_id: int, body: str = "", **extra: object) -> dict[str, object]:
+    """Build an APPROVED review row at a fixed commit.
+
+    Args:
+        row_id: The review's numeric id.
+        body: The review text; empty for a bare approval.
+        **extra: Fields overriding the defaults.
+
+    Returns:
+        A REST-shaped review dict.
+    """
+    return _review_row(row_id, body, state="APPROVED", commit_id=_SHA, **extra)
+
+
+def test_an_empty_body_approval_wakes_once_and_names_commit_and_reviewer(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: a bare approval is an event, announced exactly once.
+
+    EXPECTED BEHAVIOR: one waking alert with the 7-char sha, login and
+    association, not worded as a new comment; the next poll is quiet.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1)]
+    outcome = review_world.poll()
+    assert len(outcome.alerts) == 1
+    assert outcome.waking == outcome.alerts
+    line = outcome.alerts[0]
+    assert "approving review at 0123456 " in line
+    assert "do not report the PR as approved" in line
+    assert "reviewer" in line
+    assert "OWNER" in line
+    assert "new comment" not in line
+    assert review_world.news() == []
+
+
+def test_an_approval_with_text_points_at_the_text(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: approval text is flagged as something to read.
+
+    EXPECTED BEHAVIOR: one alert saying the approval carries text.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1, "LGTM, one nit")]
+    alerts = review_world.news()
+    assert len(alerts) == 1
+    assert "approving review at 0123456" in alerts[0]
+    assert "carries text" in alerts[0]
+
+
+def test_a_writers_approval_of_the_current_head_tells_the_session_it_is_approved(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the poll passes permission and ``headRefOid`` to the line.
+
+    EXPECTED BEHAVIOR: a writer's approval at the head ``abc`` is announced as
+    approved; nothing in the poll can say so without both inputs.
+    """
+    policy = CommentPolicy(is_writer=lambda _login: True)
+    pr_watch._poll_once("o/r", 9, review_world.seen, first_poll=True, policy=policy)
+    review_world.reviews = [
+        _review_row(1, "", state="APPROVED", commit_id="abc"),
+    ]
+    outcome = pr_watch._poll_once(
+        "o/r", 9, review_world.seen, first_poll=False, policy=policy
+    )
+    assert len(outcome.alerts) == 1
+    assert "tell the user the PR is approved" in outcome.alerts[0]
+
+
+def test_two_approvals_by_one_reviewer_at_one_commit_make_distinct_alerts(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the text-keyed digest never merges two approvals.
+
+    EXPECTED BEHAVIOR: same reviewer, same commit, different ids on separate
+    polls give two different alert strings.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1)]
+    first = review_world.news()
+    review_world.reviews = [_approval(1), _approval(2)]
+    second = review_world.news()
+    assert len(first) == len(second) == 1
+    assert first != second
+
+
+def test_an_approval_and_a_comment_in_one_poll_raise_two_alerts(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the approval never folds into the comment count.
+
+    EXPECTED BEHAVIOR: two alerts; only the comment line counts "1 new comment".
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1)]
+    review_world.inline = [_review_row(101, "please rename this")]
+    alerts = review_world.news()
+    assert len(alerts) == 2
+    assert sum("approving review at" in a for a in alerts) == 1
+    assert sum("1 new comment" in a for a in alerts) == 1
+
+
+def test_an_approval_present_at_arming_is_baseline_not_news(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: an approval already there when the wait arms is silent.
+
+    EXPECTED BEHAVIOR: the baseline poll is quiet and so is the next one.
+    """
+    review_world.reviews = [_approval(1)]
+    assert review_world.news(first_poll=True) == []
+    assert review_world.news() == []
+
+
+def test_an_ignored_authors_approval_is_record_only(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: an ignored author's approval never wakes the session.
+
+    EXPECTED BEHAVIOR: ``waking`` empty; one record-only line naming the author.
+    """
+    _poll_with(review_world, first_poll=True)
+    review_world.reviews = [
+        _approval(1, user={"login": "ci-bot"}, author_association="NONE")
+    ]
+    outcome = _poll_with(review_world)
+    assert outcome.waking == []
+    assert len(outcome.alerts) == 1
+    assert "ci-bot" in outcome.alerts[0]
+    assert "approving review" not in outcome.alerts[0]
+
+
+def test_an_empty_commented_review_stays_silent(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: only APPROVED rescues an empty review body.
+
+    EXPECTED BEHAVIOR: an empty-body COMMENTED review raises nothing.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_review_row(1, "", state="COMMENTED", commit_id=_SHA)]
+    assert review_world.news() == []
