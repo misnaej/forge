@@ -1,5 +1,5 @@
 bump: patch
 
-- `[tool.forge.pr].watch_ignore_authors`: listed accounts' PR comments no longer end `forge-pr-watch await`
+- `[tool.forge.pr].watch_ignore_authors`: listed accounts' PR comments no longer end `forge-pr-watch await` (#1291)
 - forge's own comments recognised by the author's repo permission, `authorAssociation` only as fallback
 - the watch's exit line names each comment's author, association and forge marker
