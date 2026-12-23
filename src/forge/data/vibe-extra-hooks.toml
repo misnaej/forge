@@ -1,31 +1,26 @@
 # Vibe-only hooks, merged into the generated .vibe/hooks.toml at generation
-# time. session_start covers the plugin-version line on current Vibe; the
-# post_agent entries replace the Claude events older Vibe does not have
-# (SessionStart continuation load / PreCompact state write), so they run
+# time. The post_agent entries replace the Claude events older Vibe does not
+# have (SessionStart continuation load / PreCompact state write), so they run
 # the script directly (post_agent cannot block; strict is forbidden on it)
 # instead of routing through forge-hook-dispatch.
 #
 # Format: [[hooks]] with Vibe-native fields: type, match (agent matcher for
-# post_agent, start-reason matcher for session_start), command, timeout.
-# Commands are repo-relative script paths.
-
-[[hooks]]
-name = "vibe-session-start-plugin-version"
-type = "session_start"
-match = "startup|resume"
-command = "claude-hooks/print_loaded_plugin_version.sh"
-timeout = 5
+# post_agent), command, timeout. Commands name a script in the packaged
+# hooks directory; the generator resolves each to an absolute, shell-quoted
+# path (shlex.quote) so the command resolves in consumer repos too, where no
+# repo-root hooks directory exists. Main-session-only is enforced by
+# match = "main" (Vibe's matcher), never by an in-script agent_name check.
 
 [[hooks]]
 name = "vibe-session-start"
 type = "post_agent"
 match = "main"
-command = "claude-hooks/vibe_session_start.sh"
+command = "vibe_session_start.sh"
 timeout = 10
 
 [[hooks]]
 name = "vibe-continuation-state"
 type = "post_agent"
 match = "main"
-command = "claude-hooks/vibe_continuation_state.sh"
+command = "vibe_continuation_state.sh"
 timeout = 15

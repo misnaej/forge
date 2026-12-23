@@ -9,21 +9,18 @@ from __future__ import annotations
 
 import json
 import tomllib
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
 from forge import gen_vibe_hooks
+from forge.agent_harness import resolve_hooks_base
 from forge.gen_vibe_hooks import (
     generate_vibe_hooks,
     verify_existing_hooks,
     write_vibe_hooks,
 )
 from forge.instruction_files import generated_name
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 _HOOKS_DIR = "${CLAUDE_PLUGIN_ROOT}/claude-hooks"
@@ -217,12 +214,19 @@ def test_unenforced_hooks_reported_never_silently_dropped(plugin_repo: Path) -> 
         "vibe-session-start",
         "vibe-continuation-state",
     }
-    # session_start is informational only (cannot block); its shipped extra
-    # prints the loaded plugin version and runs directly like post_agent.
-    session_start = [
-        e for e in _entries(toml_content) if e.get("event") == "session_start"
-    ]
-    assert {e["name"] for e in session_start} == {"vibe-session-start-plugin-version"}
+    # Extras run their script directly under Vibe's sh -c: commands are
+    # absolute, shell-quoted paths into the packaged hooks dir, and each
+    # keeps match = "main" (the matcher, not the script, limits them to
+    # the main session). The retired session_start plugin-version extra
+    # leaves no session_start entries.
+    hooks_base = resolve_hooks_base()
+    for entry in post_agent:
+        command = entry["command"]
+        assert command.startswith(("'", "/")), command
+        script = Path(command.strip("'")).name
+        assert (hooks_base / script).is_file(), command
+        assert entry.get("match") == "main"
+    assert not [e for e in _entries(toml_content) if e.get("event") == "session_start"]
 
 
 def test_every_entry_routes_through_forge_hook_dispatch_with_roster(
@@ -240,9 +244,10 @@ def test_every_entry_routes_through_forge_hook_dispatch_with_roster(
     for entry in entries:
         command = entry["command"]
         if entry.get("event") in ("post_agent", "session_start"):
-            # Non-blocking Vibe-only extras (post_agent replacements, the
-            # session_start informational line) cannot take strict and run
-            # their script directly — no dispatcher routing.
+            # Non-blocking Vibe-only extras (post_agent replacements) cannot
+            # take strict and run their script directly — no dispatcher
+            # routing. Commands are absolute paths into the packaged hooks
+            # dir, so they resolve in consumer repos too.
             assert not command.startswith("forge-hook-dispatch")
             assert entry.get("strict") in (None, False)
             continue

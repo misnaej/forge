@@ -294,9 +294,9 @@ CLAUDE_PROFILE = HarnessProfile(
 # - pre-tool -> PreToolUse
 # - post-tool -> PostToolUse
 # - subagent done -> post_agent (and .agent_type -> .agent_name)
-# - SessionStart -> session_start on current Vibe (non-blocking; shipped
-#   as an extra entry in vibe-extra-hooks.toml, not via this map); older
-#   Vibe falls back to the post_agent vibe_session_start.sh extra
+# - SessionStart -> none shipped (session_start is non-blocking, so nothing
+#   is wired on it); the post_agent vibe_session_start.sh extra is the
+#   continuation-load mechanism on every Vibe version
 # - PreCompact -> none (doesn't exist in Vibe)
 # - SubagentStart -> none (doesn't exist in Vibe)
 # - Bash matcher -> "re:bash|process_start"
@@ -309,8 +309,8 @@ VIBE_PROFILE = HarnessProfile(
         "post_tool": "PostToolUse",
         "post_agent": "SubagentStop",
         # Vibe has no blocking equivalents for these Claude events:
-        # SessionStart (session_start extra is non-blocking), PreCompact,
-        # SubagentStart
+        # SessionStart is non-blocking so nothing wires on it while
+        # PreCompact and SubagentStart do not exist in Vibe at all.
     },
     tool_matcher_map={
         "re:bash|process_start": "Bash",
@@ -544,9 +544,9 @@ def translate_payload_field(field_name: str, harness_name: str) -> str | None:
 
 
 # Claude hooks with no blocking Vibe equivalent (SessionStart's Vibe
-# session_start is non-blocking and carries only the plugin-version line;
-# PreCompact / SubagentStart / SubagentStop events Vibe does not implement,
-# and post_agent fires after a turn so it cannot block like SubagentStop).
+# session_start is non-blocking; PreCompact / SubagentStart / SubagentStop
+# events Vibe does not implement, and post_agent fires after a turn so it
+# cannot block like SubagentStop).
 # Single source for the generator (which skips them) and the installer
 # (which prints them as unenforced protections).
 UNENFORCED_VIBE_HOOKS: Mapping[str, str] = {
@@ -556,7 +556,7 @@ UNENFORCED_VIBE_HOOKS: Mapping[str, str] = {
     ),
     "caveman_mode.sh": (
         "SessionStart context injection - no blocking Vibe equivalent "
-        "(session_start is non-blocking and prints only the plugin version)"
+        "(session_start is non-blocking)"
     ),
     "load_continuation.sh": (
         "SessionStart context injection - no blocking Vibe equivalent; "
