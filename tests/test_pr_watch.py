@@ -2822,7 +2822,8 @@ def test_an_empty_body_approval_wakes_once_and_names_commit_and_reviewer(
     assert len(outcome.alerts) == 1
     assert outcome.waking == outcome.alerts
     line = outcome.alerts[0]
-    assert "approved at 0123456 " in line
+    assert "approving review at 0123456 " in line
+    assert "do not report the PR as approved" in line
     assert "reviewer" in line
     assert "OWNER" in line
     assert "new comment" not in line
@@ -2840,8 +2841,45 @@ def test_an_approval_with_text_points_at_the_text(
     review_world.reviews = [_approval(1, "LGTM, one nit")]
     alerts = review_world.news()
     assert len(alerts) == 1
-    assert "approved at 0123456" in alerts[0]
+    assert "approving review at 0123456" in alerts[0]
     assert "carries text" in alerts[0]
+
+
+def test_a_writers_approval_of_the_current_head_tells_the_session_it_is_approved(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the poll passes permission and ``headRefOid`` to the line.
+
+    EXPECTED BEHAVIOR: a writer's approval at the head ``abc`` is announced as
+    approved; nothing in the poll can say so without both inputs.
+    """
+    policy = CommentPolicy(is_writer=lambda _login: True)
+    pr_watch._poll_once("o/r", 9, review_world.seen, first_poll=True, policy=policy)
+    review_world.reviews = [
+        _review_row(1, "", state="APPROVED", commit_id="abc"),
+    ]
+    outcome = pr_watch._poll_once(
+        "o/r", 9, review_world.seen, first_poll=False, policy=policy
+    )
+    assert len(outcome.alerts) == 1
+    assert "tell the user the PR is approved" in outcome.alerts[0]
+
+
+def test_two_approvals_by_one_reviewer_at_one_commit_make_distinct_alerts(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the text-keyed digest never merges two approvals.
+
+    EXPECTED BEHAVIOR: same reviewer, same commit, different ids on separate
+    polls give two different alert strings.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1)]
+    first = review_world.news()
+    review_world.reviews = [_approval(1), _approval(2)]
+    second = review_world.news()
+    assert len(first) == len(second) == 1
+    assert first != second
 
 
 def test_an_approval_and_a_comment_in_one_poll_raise_two_alerts(
@@ -2856,7 +2894,7 @@ def test_an_approval_and_a_comment_in_one_poll_raise_two_alerts(
     review_world.inline = [_review_row(101, "please rename this")]
     alerts = review_world.news()
     assert len(alerts) == 2
-    assert sum("approved at" in a for a in alerts) == 1
+    assert sum("approving review at" in a for a in alerts) == 1
     assert sum("1 new comment" in a for a in alerts) == 1
 
 
@@ -2887,7 +2925,7 @@ def test_an_ignored_authors_approval_is_record_only(
     assert outcome.waking == []
     assert len(outcome.alerts) == 1
     assert "ci-bot" in outcome.alerts[0]
-    assert "approved at" not in outcome.alerts[0]
+    assert "approving review" not in outcome.alerts[0]
 
 
 def test_an_empty_commented_review_stays_silent(

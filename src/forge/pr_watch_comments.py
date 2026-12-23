@@ -1,6 +1,6 @@
 """Which PR comments may wake a wait, and how a waking one is described.
 
-:mod:`forge.pr_watch` exits on a new comment because a reviewer is
+:mod:`forge.pr_watch` exits on a comment or approval because a reviewer is
 waiting. Two kinds of comment are nobody's review: the ones forge posts
 itself (wrap-up, squash message) and the ones a consumer's own CI posts.
 Forge can recognise only the first by its markers, so a consumer names
@@ -112,6 +112,19 @@ class CommentPolicy:
     ignored_authors: frozenset[str] = frozenset()
     is_writer: Callable[[str], bool | None] = _no_lookup
 
+    def can_write(self, comment: dict[str, object]) -> bool | None:
+        """Return whether the author can write to the repository.
+
+        Args:
+            comment: One comment-shaped row.
+
+        Returns:
+            The permission's answer; ``None`` without a readable author or
+            permission.
+        """
+        login = comment_author(comment)
+        return self.is_writer(login) if login else None
+
     def is_forge(self, comment: dict[str, object]) -> bool:
         """Return whether *comment* is one forge posted itself.
 
@@ -123,7 +136,8 @@ class CommentPolicy:
         relationship, not access: a ``MEMBER`` may be read-only, and a
         writer may be reported as less. The association is the fallback
         for a caller whose token cannot read permissions; without it,
-        every wrap-up would end that caller's wait.
+        every wrap-up would end that caller's wait. An approval is never
+        forge's, whatever its text quotes.
 
         Args:
             comment: One comment-shaped row.
@@ -131,10 +145,9 @@ class CommentPolicy:
         Returns:
             ``True`` when the comment is forge's own.
         """
-        if _forge_marker(comment) is None:
+        if is_approval(comment) or _forge_marker(comment) is None:
             return False
-        login = comment_author(comment)
-        can_write = self.is_writer(login) if login else None
+        can_write = self.can_write(comment)
         if can_write is not None:
             return can_write
         return str(comment.get("authorAssociation", "")).upper() in _WRITE_ASSOCIATIONS
@@ -206,6 +219,24 @@ def load_policy(root: Path, repo: str) -> CommentPolicy:
     )
 
 
+def _who(comment: dict[str, object], note: str = "") -> str:
+    """Name a comment's author and their association, for an alert line.
+
+    Args:
+        comment: One comment-shaped row.
+        note: Trusted text to add after the association.
+
+    Returns:
+        ``login (ASSOCIATION)``, both flattened, the note inside the brackets.
+    """
+    author = flatten(comment_author(comment) or "unknown", limit=_FIELD_MAX)
+    association = flatten(
+        str(comment.get("authorAssociation") or "association unknown"),
+        limit=_FIELD_MAX,
+    )
+    return f"{author} ({association}{note})"
+
+
 def describe_comments(comments: Sequence[dict[str, object]]) -> str:
     """Name who wrote *comments*, for the line that ends a wait.
 
@@ -221,18 +252,13 @@ def describe_comments(comments: Sequence[dict[str, object]]) -> str:
     """
     parts = []
     for comment in comments[:_MAX_DESCRIBED]:
-        author = flatten(comment_author(comment) or "unknown", limit=_FIELD_MAX)
-        association = flatten(
-            str(comment.get("authorAssociation") or "association unknown"),
-            limit=_FIELD_MAX,
-        )
         marker = _forge_marker(comment)
         note = (
             f", carries {marker} but write access not confirmed"
             if marker is not None
             else ""
         )
-        parts.append(f"{author} ({association}{note})")
+        parts.append(_who(comment, note))
     if len(comments) > _MAX_DESCRIBED:
         parts.append(f"{len(comments) - _MAX_DESCRIBED} more")
     return ", ".join(parts)
@@ -250,27 +276,57 @@ def is_approval(comment: dict[str, object]) -> bool:
     return str(comment.get("state", "")).upper() == "APPROVED"
 
 
-def describe_approval(approval: dict[str, object]) -> str:
-    """Say who approved which commit, for the line that ends a wait.
+def describe_approval(
+    approval: dict[str, object], *, can_write: bool | None, head: str
+) -> str:
+    """Say who approved which commit, and whether that settles anything.
 
-    The commit is named because an approval outlives later pushes. The
-    association is named because anyone may approve a public PR.
+    Anyone may approve a public PR and an approval outlives later pushes,
+    so a bare "approved" would let a session announce a verdict no
+    maintainer gave on the code as it stands.
 
     Args:
         approval: A comment-shaped row :func:`is_approval` accepts.
+        can_write: Whether the reviewer can write to the repository;
+            ``None`` when that could not be read.
+        head: The PR's current head commit; empty when unknown.
 
     Returns:
         One printable fragment; GitHub-supplied fields are flattened.
     """
-    commit = flatten(
-        str(approval.get("commit") or "unknown")[:_SHA_CHARS], limit=_FIELD_MAX
-    )
+    commit = str(approval.get("commit") or "")
+    current = bool(commit) and commit == head
+    if not commit or not head:
+        standing = "unknown whether current"
+    elif current:
+        standing = "current head"
+    else:
+        standing = f"OUTDATED, head is now {_short(head)}"
+    access = {True: "confirmed", False: "DENIED", None: "unknown"}[can_write]
+    if not can_write:
+        counts = "do not report the PR as approved on this alone"
+    elif current:
+        counts = "tell the user the PR is approved; merging stays theirs"
+    else:
+        counts = "tell the user which commit was approved; merging stays theirs"
     text = (
         "; it carries text, read it via /forge-pr-comments"
         if str(approval.get("body") or "").strip()
         else ""
     )
     return (
-        f"approved at {commit} by {describe_comments([approval])}{text}; "
-        "report it — merging stays the user's"
+        f"approving review at {_short(commit)} ({standing}) by "
+        f"{_who(approval)}, write access {access}{text} — {counts}"
     )
+
+
+def _short(commit: str) -> str:
+    """Abbreviate a commit id for an alert line.
+
+    Args:
+        commit: Full commit id; may be empty.
+
+    Returns:
+        A printable prefix, or ``unknown``.
+    """
+    return flatten(commit[:_SHA_CHARS] or "unknown", limit=_FIELD_MAX)

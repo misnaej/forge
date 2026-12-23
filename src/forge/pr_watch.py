@@ -442,7 +442,7 @@ def _ignored_comment_alerts(
     first_poll: bool,
     policy: CommentPolicy = _DEFAULT_POLICY,
 ) -> list[str]:
-    """Return record-only lines for new comments by an ignored author.
+    """Return record-only lines for an ignored author's comments and approvals.
 
     Logged rather than dropped, so ``digest`` still shows that an ignored
     account commented, and a reviewer bot muted by mistake is found.
@@ -469,7 +469,7 @@ def _ignored_comment_alerts(
         return []
     return [
         (
-            f"PR #{pr}: {len(fresh)} comment(s) by ignored author(s), "
+            f"PR #{pr}: {len(fresh)} comment(s) or approval(s) by ignored author(s), "
             f"{len(seen)} total — from {describe_comments(fresh)}; "
             "[tool.forge.pr].watch_ignore_authors keeps these from ending the wait"
         )
@@ -520,7 +520,14 @@ def _comment_alerts(
     )
     if first_poll:
         return []
-    alerts = [f"PR #{pr} {describe_approval(c)}" for c in fresh if is_approval(c)]
+    head = str(view.get("headRefOid") or "")
+    # The total keeps two arrivals distinct for the text-keyed `digest`.
+    alerts = [
+        f"PR #{pr}: {describe_approval(c, can_write=policy.can_write(c), head=head)} "
+        f"({len(seen)} total)"
+        for c in fresh
+        if is_approval(c)
+    ]
     comments = [c for c in fresh if not is_approval(c)]
     if comments:
         alerts.append(
@@ -584,8 +591,8 @@ def _poll_once(
     waking = [
         *_state_alerts(pr, view, stack_child=stack_child),
         *_ci_alerts(repo, pr, stack_child=stack_child, base_ref=base_ref),
-        # Reviewer comments wake the session: FOUNDATION §6 lists them as
-        # an exit event. The policy keeps forge's own and ignored
+        # A reviewer's comment or approval wakes the session: someone is
+        # waiting on it. The policy keeps forge's own and ignored
         # authors' comments out, and the one-line-per-poll summary keeps
         # a comment storm from burning the wait.
         *_comment_alerts(

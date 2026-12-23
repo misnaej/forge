@@ -399,8 +399,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
     ConfigKey(
         ("tool", "forge", "pr", "watch_ignore_authors"),
         default=[],
-        description="GitHub logins whose PR comments forge-pr-watch await "
-        "logs but never exits on, e.g. the CI account posting summaries. "
+        description="GitHub logins whose PR comments and approvals "
+        "forge-pr-watch await logs but never exits on, e.g. the CI account. "
         "`name` and `name[bot]` are the same author. Every comment by that "
         "account is muted, a review bot sharing it included.",
     ),

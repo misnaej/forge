@@ -2013,7 +2013,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_review_feedback(repo: str, pr: int) -> list[dict[str, object]]` _(internal)_ — Return inline review comments and review bodies, comment-shaped.
 - `_all_comments(view: dict[str, object]) -> list[dict[str, object]]` _(internal)_ — Return the comment rows a view carries.
 - `_take_fresh(comments: Sequence[dict[str, object]], seen: set[str]) -> list[dict[str, object]]` _(internal)_ — Return the *comments* not in *seen*, and add all of them to it.
-- `_ignored_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return record-only lines for new comments by an ignored author.
+- `_ignored_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return record-only lines for an ignored author's comments and approvals.
 - `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return alerts for comments and approvals not seen on an earlier poll.
 - `_poll_once(repo: str, pr: int, seen_comments: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> PollOutcome` _(internal)_ — Run one poll cycle over all five signals.
 - `_stack_parent(repo: str, base_ref: str) -> bool` _(internal)_ — Return whether *base_ref* is another open PR's head branch.
@@ -2049,13 +2049,16 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_forge_marker(comment: dict[str, object]) -> str | None` _(internal)_ — Find the forge marker a comment's body carries.
 - `_no_lookup(_login: str) -> bool | None` _(internal)_ — Answer "unknown", for a policy with no repository to ask.
 - `class CommentPolicy` — Decides which comments are nobody's review.
+  - `can_write(self, comment: dict[str, object]) -> bool | None` — Return whether the author can write to the repository.
   - `is_forge(self, comment: dict[str, object]) -> bool` — Return whether *comment* is one forge posted itself.
   - `is_ignored(self, comment: dict[str, object]) -> bool` — Return whether the consumer asked not to be woken by this author.
 - `_repo_runner(repo: str) -> Callable[..., str | None]` _(internal)_ — Return a ``gh api`` runner bound to *repo* instead of the checkout.
 - `load_policy(root: Path, repo: str) -> CommentPolicy` — Build the policy for one wait from the checkout's config.
+- `_who(comment: dict[str, object], note: str = '') -> str` _(internal)_ — Name a comment's author and their association, for an alert line.
 - `describe_comments(comments: Sequence[dict[str, object]]) -> str` — Name who wrote *comments*, for the line that ends a wait.
 - `is_approval(comment: dict[str, object]) -> bool` — Return whether *comment* is a review that approves the PR.
-- `describe_approval(approval: dict[str, object]) -> str` — Say who approved which commit, for the line that ends a wait.
+- `describe_approval(approval: dict[str, object], *, can_write: bool | None, head: str) -> str` — Say who approved which commit, and whether that settles anything.
+- `_short(commit: str) -> str` _(internal)_ — Abbreviate a commit id for an alert line.
 
 ## `forge.pr_watch_log`
 
