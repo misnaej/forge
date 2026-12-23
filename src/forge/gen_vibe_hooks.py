@@ -400,8 +400,10 @@ def _load_extra_vibe_hooks(hooks_base: Path) -> list[dict]:
     Returns:
         Hook entry dicts in Vibe-native shape (type/match/command/timeout),
         no strict key (forbidden on post_agent). Commands are absolute and
-        shell-quoted with shlex.quote: Vibe runs them via `sh -c`, unlike
-        the dispatcher path, which execs bare argv and must stay unquoted.
+        shell-quoted with shlex.quote: Vibe runs them via `sh -c`. The
+        roster sidecar's guard commands, by contrast, are exec'd as bare
+        argv by forge-hook-dispatch and must stay unquoted — extras never
+        enter the sidecar.
     """
     data = resources.files("forge").joinpath(VIBE_EXTRA_RESOURCE)
     entries = tomllib.loads(data.read_text(encoding="utf-8")).get("hooks", [])

@@ -294,8 +294,9 @@ CLAUDE_PROFILE = HarnessProfile(
 # - pre-tool -> PreToolUse
 # - post-tool -> PostToolUse
 # - subagent done -> post_agent (and .agent_type -> .agent_name)
-# - SessionStart -> session_start on current Vibe (non-blocking); older
-#   Vibe falls back to the post_agent vibe_session_start.sh extra
+# - SessionStart -> none shipped (session_start is non-blocking, so nothing
+#   is wired on it); the post_agent vibe_session_start.sh extra is the
+#   continuation-load mechanism on every Vibe version
 # - PreCompact -> none (doesn't exist in Vibe)
 # - SubagentStart -> none (doesn't exist in Vibe)
 # - Bash matcher -> "re:bash|process_start"
@@ -308,8 +309,8 @@ VIBE_PROFILE = HarnessProfile(
         "post_tool": "PostToolUse",
         "post_agent": "SubagentStop",
         # Vibe has no blocking equivalents for these Claude events:
-        # SessionStart (session_start extra is non-blocking), PreCompact,
-        # SubagentStart
+        # SessionStart is non-blocking so nothing wires on it while
+        # PreCompact and SubagentStart do not exist in Vibe at all.
     },
     tool_matcher_map={
         "re:bash|process_start": "Bash",

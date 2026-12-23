@@ -87,7 +87,7 @@ root `AGENTS.md` — gitignored files git never restores.
 
 | Claude Code event | Status in Vibe | Workaround |
 |---|---|---|
-| `SessionStart` (foundation sync) | `session_start` (non-blocking) on current Vibe | foundation sync stays on the post-merge drift check; the plugin-version line was retired (its `plugin.json` no longer exists since #1032). Older Vibe without `session_start`: `post_agent` `vibe_session_start.sh` (match `main`) injects a once-per-session continuation reminder plus the terse instruction |
+| `SessionStart` (foundation sync) | `session_start` exists but is non-blocking; nothing ships on it | foundation sync stays on the post-merge drift check; the plugin-version line was retired (its `plugin.json` no longer exists since #1032). The `post_agent` `vibe_session_start.sh` extra (match `main`) is the continuation-load mechanism on every Vibe version, injecting a once-per-session reminder plus the terse instruction |
 | `PreCompact` state write | no equivalent | **shipped**: `post_agent` `vibe_continuation_state.sh` (match `main`) refreshes the status panel every turn |
 | `SubagentStart` | no equivalent | `post_agent` fires per subagent (`match = config_name`) for timing/logging |
 | `SubagentStop` blocking gate | post-turn, cannot block | not enforceable; listed as an unenforced protection at install |
