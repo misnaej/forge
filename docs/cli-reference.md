@@ -426,7 +426,8 @@ usage: forge-design-gate [-h] [--changed] [--paths [PATH ...]]
 
 Enforce [design_gate] rules declared in the C4 model: declared container
 edges, composes reach rules, component classification. --changed limits
-blocking to commit-touched paths.
+blocking to commit-touched paths. Checks nothing unless design_gate is in
+[tool.forge.precommit].enable.
 
 options:
   -h, --help          show this help message and exit

@@ -4,6 +4,8 @@ import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from forge.audit.common import Severity
 from forge.design_gate import (
     _claimed_prefixes,
@@ -12,7 +14,9 @@ from forge.design_gate import (
     classified_findings,
     composes_findings,
     edge_findings,
+    run,
 )
+from forge.precommit import step_design_gate
 
 
 def _modules(*names: str) -> dict[str, object]:
@@ -254,3 +258,79 @@ def test_repo_c4_toml_design_gate_contract_is_pinned() -> None:
         and c.get("container") == "Import-graph seam"
         for c in components
     )
+
+
+_GATED_MODEL = """
+[[container]]
+name = "Core"
+
+[[component]]
+name = "app"
+container = "Core"
+modules = ["app"]
+
+[design_gate]
+typo = true
+"""
+
+
+def _gated_repo(tmp_path: Path, precommit: str) -> Path:
+    """Write a repo whose ``[design_gate]`` table fails validation if read.
+
+    Args:
+        tmp_path: Directory to populate.
+        precommit: Body of the ``[tool.forge.precommit]`` table.
+
+    Returns:
+        The repo root.
+    """
+    (tmp_path / "src" / "app").mkdir(parents=True)
+    (tmp_path / "src" / "app" / "__init__.py").write_text("")
+    (tmp_path / "code_health").mkdir()
+    (tmp_path / "c4.toml").write_text(_GATED_MODEL)
+    (tmp_path / "pyproject.toml").write_text(
+        f'[tool.forge]\nsource_dirs = ["src"]\n[tool.forge.precommit]\n{precommit}\n'
+    )
+    return tmp_path
+
+
+@pytest.mark.parametrize(
+    "precommit",
+    ["", 'enable = ["c4"]', 'enable = ["design_gate"]\ndisable = ["design_gate"]'],
+)
+def test_table_without_opt_in_is_reported_unchecked(
+    tmp_path: Path, precommit: str
+) -> None:
+    """A consumer-owned table never arms the gate, and never reads as clean.
+
+    Args:
+        precommit: Parametrized body of the ``[tool.forge.precommit]`` table,
+            none of which leaves the gate armed.
+    """
+    root = _gated_repo(tmp_path, precommit)
+
+    assert run(root, changed=False) == 0
+    log = (root / "code_health" / "design_gate.log").read_text()
+    assert "table found but NOT CHECKED" in log
+    step = step_design_gate(root)
+    assert step.skipped
+    assert "nothing checked" in step.output
+
+
+def test_opted_in_table_is_enforced(tmp_path: Path) -> None:
+    """The enable list is what arms the gate on the same table."""
+    root = _gated_repo(tmp_path, 'enable = ["design_gate"]')
+
+    assert run(root, changed=False) == 1
+    log = (root / "code_health" / "design_gate.log").read_text()
+    assert "unknown [design_gate] key 'typo'" in log
+
+
+def test_opted_in_without_table_says_nothing_to_enforce(tmp_path: Path) -> None:
+    """An enabled step with no table keeps its own distinct skip message."""
+    root = _gated_repo(tmp_path, 'enable = ["design_gate"]')
+    (root / "c4.toml").write_text(_GATED_MODEL.split("[design_gate]", maxsplit=1)[0])
+
+    assert run(root, changed=False) == 0
+    log = (root / "code_health" / "design_gate.log").read_text()
+    assert "No [design_gate] table" in log

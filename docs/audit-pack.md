@@ -250,6 +250,12 @@ named in `reaches` — a *positive* requirement ("must be built on X")
 that permission-only tools cannot express. Model reference:
 [`docs/c4-architecture.md`](c4-architecture.md).
 
+**Opt-in.** Runs only when `design_gate` is in
+`[tool.forge.precommit].enable`, for the CLI and the shipped agents as well
+as the pre-commit step. A `[design_gate]` table alone arms nothing, so a repo
+whose own tooling reads a same-named table is unaffected; the log then says
+the table was found but not checked.
+
 **Severities.** Pre-existing violations are LOW (baseline, exit 0);
 violations touching an **added/renamed** path (vs the configured base
 branch, via `--changed`) are HIGH and exit non-zero — the optional

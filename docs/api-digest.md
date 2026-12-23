@@ -568,6 +568,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `read_pytest_ignores(repo_root: Path) -> PytestIgnores` — Return the ignore rules from whichever config file pytest would use.
 - `is_fragments_mode(repo_root: Path) -> bool` — Return whether the repo runs changelog fragments mode.
 - `read_tool_forge_section(repo_root: Path, section: str = '') -> dict` — Return a ``[tool.forge.<section>]`` table, or ``{}`` when absent.
+- `precommit_step_lists(repo_root: Path) -> tuple[list[str], list[str]]` — Return the repo's ``[tool.forge.precommit]`` enable and disable lists.
+- `step_opted_in(repo_root: Path, step: str) -> bool` — Report whether the repo opted in to an opt-in pre-commit step.
 - `_read_toml_file(path: Path) -> dict | None` _(internal)_ — Parse a standalone TOML file, degrading to ``None`` on any failure.
 - `_deep_merge(base: dict, overlay: dict) -> dict` _(internal)_ — Overlay *overlay* onto *base*, merging nested tables key by key.
 - `_log_model_overrides(base: dict, overlay: dict, source: str) -> None` _(internal)_ — Log, at debug level, the keys where the inline table wins.
@@ -662,6 +664,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `classified_findings(model: dict, modules: dict[str, ModuleNode], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
 - `_resolve_model_path(root: Path) -> str` _(internal)_ — Resolve the repo-relative path of the C4 model file.
 - `_validate_gate_table(gate: dict, model: dict, *, strict: bool) -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
+- `_skip_reason(root: Path) -> str | None` _(internal)_ — Explain why the gate checks nothing here, or None when it applies.
 - `run(root: Path, *, changed: bool, paths: list[str] | None = None) -> int` — Evaluate all design-gate rules over the module graph.
 - `_gate_strict(root: Path) -> bool` _(internal)_ — Read ``[tool.forge.design_gate].strict`` (default True).
 - `main() -> int` — CLI entry point for ``forge-design-gate``.

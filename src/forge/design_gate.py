@@ -18,13 +18,19 @@ must *do* to stay consistent with it:
 
 With ``--changed`` only findings in commit-touched paths refuse (HIGH);
 older findings are listed and pass — the semantics that make arming the gate
-free on day one. Without it, every HIGH finding blocks. Self-skips (exit 0)
-when the model declares no ``[design_gate]`` table.
+free on day one. Without it, every HIGH finding blocks.
+
+Self-skips (exit 0) unless the repo lists ``design_gate`` in
+``[tool.forge.precommit].enable``. The table alone never arms the gate: a
+repo may own a same-named table that its own tooling reads, and the shipped
+agents run this CLI whatever the repo configured. Also self-skips when the
+model declares no ``[design_gate]`` table.
 """
 
 from __future__ import annotations
 
 import argparse
+import logging
 import sys
 from typing import TYPE_CHECKING
 
@@ -43,6 +49,7 @@ from forge.config import (
     read_tool_forge_section,
     resolve_model_section,
     resolve_tool_roots,
+    step_opted_in,
 )
 from forge.git_utils import added_or_moved_files, configure_cli_logging, repo_root
 from forge.import_graph import transitive_closure
@@ -52,7 +59,10 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+logger = logging.getLogger(__name__)
+
 _GATE_TABLE = "design_gate"
+_STEP_NAME = "design_gate"
 _DEBT_PREFIX = "debt:"
 
 
@@ -494,6 +504,30 @@ def _validate_gate_table(
     return findings
 
 
+def _skip_reason(root: Path) -> str | None:
+    """Explain why the gate checks nothing here, or None when it applies.
+
+    A table found in a repo that never enabled the step is named as
+    unchecked, so the skip cannot be read as a clean verdict on it.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        The reason to report, or None when the gate should run.
+    """
+    has_table = _model_design_gate(root) is not None
+    if not step_opted_in(root, _STEP_NAME):
+        found = "[design_gate] table found but NOT CHECKED" if has_table else "Skipped"
+        return (
+            f"{found}: design_gate is not enabled in this repo. Add it to "
+            "[tool.forge.precommit].enable to adopt forge's gate."
+        )
+    if not has_table:
+        return "No [design_gate] table in the C4 model — nothing to enforce."
+    return None
+
+
 def run(
     root: Path,
     *,
@@ -509,20 +543,22 @@ def run(
             pre-commit hook). When given, overrides the git-derived set.
 
     Returns:
-        Process exit code: 0 when clean or baseline-only, 1 on blocking
-        findings or when no gate is configured it exits 0 as a skip.
+        Process exit code: 0 when clean, baseline-only or skipped (see
+        :func:`_skip_reason`), 1 on blocking findings.
     """
-    gate = _model_design_gate(root)
-    if gate is None:
+    skip = _skip_reason(root)
+    if skip is not None:
+        logger.info(skip)
         write_log(
             "design_gate",
             [],
-            "No [design_gate] table in the C4 model — nothing to enforce.",
+            skip,
             output=root / "code_health" / "design_gate.log",
             scope=Scope.CHANGED if changed else Scope.FULL,
         )
         return 0
     model = resolve_model_section(root) or {}
+    gate = model[_GATE_TABLE]
     model_path = _resolve_model_path(root)
     roots = [(root / r).resolve() for r in resolve_tool_roots(root, "design_gate")]
     modules, graph = build_module_graph(Scope.FULL, roots)
@@ -585,7 +621,8 @@ def main() -> int:
         description=(
             "Enforce [design_gate] rules declared in the C4 model: declared "
             "container edges, composes reach rules, component classification. "
-            "--changed limits blocking to commit-touched paths."
+            "--changed limits blocking to commit-touched paths. Checks "
+            "nothing unless design_gate is in [tool.forge.precommit].enable."
         ),
     )
     parser.add_argument(

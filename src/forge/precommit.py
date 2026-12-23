@@ -1303,8 +1303,9 @@ def step_design_gate(repo_root: Path) -> StepResult:
 
     Enforces the ``[design_gate]`` table of the C4 model (declared container
     edges, composes reach rules, component classification). Only findings in
-    commit-touched paths block. Self-skips when the model declares no
-    ``[design_gate]`` table.
+    commit-touched paths block. Self-skips when the repo has not enabled
+    the step (``--only`` bypasses step selection, so it is re-checked here)
+    or when the model declares no ``[design_gate]`` table.
 
     Args:
         repo_root: Git repo root.
@@ -1316,6 +1317,16 @@ def step_design_gate(repo_root: Path) -> StepResult:
     Raises:
         SystemExit: If ``forge-design-gate`` is not on PATH.
     """
+    if not config.step_opted_in(repo_root, "design_gate"):
+        return StepResult(
+            name="design_gate",
+            passed=True,
+            output=(
+                "(design_gate is not in [tool.forge.precommit].enable — "
+                "nothing checked)"
+            ),
+            skipped=True,
+        )
     model = resolve_model_section(repo_root)
     gate = model.get("design_gate") if model else None
     if not isinstance(gate, dict) or not gate:
@@ -3816,9 +3827,7 @@ def resolve_steps(
     Raises:
         ValueError: When any referenced name is not a registered step.
     """
-    precommit_cfg = _forge_step_config(repo_root, "precommit")
-    enable = _cfg_str_list(precommit_cfg, "enable", [])
-    disable = _cfg_str_list(precommit_cfg, "disable", [])
+    enable, disable = config.precommit_step_lists(repo_root)
     _validate_step_names([*enable, *disable, *skip, *only])
     base = set(only) if only else (_DEFAULT_ON | set(enable)) - set(disable)
     chosen = base - set(skip)
