@@ -474,12 +474,16 @@ def validate_shipped_scripts(
             raise HookWiringError(msg)
     if include_vibe_extras:
         extra_base = shipped_path(VIBE_HOOKS_DIR)
-        for name in sorted(_vibe_extra_script_names()):
+        # Scan the extras' text for sourced helpers too, exactly like the
+        # base scripts: a missing helper must fail validation, not surface
+        # as a runtime exit 127 on a non-blocking post_agent hook.
+        extra_needed = required_scripts(extra_base, _vibe_extra_script_names())
+        for name in sorted(extra_needed):
             if not (extra_base / name).is_file():
                 msg = (
                     f"vibe extra wiring references {name}, which forge does "
                     f"not ship at {extra_base}. Reinstall forge-scripts."
                 )
                 raise HookWiringError(msg)
-        needed |= _vibe_extra_script_names()
+        needed |= extra_needed
     return needed

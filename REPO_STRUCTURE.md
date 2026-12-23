@@ -171,6 +171,14 @@ These files live under the package data so a source distribution carries them; t
 
 - lib: CLI utilities for the shell guards
 
+## Vibe Hooks Directory (`src/forge/data/vibe-hooks/`)
+
+Vibe-only hook scripts and their wiring. No repo-root symlink: generated commands resolve to absolute packaged paths, so consumer repos need no root directory.
+
+- vibe_session_start.sh: Vibe post_agent replacement for SessionStart continuation load (once per session, deny-inject; match = "main" enforces main-session-only)
+- vibe_continuation_state.sh: Vibe post_agent replacement for PreCompact state write (every main turn)
+- extra-hooks.toml: the Vibe-only extra hook wiring (post_agent entries), merged into .vibe/hooks.toml at generation; commands name scripts resolved to absolute packaged paths
+
 ## Skills Directory (`src/forge/data/skills/`)
 
 These files live under the package data so a source distribution carries them; the repo-root `agents/`, `skills/` and `claude-hooks/` paths are symlinks here, kept because every doc and tool refers to them by those names.
