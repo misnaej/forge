@@ -41,6 +41,9 @@ _BOT_SUFFIX: Final = "[bot]"
 #: Longest an author or association may be inside an alert line.
 _FIELD_MAX: Final = 120
 
+#: Enough of a commit id to recognise it.
+_SHA_CHARS: Final = 7
+
 #: Comments an alert line describes one by one before it only counts.
 _MAX_DESCRIBED: Final = 3
 
@@ -233,3 +236,41 @@ def describe_comments(comments: Sequence[dict[str, object]]) -> str:
     if len(comments) > _MAX_DESCRIBED:
         parts.append(f"{len(comments) - _MAX_DESCRIBED} more")
     return ", ".join(parts)
+
+
+def is_approval(comment: dict[str, object]) -> bool:
+    """Return whether *comment* is a review that approves the PR.
+
+    Args:
+        comment: One comment-shaped row, or a raw review row.
+
+    Returns:
+        ``True`` for an approving review, with or without text.
+    """
+    return str(comment.get("state", "")).upper() == "APPROVED"
+
+
+def describe_approval(approval: dict[str, object]) -> str:
+    """Say who approved which commit, for the line that ends a wait.
+
+    The commit is named because an approval outlives later pushes. The
+    association is named because anyone may approve a public PR.
+
+    Args:
+        approval: A comment-shaped row :func:`is_approval` accepts.
+
+    Returns:
+        One printable fragment; GitHub-supplied fields are flattened.
+    """
+    commit = flatten(
+        str(approval.get("commit") or "unknown")[:_SHA_CHARS], limit=_FIELD_MAX
+    )
+    text = (
+        "; it carries text, read it via /forge-pr-comments"
+        if str(approval.get("body") or "").strip()
+        else ""
+    )
+    return (
+        f"approved at {commit} by {describe_comments([approval])}{text}; "
+        "report it — merging stays the user's"
+    )

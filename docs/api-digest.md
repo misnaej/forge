@@ -2014,7 +2014,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_all_comments(view: dict[str, object]) -> list[dict[str, object]]` _(internal)_ — Return the comment rows a view carries.
 - `_take_fresh(comments: Sequence[dict[str, object]], seen: set[str]) -> list[dict[str, object]]` _(internal)_ — Return the *comments* not in *seen*, and add all of them to it.
 - `_ignored_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return record-only lines for new comments by an ignored author.
-- `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return alerts for review comments not seen on an earlier poll.
+- `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return alerts for comments and approvals not seen on an earlier poll.
 - `_poll_once(repo: str, pr: int, seen_comments: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> PollOutcome` _(internal)_ — Run one poll cycle over all five signals.
 - `_stack_parent(repo: str, base_ref: str) -> bool` _(internal)_ — Return whether *base_ref* is another open PR's head branch.
 - `_state_alerts(pr: int, view: dict[str, object], *, stack_child: bool = False) -> list[str]` _(internal)_ — Return alerts for the PR's state and mergeable fields.
@@ -2054,6 +2054,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_repo_runner(repo: str) -> Callable[..., str | None]` _(internal)_ — Return a ``gh api`` runner bound to *repo* instead of the checkout.
 - `load_policy(root: Path, repo: str) -> CommentPolicy` — Build the policy for one wait from the checkout's config.
 - `describe_comments(comments: Sequence[dict[str, object]]) -> str` — Name who wrote *comments*, for the line that ends a wait.
+- `is_approval(comment: dict[str, object]) -> bool` — Return whether *comment* is a review that approves the PR.
+- `describe_approval(approval: dict[str, object]) -> str` — Say who approved which commit, for the line that ends a wait.
 
 ## `forge.pr_watch_log`
 

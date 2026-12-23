@@ -357,3 +357,31 @@ def test_describe_comments_says_unknown_for_missing_author_and_association() -> 
     """Behavior test: absent fields read as unknown, never as empty parentheses."""
     line = describe_comments([_comment(None, None)])
     assert line == "unknown (association unknown)"
+
+
+def test_is_approval_is_true_only_for_an_approved_state() -> None:
+    """Behavior test: state decides, case-insensitively; absence is no approval."""
+    assert pr_watch_comments.is_approval({"state": "approved"}) is True
+    assert pr_watch_comments.is_approval({"state": "COMMENTED"}) is False
+    assert pr_watch_comments.is_approval({}) is False
+
+
+def test_describe_approval_says_unknown_for_a_missing_commit() -> None:
+    """Behavior test: no commit id reads as unknown, never as empty."""
+    line = pr_watch_comments.describe_approval(
+        {**_comment("alice", "OWNER"), "state": "APPROVED"}
+    )
+    assert "approved at unknown by alice (OWNER)" in line
+
+
+def test_describe_approval_flattens_hostile_login_and_truncates_the_sha() -> None:
+    """Behavior test: control characters in GitHub fields never reach the line."""
+    approval = {
+        **_comment("evil\nlogin\x1b[31m", "OWNER"),
+        "state": "APPROVED",
+        "commit": "0123456789abcdef",
+    }
+    line = pr_watch_comments.describe_approval(approval)
+    assert line.isprintable()
+    assert "approved at 0123456 by" in line
+    assert "89abcdef" not in line

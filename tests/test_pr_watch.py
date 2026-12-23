@@ -939,10 +939,12 @@ def test_an_inline_review_comment_alerts_though_no_issue_comment_is_new(
 def test_a_review_body_alerts_and_an_empty_review_does_not(
     review_world: _ReviewWorld,
 ) -> None:
-    """A submitted review with text is feedback; an approval with none is not.
+    """A submitted review with text is feedback; a bare COMMENTED wrapper is not.
 
     EXPECTED BEHAVIOR: a review with an empty body and one with only
-    whitespace leave the poll quiet; a review with text raises one alert.
+    whitespace (neither approving) leave the poll quiet; a review with text
+    raises one alert. An empty-body approval is the exception, covered by
+    the approval tests below.
     """
     review_world.news(first_poll=True)
     review_world.reviews = [_review_row(1, ""), _review_row(2, "  \n")]
@@ -2783,3 +2785,118 @@ def test_digest_prune_terminal_prints_no_cleared_line_when_an_unlink_fails(
     assert asked == ["51"]
     assert "cleared" not in capsys.readouterr().out
     assert cursor.exists()
+
+
+# ---------------------------------------------------------------------------
+# An approving review ends the wait, with or without text
+# ---------------------------------------------------------------------------
+
+_SHA = "0123456789abcdef"
+
+
+def _approval(row_id: int, body: str = "", **extra: object) -> dict[str, object]:
+    """Build an APPROVED review row at a fixed commit.
+
+    Args:
+        row_id: The review's numeric id.
+        body: The review text; empty for a bare approval.
+        **extra: Fields overriding the defaults.
+
+    Returns:
+        A REST-shaped review dict.
+    """
+    return _review_row(row_id, body, state="APPROVED", commit_id=_SHA, **extra)
+
+
+def test_an_empty_body_approval_wakes_once_and_names_commit_and_reviewer(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: a bare approval is an event, announced exactly once.
+
+    EXPECTED BEHAVIOR: one waking alert with the 7-char sha, login and
+    association, not worded as a new comment; the next poll is quiet.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1)]
+    outcome = review_world.poll()
+    assert len(outcome.alerts) == 1
+    assert outcome.waking == outcome.alerts
+    line = outcome.alerts[0]
+    assert "approved at 0123456 " in line
+    assert "reviewer" in line
+    assert "OWNER" in line
+    assert "new comment" not in line
+    assert review_world.news() == []
+
+
+def test_an_approval_with_text_points_at_the_text(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: approval text is flagged as something to read.
+
+    EXPECTED BEHAVIOR: one alert saying the approval carries text.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1, "LGTM, one nit")]
+    alerts = review_world.news()
+    assert len(alerts) == 1
+    assert "approved at 0123456" in alerts[0]
+    assert "carries text" in alerts[0]
+
+
+def test_an_approval_and_a_comment_in_one_poll_raise_two_alerts(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: the approval never folds into the comment count.
+
+    EXPECTED BEHAVIOR: two alerts; only the comment line counts "1 new comment".
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_approval(1)]
+    review_world.inline = [_review_row(101, "please rename this")]
+    alerts = review_world.news()
+    assert len(alerts) == 2
+    assert sum("approved at" in a for a in alerts) == 1
+    assert sum("1 new comment" in a for a in alerts) == 1
+
+
+def test_an_approval_present_at_arming_is_baseline_not_news(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: an approval already there when the wait arms is silent.
+
+    EXPECTED BEHAVIOR: the baseline poll is quiet and so is the next one.
+    """
+    review_world.reviews = [_approval(1)]
+    assert review_world.news(first_poll=True) == []
+    assert review_world.news() == []
+
+
+def test_an_ignored_authors_approval_is_record_only(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: an ignored author's approval never wakes the session.
+
+    EXPECTED BEHAVIOR: ``waking`` empty; one record-only line naming the author.
+    """
+    _poll_with(review_world, first_poll=True)
+    review_world.reviews = [
+        _approval(1, user={"login": "ci-bot"}, author_association="NONE")
+    ]
+    outcome = _poll_with(review_world)
+    assert outcome.waking == []
+    assert len(outcome.alerts) == 1
+    assert "ci-bot" in outcome.alerts[0]
+    assert "approved at" not in outcome.alerts[0]
+
+
+def test_an_empty_commented_review_stays_silent(
+    review_world: _ReviewWorld,
+) -> None:
+    """Behavior test: only APPROVED rescues an empty review body.
+
+    EXPECTED BEHAVIOR: an empty-body COMMENTED review raises nothing.
+    """
+    review_world.news(first_poll=True)
+    review_world.reviews = [_review_row(1, "", state="COMMENTED", commit_id=_SHA)]
+    assert review_world.news() == []

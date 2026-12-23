@@ -1,7 +1,7 @@
 """forge-pr-watch — wait for a PR event a session must act on.
 
 FOUNDATION §6 mandates watching every open PR for five signals (new
-review comments, merged/closed, CONFLICTING, CI failure, wrap-up
+review comments and approvals, merged/closed, CONFLICTING, CI failure, wrap-up
 staleness). Watching is easy; **delivery** is the point: a report left in
 a log nobody opens is not a report.
 
@@ -9,8 +9,8 @@ So the wait runs in the foreground and **exits** on the first event worth
 hearing, because a process finishing is what a harness notices:
 
 - ``await`` blocks until the PR merges or closes, CI concludes in
-  failure, the base moves under it, or a reviewer comments — then
-  prints that event to stdout and exits. Run it as a background job; its
+  failure, the base moves under it, or a reviewer comments or approves
+  — then prints that event to stdout and exits. Run it as a background job; its
   exit re-invokes the session, which reads the event as its next input.
   Wrap-up staleness and comments by a configured
   ``[tool.forge.pr].watch_ignore_authors`` entry do not end the wait:
@@ -65,7 +65,13 @@ from forge.git_utils import (
     run_git,
 )
 from forge.pr_plan import wrapup_freshness
-from forge.pr_watch_comments import CommentPolicy, describe_comments, load_policy
+from forge.pr_watch_comments import (
+    CommentPolicy,
+    describe_approval,
+    describe_comments,
+    is_approval,
+    load_policy,
+)
 from forge.pr_watch_log import (
     alert_lines,
     append_alert,
@@ -284,7 +290,7 @@ class PollOutcome:
             then the record-only ones (ignored authors' comments, then
             wrap-up staleness); empty means quiet. All of them reach the log.
         waking: The subset worth interrupting a working session for — a
-            terminal state, a CI failure, a conflict, a review comment.
+            terminal state, a CI failure, a conflict, a review comment or approval.
             Classified **here, at composition**, never by matching the
             rendered text later: an alert line embeds GitHub-supplied
             strings, so a check named ``stale wrap-up:`` would have made
@@ -325,9 +331,9 @@ def _review_feedback(repo: str, pr: int) -> list[dict[str, object]]:
     collections are normalised to the keys
     :func:`_comment_alerts` already consumes.
 
-    A review submitted with an empty body (an approval, or the wrapper
-    around inline comments) carries no text to read, so it is dropped;
-    its inline comments arrive on their own.
+    A review submitted with an empty body is the wrapper around inline
+    comments, which arrive on their own, so it is dropped — unless it
+    approves: then the verdict is the news, text or not.
 
     Args:
         repo: ``owner/repo`` slug.
@@ -364,13 +370,17 @@ def _review_feedback(repo: str, pr: int) -> list[dict[str, object]]:
         if not isinstance(payload, list):
             continue
         for row in payload:
-            if not isinstance(row, dict) or not str(row.get("body") or "").strip():
+            if not isinstance(row, dict):
+                continue
+            if not str(row.get("body") or "").strip() and not is_approval(row):
                 continue
             user = row.get("user")
             rows.append(
                 {
                     "id": f"{prefix}:{row.get('id', '')}",
-                    "body": row.get("body", ""),
+                    "body": row.get("body") or "",
+                    "state": row.get("state", ""),
+                    "commit": row.get("commit_id", ""),
                     "author": {
                         "login": user.get("login", "") if isinstance(user, dict) else ""
                     },
@@ -474,7 +484,7 @@ def _comment_alerts(
     first_poll: bool,
     policy: CommentPolicy = _DEFAULT_POLICY,
 ) -> list[str]:
-    """Return alerts for review comments not seen on an earlier poll.
+    """Return alerts for comments and approvals not seen on an earlier poll.
 
     The fifth signal of FOUNDATION §6. *seen* is the identity set this
     poll adds to, so the first poll establishes a baseline and never
@@ -497,8 +507,8 @@ def _comment_alerts(
         policy: Which comments are nobody's review.
 
     Returns:
-        One alert line, naming the authors, when new comments arrived;
-        else none.
+        One line per new approval, then one line naming the authors of
+        any new comments; empty when nothing new arrived.
     """
     fresh = _take_fresh(
         [
@@ -508,15 +518,17 @@ def _comment_alerts(
         ],
         seen,
     )
-    if first_poll or not fresh:
+    if first_poll:
         return []
-    return [
-        (
-            f"PR #{pr}: {len(fresh)} new comment(s), {len(seen)} total — "
-            f"from {describe_comments(fresh)}; "
+    alerts = [f"PR #{pr} {describe_approval(c)}" for c in fresh if is_approval(c)]
+    comments = [c for c in fresh if not is_approval(c)]
+    if comments:
+        alerts.append(
+            f"PR #{pr}: {len(comments)} new comment(s), {len(seen)} total — "
+            f"from {describe_comments(comments)}; "
             "review and reply via /forge-pr-comments"
         )
-    ]
+    return alerts
 
 
 def _poll_once(
@@ -937,8 +949,8 @@ def _nothing_happened(
         The single-line verdict.
     """
     unwatched = (
-        f"a merge, a CI failure, a conflict or a review comment after this "
-        f"point is unwatched — wait again with forge-pr-watch await --pr {pr}"
+        f"a merge, a CI failure, a conflict, a review comment or an approval after "
+        f"this point is unwatched — wait again with forge-pr-watch await --pr {pr}"
     )
     tail = f" ({detail})" if detail else ""
     if failed_polls:
@@ -1517,7 +1529,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "await",
         help=(
             "Wait for the first event on a PR that a session must hear "
-            "(merge, close, CI failure, conflict, review comment), print it "
+            "(merge, close, CI failure, conflict, review comment, approval), print it "
             "and exit. Run it as a background job: the exit is the delivery."
         ),
     )

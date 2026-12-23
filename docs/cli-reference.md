@@ -913,8 +913,8 @@ positional arguments:
   {await,digest,stack}
     await               Wait for the first event on a PR that a session must
                         hear (merge, close, CI failure, conflict, review
-                        comment), print it and exit. Run it as a background
-                        job: the exit is the delivery.
+                        comment, approval), print it and exit. Run it as a
+                        background job: the exit is the delivery.
     digest              Report what waiting already alerted on, including the
                         events that do not interrupt a session (the log's read
                         end).
