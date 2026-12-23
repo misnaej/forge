@@ -27,6 +27,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - pr_plan.py: `forge-pr-plan` — deterministic finalization-path classifier for the `/forge-pr` skill; composes the pr_delta primitives over the real diff and emits the JSON plan (mode/reporters/precommit_scope/reasons); `--freshness --pr N` is the read-only wrap-up-staleness verdict the FOUNDATION §6 monitor polls (and forge-emergency's repayment check reuses), with `--repo` and a structured `cause` field; `--evidence` also writes the review evidence pack
    - pr_ready.py: `forge-pr-ready` — refuses `gh pr ready` unless the PR's wrap-up comment names the current HEAD and its squash-merge comment is posted (exit 2 on refusal)
    - pr_watch.py: `forge-pr-watch` — `await --pr N` polls after an arming check (five signals parseable) and exits on the first event a session must hear, so the exit delivers it; `digest` reads the alert logs; `stack` lists open PRs in dependency order; `await` self-skips in CI
+   - pr_watch_comments.py: which PR comments may end a `forge-pr-watch` wait — forge's own, `[tool.forge.pr].watch_ignore_authors`, and the author description in the exit line
    - pr_watch_log.py: the alert log and comment cursor behind `forge-pr-watch` — alert prefix and stamp, flattening, the per-PR monitor log path, append and read, and the seen-comment cursor load and save
    - plan_staleness.py: the single-plan checks behind `forge-plan-check` — mechanical premise and prerequisite checks for validated plans (FOUNDATION §14): `prerequisites` (every `Requires:` entry's work merged), `drift` (base-branch merges touching the plan's files since approval), `overlap` (open issues naming a merged PR's files); exit 0 clean / 1 finding / 2 unknown
    - plan_tracks.py: the set checks behind `forge-plan-check` — `tracks` (open issues sharing files with each other and with open PRs, existing `track:*` labels, per-file sharing), `current` (each issue's drift since filing, base history listed once), `claimed` (open issues whose taken-up marker is still in execution, same trust rule as `claim`), `merge-order` (`git merge-tree` probes of open PRs against the base and each other, capped, with a suggested order and refresh-after notes)
@@ -359,6 +360,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_pr_create.py: tests for pr_create (publishing a PR from the branch it verifies, and the CVE-scan freshness refusal, against real ephemeral git repos and real sidecars)
    - test_pr_plan.py: tests for pr_plan (the `/forge-pr` finalization-path classifier, `--freshness` and `--evidence`)
    - test_pr_watch.py: tests for pr_watch (arming check, await, digest, stack)
+   - test_pr_watch_comments.py: tests for pr_watch_comments (forge and ignored-author classification, policy loading, alert descriptions)
    - test_pr_watch_log.py: tests for pr_watch_log (alert append and read, flattening, comment cursor load and save)
    - test_pr_skill_text.py: pins the shipped `/pr` skill text for the pr-escapes fixes
    - test_backlog_index.py: tests for backlog_index (tier rendering, trimming to the body limit, title neutralising, write guards)

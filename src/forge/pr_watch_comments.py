@@ -1,0 +1,232 @@
+"""Which PR comments may wake a wait, and how a waking one is described.
+
+:mod:`forge.pr_watch` exits on a new comment because a reviewer is
+waiting. Two kinds of comment are nobody's review: the ones forge posts
+itself (wrap-up, squash message) and the ones a consumer's own CI posts.
+Forge can recognise only the first by its markers, so a consumer names
+the second by author in ``[tool.forge.pr].watch_ignore_authors``.
+
+Authors, never markers, are what a consumer may ignore: a PR comment is
+world-writable, so anyone could paste a marker and silence themselves,
+while nobody can post under another account.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Final
+
+from forge.config import read_tool_forge_section, str_list
+from forge.gh_comments import FORGE_COMMENT_MARKERS
+from forge.git_utils import gh_api
+from forge.plan_staleness import WriterCheck
+from forge.plan_staleness_gh import GhSource
+from forge.pr_watch_log import flatten
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from pathlib import Path
+
+
+#: The ``authorAssociation`` values GitHub reports for someone who can
+#: write to the repository.
+_WRITE_ASSOCIATIONS: Final = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+
+#: How REST spells an app account; ``gh pr view`` drops it.
+_BOT_SUFFIX: Final = "[bot]"
+
+#: Longest an author or association may be inside an alert line.
+_FIELD_MAX: Final = 120
+
+#: Comments an alert line describes one by one before it only counts.
+_MAX_DESCRIBED: Final = 3
+
+
+def normalise_login(login: str) -> str:
+    """Fold a login so every spelling GitHub uses for one account is equal.
+
+    Args:
+        login: A login from an API response or from config.
+
+    Returns:
+        The login lowercased, without the ``[bot]`` suffix.
+    """
+    return login.strip().lower().removesuffix(_BOT_SUFFIX)
+
+
+def comment_author(comment: dict[str, object]) -> str:
+    """Return a comment's author login as GitHub spelled it.
+
+    Args:
+        comment: One comment-shaped row.
+
+    Returns:
+        The login, empty when the row carries none (a deleted account).
+    """
+    author = comment.get("author")
+    return str(author.get("login") or "") if isinstance(author, dict) else ""
+
+
+def _forge_marker(comment: dict[str, object]) -> str | None:
+    """Find the forge marker a comment's body carries.
+
+    Args:
+        comment: One comment-shaped row.
+
+    Returns:
+        The first marker found, or ``None``.
+    """
+    body = str(comment.get("body", ""))
+    return next((m for m in FORGE_COMMENT_MARKERS if m in body), None)
+
+
+def _no_lookup(_login: str) -> bool | None:
+    """Answer "unknown", for a policy with no repository to ask.
+
+    Args:
+        _login: Ignored.
+
+    Returns:
+        Always ``None``.
+    """
+    return None
+
+
+@dataclass(frozen=True)
+class CommentPolicy:
+    """Decides which comments are nobody's review.
+
+    Attributes:
+        ignored_authors: Normalised logins whose comments are logged but
+            never end a wait.
+        is_writer: Whether a login can write to the repository; ``None``
+            when that could not be read.
+    """
+
+    ignored_authors: frozenset[str] = frozenset()
+    is_writer: Callable[[str], bool | None] = _no_lookup
+
+    def is_forge(self, comment: dict[str, object]) -> bool:
+        """Return whether *comment* is one forge posted itself.
+
+        Needs a forge marker **and** an author who can write to the
+        repository: on a marker alone any passer-by could paste the
+        invisible string and silence their own comment.
+
+        ``authorAssociation`` settles most cases without a call, but it
+        describes a relationship as the caller may see it, not access, so
+        a lesser value is checked against the author's permission. An
+        unreadable permission leaves the comment loud: one needless wake
+        costs less than a review nobody hears about.
+
+        Args:
+            comment: One comment-shaped row.
+
+        Returns:
+            ``True`` when the comment is forge's own.
+        """
+        if _forge_marker(comment) is None:
+            return False
+        if str(comment.get("authorAssociation", "")).upper() in _WRITE_ASSOCIATIONS:
+            return True
+        login = comment_author(comment)
+        return bool(login) and self.is_writer(login) is True
+
+    def is_ignored(self, comment: dict[str, object]) -> bool:
+        """Return whether the consumer asked not to be woken by this author.
+
+        Args:
+            comment: One comment-shaped row.
+
+        Returns:
+            ``True`` when the author is configured as ignored.
+        """
+        return normalise_login(comment_author(comment)) in self.ignored_authors
+
+
+def _repo_runner(repo: str) -> Callable[..., str | None]:
+    """Return a ``gh api`` runner bound to *repo* instead of the checkout.
+
+    :class:`~forge.plan_staleness_gh.GhSource` writes ``{owner}/{repo}``
+    and lets ``gh`` fill it from the working directory, which is the wrong
+    repository when a wait was given ``--repo``.
+
+    Args:
+        repo: ``owner/repo`` slug.
+
+    Returns:
+        A runner with :func:`forge.git_utils.gh_api`'s contract.
+    """
+
+    def run(*args: str, **kwargs: int) -> str | None:
+        """Substitute the slug, then call ``gh api``.
+
+        Args:
+            *args: Trailing ``gh api`` arguments.
+            **kwargs: Forwarded to :func:`forge.git_utils.gh_api`.
+
+        Returns:
+            Trimmed stdout, or ``None`` on any failure.
+        """
+        return gh_api(*(a.replace("{owner}/{repo}", repo) for a in args), **kwargs)
+
+    return run
+
+
+def load_policy(root: Path, repo: str) -> CommentPolicy:
+    """Build the policy for one wait from the checkout's config.
+
+    Permission lookups are cached inside the returned policy, so a wait
+    asks about each author at most once however many polls it makes.
+
+    Args:
+        root: Repo root holding ``pyproject.toml``.
+        repo: ``owner/repo`` slug the wait is about.
+
+    Returns:
+        The policy.
+
+    Raises:
+        ConfigValueError: When ``watch_ignore_authors`` is not a list of
+            strings.
+    """
+    section = read_tool_forge_section(root, "pr")
+    names = str_list(section, "watch_ignore_authors", where="tool.forge.pr")
+    return CommentPolicy(
+        # An empty entry would match every comment without a readable author.
+        ignored_authors=frozenset(filter(None, map(normalise_login, names))),
+        is_writer=WriterCheck(GhSource(_repo_runner(repo))),
+    )
+
+
+def describe_comments(comments: Sequence[dict[str, object]]) -> str:
+    """Name who wrote *comments*, for the line that ends a wait.
+
+    A forge marker is mentioned only when present: on a waking comment it
+    means the author's write access was denied or unreadable, which is
+    otherwise indistinguishable from a reviewer's comment.
+
+    Args:
+        comments: The comments an alert is about.
+
+    Returns:
+        One printable line; GitHub-supplied fields are flattened.
+    """
+    parts = []
+    for comment in comments[:_MAX_DESCRIBED]:
+        author = flatten(comment_author(comment) or "unknown", limit=_FIELD_MAX)
+        association = flatten(
+            str(comment.get("authorAssociation") or "association unknown"),
+            limit=_FIELD_MAX,
+        )
+        marker = _forge_marker(comment)
+        note = (
+            f", carries {marker} but write access not confirmed"
+            if marker is not None
+            else ""
+        )
+        parts.append(f"{author} ({association}{note})")
+    if len(comments) > _MAX_DESCRIBED:
+        parts.append(f"{len(comments) - _MAX_DESCRIBED} more")
+    return ", ".join(parts)

@@ -119,6 +119,8 @@ labels, releases`"]]
     commit_gate -->|"all commit-gate modules import<br/>config, git utils, logging"| setup_foundation
     commit_gate -->|"dispatcher shells out to<br/>PR/release CLIs"| pr_release
     commit_gate -->|"dispatcher and steps import<br/>backlog/intake state"| backlog_planning
+    pr_release -->|"PR modules import config, repo<br/>plumbing, run context"| setup_foundation
+    pr_release -->|"PR modules read intake,<br/>continuation and write-access<br/>state"| backlog_planning
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87

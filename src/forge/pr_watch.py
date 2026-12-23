@@ -9,12 +9,13 @@ So the wait runs in the foreground and **exits** on the first event worth
 hearing, because a process finishing is what a harness notices:
 
 - ``await`` blocks until the PR merges or closes, CI concludes in
-  failure, or the base moves under it — then prints that event to
-  stdout and exits. Run it as a background job; its exit re-invokes the
-  session, which reads the event as its next input. Comments and
-  wrap-up staleness deliberately do not end the wait: they are logged
-  and surfaced by ``digest``, but a comment storm is not news worth
-  interrupting a working session for.
+  failure, the base moves under it, or a reviewer comments — then
+  prints that event to stdout and exits. Run it as a background job; its
+  exit re-invokes the session, which reads the event as its next input.
+  Wrap-up staleness and comments by a configured
+  ``[tool.forge.pr].watch_ignore_authors`` entry do not end the wait:
+  they are logged and surfaced by ``digest``. Forge's own comments are
+  neither (:mod:`forge.pr_watch_comments`).
 
   It waits in **windows**: ``--bound`` proves the loop is alive, and a
   window expiring with the PR still open opens another, up to
@@ -56,7 +57,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-from forge.gh_comments import FORGE_COMMENT_MARKERS
+from forge.config import ConfigValueError
 from forge.git_utils import (
     code_health_dir,
     configure_cli_logging,
@@ -64,6 +65,7 @@ from forge.git_utils import (
     run_git,
 )
 from forge.pr_plan import wrapup_freshness
+from forge.pr_watch_comments import CommentPolicy, describe_comments, load_policy
 from forge.pr_watch_log import (
     alert_lines,
     append_alert,
@@ -98,11 +100,12 @@ DEFAULT_TOTAL_BOUND_S: Final = 21600
 #: re-arming it is a hot loop rather than a slow one.
 #:
 #: The cost is worth knowing before watching many PRs at once: a poll
-#: spends about **four** API calls — ``gh pr view``, ``gh pr checks``,
-#: and the ``forge-pr-plan`` subprocess for staleness, which reads the
-#: PR again itself. At the defaults that is roughly 240 calls per hour
-#: per PR, so one PR is about 5% of an authenticated hour's budget and
-#: twenty would exhaust it. Raise ``--interval`` when watching several.
+#: spends about **six** API calls — ``gh pr view``, ``gh pr list``,
+#: ``gh pr checks``, the two review collections, and the
+#: ``forge-pr-plan`` subprocess for staleness, which reads the PR again
+#: itself. At the defaults that is roughly 360 calls per hour per PR, so
+#: one PR is about 7% of an authenticated hour's budget and fourteen
+#: would exhaust it. Raise ``--interval`` when watching several.
 _MIN_INTERVAL_S: Final = 30
 GH_TIMEOUT_S: Final = 30
 
@@ -278,8 +281,8 @@ class PollOutcome:
 
     Attributes:
         alerts: Every alert line raised by this poll: the waking lines,
-            then the record-only ones (wrap-up staleness, last); empty
-            means quiet. All of them reach the log.
+            then the record-only ones (ignored authors' comments, then
+            wrap-up staleness); empty means quiet. All of them reach the log.
         waking: The subset worth interrupting a working session for — a
             terminal state, a CI failure, a conflict, a review comment.
             Classified **here, at composition**, never by matching the
@@ -304,46 +307,10 @@ class PollOutcome:
     ok: bool = True
 
 
-#: The HTML markers forge's own PR comments open with. A wait exists for
-#: *other people's* review comments, and the standard flow posts a
-#: wrap-up and a squash message and then waits, so unfiltered a session
-#: is woken by its own bookkeeping (and by the
-#: ``keep_squash_comment_last`` hook re-posting).
-#:
-#: Marker, not author: forge's agent and the reviewing human often share
-#: one account, so an author filter would swallow real review comments.
-#: HTML marker, not visible prose: a reviewer quoting a phrase would
-#: otherwise silence their own comment.
-_FORGE_COMMENT_MARKERS: Final = FORGE_COMMENT_MARKERS
-
-#: The ``authorAssociation`` values GitHub reports for someone who can
-#: write to the repository. Forge's own comments are posted with such a
-#: credential, so a marker from anyone else is not forge's — it is a
-#: passer-by who found the string.
-_WRITE_ASSOCIATIONS: Final = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-
-
-def _is_forge_comment(comment: dict[str, object]) -> bool:
-    """Return whether *comment* is one forge posted itself.
-
-    Both halves are required: the marker **and** an author who can write
-    to the repository. A PR comment is world-writable, so on a marker
-    alone any passer-by could paste the invisible string and silence
-    their own comment — the alert would never fire and nobody would know
-    one was due. A stranger's comment is exactly what this signal is
-    for, so it must stay loud whatever it contains.
-
-    Args:
-        comment: One entry from ``gh pr view --json comments``.
-
-    Returns:
-        ``True`` when the body carries a marker from
-        :data:`_FORGE_COMMENT_MARKERS` and the author has write access.
-    """
-    body = str(comment.get("body", ""))
-    if not any(marker in body for marker in _FORGE_COMMENT_MARKERS):
-        return False
-    return str(comment.get("authorAssociation", "")).upper() in _WRITE_ASSOCIATIONS
+#: No ignored authors and no permission lookup. :func:`cmd_await` passes
+#: the configured policy; a caller that passes none still filters forge's
+#: own comments by marker and association.
+_DEFAULT_POLICY: Final = CommentPolicy()
 
 
 def _review_feedback(repo: str, pr: int) -> list[dict[str, object]]:
@@ -414,20 +381,106 @@ def _review_feedback(repo: str, pr: int) -> list[dict[str, object]]:
     return rows
 
 
+def _all_comments(view: dict[str, object]) -> list[dict[str, object]]:
+    """Return the comment rows a view carries.
+
+    Args:
+        view: Decoded ``gh pr view`` JSON.
+
+    Returns:
+        Every comment-shaped row; malformed entries are dropped.
+    """
+    rows = view.get("comments")
+    return [c for c in rows if isinstance(c, dict)] if isinstance(rows, list) else []
+
+
+def _take_fresh(
+    comments: Sequence[dict[str, object]], seen: set[str]
+) -> list[dict[str, object]]:
+    """Return the *comments* not in *seen*, and add all of them to it.
+
+    Append-only, and the alerts depend on it: ``len(seen)`` is what makes
+    two separate arrivals render differently, so the text-keyed dedup in
+    ``digest`` keeps them both. Pruning deleted comments would make the
+    count fall, let two arrivals render alike, and drop the second.
+
+    Args:
+        comments: Comment-shaped rows.
+        seen: Comment identities already accounted for; mutated in place.
+
+    Returns:
+        The rows not accounted for before this call.
+    """
+    fresh = []
+    known = frozenset(seen)
+    for comment in comments:
+        identity = str(
+            comment.get("id")
+            or f"{comment.get('createdAt', '')}:{comment.get('author', '')}"
+        )
+        seen.add(identity)
+        if identity not in known:
+            fresh.append(comment)
+    return fresh
+
+
+def _ignored_comment_alerts(
+    pr: int,
+    view: dict[str, object],
+    seen: set[str],
+    *,
+    first_poll: bool,
+    policy: CommentPolicy = _DEFAULT_POLICY,
+) -> list[str]:
+    """Return record-only lines for new comments by an ignored author.
+
+    Logged rather than dropped, so ``digest`` still shows that an ignored
+    account commented, and a reviewer bot muted by mistake is found.
+
+    Args:
+        pr: PR number.
+        view: Decoded ``gh pr view`` JSON.
+        seen: Comment identities already accounted for; mutated in place.
+        first_poll: Whether this is the first poll of this PR, across waits.
+        policy: Which comments are nobody's review.
+
+    Returns:
+        One line when new ignored comments arrived, else none.
+    """
+    fresh = _take_fresh(
+        [
+            c
+            for c in _all_comments(view)
+            if policy.is_ignored(c) and not policy.is_forge(c)
+        ],
+        seen,
+    )
+    if first_poll or not fresh:
+        return []
+    return [
+        (
+            f"PR #{pr}: {len(fresh)} comment(s) by ignored author(s), "
+            f"{len(seen)} total — from {describe_comments(fresh)}; "
+            "[tool.forge.pr].watch_ignore_authors keeps these from ending the wait"
+        )
+    ]
+
+
 def _comment_alerts(
     pr: int,
     view: dict[str, object],
     seen: set[str],
     *,
     first_poll: bool,
-    extra: Sequence[dict[str, object]] = (),
+    policy: CommentPolicy = _DEFAULT_POLICY,
 ) -> list[str]:
-    """Return alerts for comments not seen on an earlier poll.
+    """Return alerts for review comments not seen on an earlier poll.
 
     The fifth signal of FOUNDATION §6. *seen* is the identity set this
     poll adds to, so the first poll establishes a baseline and never
     announces the conversation a PR already had. Comments forge posted
-    itself (:data:`_FORGE_COMMENT_MARKERS`) never count, baseline or not.
+    itself never count, baseline or not; an ignored author's comments go
+    to :func:`_ignored_comment_alerts` instead.
 
     *first_poll* is what marks that baseline, and it has to come from the
     caller: an empty *seen* cannot mean it. A PR with no comments at all
@@ -440,50 +493,38 @@ def _comment_alerts(
         view: Decoded ``gh pr view`` JSON.
         seen: Comment identities already accounted for; mutated in place.
         first_poll: Whether this is the first poll of this PR, across waits.
-        extra: Comment-shaped rows from collections ``view`` does not
-            carry — inline review comments and review bodies, via
-            :func:`_review_feedback`. Passed in rather than fetched here
-            so this stays a pure function over its inputs.
+        policy: Which comments are nobody's review.
 
     Returns:
-        One alert line when new comments arrived, else none.
+        One alert line, naming the authors, when new comments arrived;
+        else none.
     """
-    issue_comments = view.get("comments")
-    comments = [
-        *(issue_comments if isinstance(issue_comments, list) else []),
-        *extra,
-    ]
-    if not comments:
-        return []
-    identities = [
-        str(c.get("id") or f"{c.get('createdAt', '')}:{c.get('author', '')}")
-        for c in comments
-        if isinstance(c, dict) and not _is_forge_comment(c)
-    ]
-    fresh = [i for i in identities if i and i not in seen]
-    # Append-only, and the alert below depends on it: `len(seen)` is what
-    # makes two separate arrivals render differently, so the loop's
-    # text-keyed dedup keeps them both. Pruning deleted comments from this
-    # set would make the count fall, let two arrivals render alike again,
-    # and silently drop the second — the bug this total exists to fix.
-    seen.update(identities)
+    fresh = _take_fresh(
+        [
+            c
+            for c in _all_comments(view)
+            if not policy.is_ignored(c) and not policy.is_forge(c)
+        ],
+        seen,
+    )
     if first_poll or not fresh:
         return []
-    # The running total is what makes two separate arrivals distinguishable.
-    # The loop and `digest` both drop an alert whose text repeats, which is
-    # right for a standing condition and wrong for an event: without the
-    # total, a second lone comment renders the same sentence as the first,
-    # and that second comment is never reported at all.
     return [
         (
             f"PR #{pr}: {len(fresh)} new comment(s), {len(seen)} total — "
+            f"from {describe_comments(fresh)}; "
             "review and reply via /forge-pr-comments"
         )
     ]
 
 
 def _poll_once(
-    repo: str, pr: int, seen_comments: set[str], *, first_poll: bool
+    repo: str,
+    pr: int,
+    seen_comments: set[str],
+    *,
+    first_poll: bool,
+    policy: CommentPolicy = _DEFAULT_POLICY,
 ) -> PollOutcome:
     """Run one poll cycle over all five signals.
 
@@ -493,6 +534,7 @@ def _poll_once(
         seen_comments: Comment identities from earlier polls; mutated.
         first_poll: Whether this is the first poll of this PR, which
             establishes the comment baseline instead of alerting on it.
+        policy: Which comments are nobody's review.
 
     Returns:
         The poll's alerts, the waking subset of them, the head it read,
@@ -519,6 +561,9 @@ def _poll_once(
         return PollOutcome(alerts=[f"PR #{pr}{_POLL_FAILED_MARKER}{exc})"], ok=False)
     base_ref = str(view.get("baseRefName", ""))
     stack_child = _stack_parent(repo, base_ref) if base_ref else False
+    # `gh pr view` omits review feedback; both comment signals need it.
+    feedback = _review_feedback(repo, pr)
+    conversation = {**view, "comments": [*_all_comments(view), *feedback]}
     # Two groups, and `alerts` is their sum rather than a third list
     # written by hand: a signal added to one of these and forgotten in
     # the other would be logged and never wake anybody, which is the
@@ -527,21 +572,20 @@ def _poll_once(
         *_state_alerts(pr, view, stack_child=stack_child),
         *_ci_alerts(repo, pr, stack_child=stack_child, base_ref=base_ref),
         # Reviewer comments wake the session: FOUNDATION §6 lists them as
-        # an exit event. Forge's own comments are already excluded by
-        # _is_forge_comment inside _comment_alerts, and the one-line-
-        # per-poll summary keeps a comment storm from burning the wait.
+        # an exit event. The policy keeps forge's own and ignored
+        # authors' comments out, and the one-line-per-poll summary keeps
+        # a comment storm from burning the wait.
         *_comment_alerts(
-            pr,
-            view,
-            seen_comments,
-            first_poll=first_poll,
-            extra=_review_feedback(repo, pr),
+            pr, conversation, seen_comments, first_poll=first_poll, policy=policy
         ),
     ]
-    # Staleness ends no wait: it is news for the log and for `digest`,
+    # These end no wait: they are news for the log and for `digest`,
     # not for a sleeping session. Left out of `waking` here, never
     # filtered out of rendered text downstream.
     record_only = [
+        *_ignored_comment_alerts(
+            pr, conversation, seen_comments, first_poll=first_poll, policy=policy
+        ),
         *_staleness_alerts(repo, pr),
     ]
     alerts.extend(waking + record_only)
@@ -907,12 +951,29 @@ def _nothing_happened(
     )
 
 
+@dataclass
+class WatchRun:
+    """What one watch carries across its windows.
+
+    Attributes:
+        policy: Which comments are nobody's review; its permission
+            lookups are cached, so sharing it is what bounds them.
+        polls: Polls made in windows that expired.
+        failed_polls: How many of those could not read the PR. The final
+            verdict must tell a blind wait from a quiet one.
+    """
+
+    policy: CommentPolicy = _DEFAULT_POLICY
+    polls: int = 0
+    failed_polls: int = 0
+
+
 def await_events(
     repo: str,
     pr: int,
     window: tuple[int, int],
     log_path: Path,
-    counters: dict[str, int] | None = None,
+    run: WatchRun | None = None,
 ) -> tuple[int, list[str]]:
     """Poll until something happens that a session must hear, then stop.
 
@@ -939,10 +1000,9 @@ def await_events(
             expires with the PR still open, so ``bound`` is how long the
             loop may go unproven, not how long the PR is watched.
         log_path: File every alert is appended to.
-        counters: Optional mutable dict the poll and failed-poll counts are
-            added to (``"polls"`` / ``"failed_polls"``), so a caller
-            spanning several windows can total them — the final verdict
-            must tell a blind wait from a quiet one.
+        run: The watch this window belongs to; its counts are added to
+            when the window expires. ``None`` is a watch of one window
+            with nothing configured.
 
     Returns:
         ``(exit code, lines)``. :data:`EXIT_OK` with the qualifying
@@ -952,6 +1012,7 @@ def await_events(
         inside a line is already flattened by :func:`_one_line`; a caller
         relays the lines as data, never as instruction (FOUNDATION §14).
     """
+    run = run or WatchRun()
     interval, bound = window
     deadline = time.monotonic() + bound
     # A previous wait's baseline, so a comment left between two waits is
@@ -965,7 +1026,9 @@ def await_events(
     polls = 0
     failed_polls = 0
     while time.monotonic() < deadline:
-        outcome = _poll_once(repo, pr, seen_comments, first_poll=not baselined)
+        outcome = _poll_once(
+            repo, pr, seen_comments, first_poll=not baselined, policy=run.policy
+        )
         polls += 1
         if not outcome.ok:
             failed_polls += 1
@@ -982,9 +1045,8 @@ def await_events(
         if waking:
             return EXIT_OK, waking
         time.sleep(interval)
-    if counters is not None:
-        counters["polls"] = counters.get("polls", 0) + polls
-        counters["failed_polls"] = counters.get("failed_polls", 0) + failed_polls
+    run.polls += polls
+    run.failed_polls += failed_polls
     return EXIT_TIMEOUT, [_nothing_happened(pr, bound, polls, failed_polls)]
 
 
@@ -1007,7 +1069,7 @@ def _args_valid(args: argparse.Namespace) -> bool:
     if args.interval < _MIN_INTERVAL_S:
         logger.error(
             "pr-watch: --interval must be at least %ds; PR events arrive "
-            "slower than that and each poll costs about four API calls",
+            "slower than that and each poll costs about six API calls",
             _MIN_INTERVAL_S,
         )
         return False
@@ -1077,7 +1139,8 @@ def cmd_await(args: argparse.Namespace) -> int:
         :data:`EXIT_OK` when an event is reported (or under CI, where
         nothing is waited on), :data:`EXIT_TIMEOUT`
         when the bound expires first, :data:`EXIT_REFUSED` when the
-        arguments are invalid or no repo or PR resolves,
+        arguments or the configured ignore list are invalid, or no repo or
+        PR resolves,
         :data:`EXIT_ARMING_FAILED` when the PR cannot be read at all.
     """
     if is_ci():
@@ -1095,12 +1158,15 @@ def cmd_await(args: argparse.Namespace) -> int:
                 f"PR #{ci_pr}: watch skipped: CI run — not waiting",
             )
         return EXIT_OK
-    if not _args_valid(args):
-        return EXIT_REFUSED
-    target = _resolve_target(args)
+    target = _resolve_target(args) if _args_valid(args) else None
     if target is None:
         return EXIT_REFUSED
     root, repo, pr = target
+    try:
+        policy = load_policy(root, repo)
+    except ConfigValueError as exc:
+        sys.stderr.write(f"pr-watch: {exc}\n")
+        return EXIT_REFUSED
     # One live wait per PR: a second one doubles the API cost and wakes
     # the session twice for one event. The lock is held for the whole
     # wait and released on exit; a stale lock (dead pid) is reclaimed.
@@ -1112,12 +1178,19 @@ def cmd_await(args: argparse.Namespace) -> int:
             for failure in failures:
                 logger.error("pr-watch: %s", failure)
             return EXIT_ARMING_FAILED
-        return _watch_until(args, repo, pr, monitor_log_path(root, pr))
+        return _watch_until(args, repo, pr, monitor_log_path(root, pr), policy=policy)
     finally:
         _release_watch_lock(lock_path)
 
 
-def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -> int:
+def _watch_until(
+    args: argparse.Namespace,
+    repo: str,
+    pr: int,
+    log_path: Path,
+    *,
+    policy: CommentPolicy = _DEFAULT_POLICY,
+) -> int:
     """Wait in windows until something happens, or the total runs out.
 
     One window is :func:`await_events`, whose bound is a **hang
@@ -1137,6 +1210,7 @@ def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -
         repo: ``owner/repo`` slug.
         pr: PR number.
         log_path: The PR's alert log.
+        policy: Which comments are nobody's review.
 
     Returns:
         :data:`EXIT_OK` with the event reported, or
@@ -1146,10 +1220,14 @@ def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -
     windows = 0
     # Accumulated across windows, so the final verdict can say how many
     # polls failed — a blind watch must not report "nothing happened".
-    counters: dict[str, int] = {}
+    run = WatchRun(policy=policy)
     while True:
         code, lines = await_events(
-            repo, pr, (args.interval, args.bound), log_path, counters=counters
+            repo,
+            pr,
+            (args.interval, args.bound),
+            log_path,
+            run,
         )
         windows += 1
         if code == EXIT_OK:
@@ -1168,8 +1246,8 @@ def _watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -
                     _nothing_happened(
                         pr,
                         spent,
-                        counters.get("polls", 0),
-                        counters.get("failed_polls", 0),
+                        run.polls,
+                        run.failed_polls,
                         f"{windows} window(s) of {args.bound}s",
                     )
                 ]

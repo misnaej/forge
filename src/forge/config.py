@@ -705,7 +705,7 @@ class ConfigValueError(ValueError):
 def str_list(section: dict, key: str, *, where: str) -> list[str]:
     """Read *key* from *section* as a list of strings, refusing other shapes.
 
-    The one place a configured path list is read, so the bare-string footgun
+    The one place a configured string list is read, so the bare-string footgun
     (``source_dirs = "src"``, brackets forgotten) is caught the same way
     wherever it appears instead of each caller degrading it differently.
 
@@ -728,16 +728,16 @@ def str_list(section: dict, key: str, *, where: str) -> list[str]:
     if isinstance(raw, str) or not isinstance(raw, list):
         shown = raw if isinstance(raw, str) else type(raw).__name__
         msg = (
-            f"[{where}].{key} must be a list of paths, not {shown!r}. "
+            f"[{where}].{key} must be a list of strings, not {shown!r}. "
             f"Write {key} = [{raw!r}] rather than {key} = {raw!r}."
             if isinstance(raw, str)
-            else f"[{where}].{key} must be a list of paths, not {shown}."
+            else f"[{where}].{key} must be a list of strings, not {shown}."
         )
         raise ConfigValueError(msg)
     bad = [entry for entry in raw if not isinstance(entry, str)]
     if bad:
         msg = (
-            f"[{where}].{key} must hold paths as strings; found "
+            f"[{where}].{key} must hold only strings; found "
             f"{', '.join(repr(entry) for entry in bad)}."
         )
         raise ConfigValueError(msg)
