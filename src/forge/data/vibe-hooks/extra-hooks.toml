@@ -6,10 +6,11 @@
 #
 # Format: [[hooks]] with Vibe-native fields: type, match (agent matcher for
 # post_agent), command, timeout. Commands name a script in the packaged
-# hooks directory; the generator resolves each to an absolute, shell-quoted
-# path (shlex.quote) so the command resolves in consumer repos too, where no
-# repo-root hooks directory exists. Main-session-only is enforced by
-# match = "main" (Vibe's matcher), never by an in-script agent_name check.
+# vibe-hooks directory; the generator resolves each to an absolute,
+# shell-quoted path (shlex.quote) so the command resolves in consumer repos
+# too, where no repo-root hooks directory exists. Main-session-only is
+# enforced by match = "main" (Vibe's matcher), never by an in-script
+# agent_name check.
 
 [[hooks]]
 name = "vibe-session-start"

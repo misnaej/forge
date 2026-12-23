@@ -155,7 +155,7 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         ("tool", "forge", "agent_doc", "extra_hooks"),
         "unset (no extra known hooks)",
         "Extra hook stems the agent doc may reference beyond claude-hooks/, "
-        ".claude/hooks/, and the shipped plugin roster (resolution only).",
+        "vibe-hooks/, .claude/hooks/, and the shipped plugin roster (resolution only).",
     ),
     ConfigKey(
         ("tool", "forge", "agent_doc", "extra_skills"),

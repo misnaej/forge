@@ -286,6 +286,8 @@ forge = [
     # Shipped agent, skill and guard sources, so a consumer repo
     # generates its integration from the installed package alone.
     "data/claude-hooks/*.sh",
+    "data/vibe-hooks/*.sh",
+    "data/vibe-hooks/*.toml",
     "data/agents/*.md",
     "data/skills/*/SKILL.md",
 ]

@@ -253,6 +253,7 @@ jobs:
               ("data/agents", ".md", 10),
               ("data/skills", "", 10),
               ("data/claude-hooks", ".sh", 20),
+              ("data/vibe-hooks", ".sh", 2),
           ):
               entries = list(root.joinpath(rel).iterdir())
               kept = [e for e in entries if not suffix or e.name.endswith(suffix)]

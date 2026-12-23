@@ -34,7 +34,11 @@ HOOKS_RESOURCE: Final = "data/hooks.toml"
 
 # Vibe-only hook extras, merged into the generated Vibe wiring alongside
 # the canonical wiring — their scripts are guard surface too.
-VIBE_EXTRA_RESOURCE: Final = "data/vibe-extra-hooks.toml"
+VIBE_EXTRA_RESOURCE: Final = "data/vibe-hooks/extra-hooks.toml"
+#: Packaged directory the Vibe-only extra scripts live in (a SHIPPED_SOURCES
+#: key). Kept separate from :data:`HOOKS_DIR` so the shared base holds only
+#: scripts every harness uses.
+VIBE_HOOKS_DIR: Final = "vibe-hooks"
 
 # A script referenced relative to the calling script's own directory —
 # ``source "$(dirname "$0")/x.sh"`` or ``ANCHOR_LIB="$(dirname "$0")/x.sh"``.
@@ -427,7 +431,9 @@ def _vibe_extra_script_names() -> frozenset[str]:
     )
 
 
-def validate_shipped_scripts(source: Path | None = None) -> frozenset[str]:
+def validate_shipped_scripts(
+    source: Path | None = None, *, include_vibe_extras: bool = True
+) -> frozenset[str]:
     """Return the full guard script set, failing closed if any is missing.
 
     The Vibe installer never copies guard scripts — it writes absolute
@@ -437,12 +443,17 @@ def validate_shipped_scripts(source: Path | None = None) -> frozenset[str]:
     whose command does not exist exits 127, and 127 does not block the
     tool call. The required set is the canonical wiring's scripts, the
     scripts their text references (sourced helpers — a *missing* helper
-    is still required), and the Vibe-only extras' scripts.
+    is still required), and, when *include_vibe_extras*, the Vibe-only
+    extras' scripts.
 
     Args:
-        source: Directory holding the shipped guard scripts; defaults to
-            the packaged :data:`HOOKS_DIR`. Passed in so tests can
+        source: Directory holding the shipped base guard scripts; defaults
+            to the packaged :data:`HOOKS_DIR`. Passed in so tests can
             exercise a synthetic tree.
+        include_vibe_extras: Also validate the Vibe-only extras, which live
+            in the packaged :data:`VIBE_HOOKS_DIR`, not in *source*. The
+            Claude installer passes False: it copies base scripts only, so
+            a missing Vibe extra must not fail its install.
 
     Returns:
         The wired scripts plus every referenced or extra script, all
@@ -453,7 +464,7 @@ def validate_shipped_scripts(source: Path | None = None) -> frozenset[str]:
     """
     if source is None:
         source = shipped_path(HOOKS_DIR)
-    needed = required_scripts(source, script_names() | _vibe_extra_script_names())
+    needed = required_scripts(source, script_names())
     for name in sorted(needed):
         if not (source / name).is_file():
             msg = (
@@ -461,4 +472,14 @@ def validate_shipped_scripts(source: Path | None = None) -> frozenset[str]:
                 f"{source}. Reinstall forge-scripts."
             )
             raise HookWiringError(msg)
+    if include_vibe_extras:
+        extra_base = shipped_path(VIBE_HOOKS_DIR)
+        for name in sorted(_vibe_extra_script_names()):
+            if not (extra_base / name).is_file():
+                msg = (
+                    f"vibe extra wiring references {name}, which forge does "
+                    f"not ship at {extra_base}. Reinstall forge-scripts."
+                )
+                raise HookWiringError(msg)
+        needed |= _vibe_extra_script_names()
     return needed

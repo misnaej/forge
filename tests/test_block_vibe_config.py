@@ -216,7 +216,14 @@ def test_session_start_ignores_traversal_session_id(tmp_path: Path) -> None:
 
     EXPECTED BEHAVIOR: exit 0, no marker file created outside .vibe/.session-markers.
     """
-    script = Path(__file__).parent.parent / "claude-hooks" / "vibe_session_start.sh"
+    script = (
+        Path(__file__).parent.parent
+        / "src"
+        / "forge"
+        / "data"
+        / "vibe-hooks"
+        / "vibe_session_start.sh"
+    )
     payload = {
         "hook_event_name": "post_agent",
         "session_id": "../../escaped",
@@ -240,7 +247,14 @@ def test_session_start_injects_once_per_session(tmp_path: Path) -> None:
 
     EXPECTED BEHAVIOR: deny-inject reminder on turn 1, silent on turn 2.
     """
-    script = Path(__file__).parent.parent / "claude-hooks" / "vibe_session_start.sh"
+    script = (
+        Path(__file__).parent.parent
+        / "src"
+        / "forge"
+        / "data"
+        / "vibe-hooks"
+        / "vibe_session_start.sh"
+    )
     (tmp_path / ".plan").mkdir()
     (tmp_path / ".plan" / "CONTINUATION.md").write_text("state")
     payload = {
@@ -282,7 +296,14 @@ def _session_start_reason(project: Path, clock_bin: Path, note: str) -> str:
     Returns:
         The ``reason`` field of the deny decision the hook emitted.
     """
-    script = Path(__file__).parent.parent / "claude-hooks" / "vibe_session_start.sh"
+    script = (
+        Path(__file__).parent.parent
+        / "src"
+        / "forge"
+        / "data"
+        / "vibe-hooks"
+        / "vibe_session_start.sh"
+    )
     (project / ".plan").mkdir(exist_ok=True)
     (project / ".plan" / "CONTINUATION.md").write_text(note)
     payload = {
