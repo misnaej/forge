@@ -612,7 +612,8 @@ profile: [`docs/telemetry.md`](../docs/telemetry.md).
 The layering gate (`forge-audit-layering`, the `layering` pre-commit step,
 `[tool.forge.layering]`) is removed; its composition contract lives on the
 C4 model as `[design_gate]` composes rules — see `[tool.forge.c4].design_gate`
-above and `docs/c4-architecture.md`.
+above and `docs/c4-architecture.md`. Those rules are enforced only when
+`design_gate` is in `[tool.forge.precommit].enable`.
 
 ## `[tool.forge.env_sync]` — install-freshness gate (default-on)
 

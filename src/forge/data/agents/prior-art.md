@@ -63,7 +63,9 @@ missing, run `forge-gen-api-digest` first (never guess from memory).
      stale/missing)
 3. **Placement queries** — where would this live if it must be written:
    - nearest relatives by module path in the digest (domain-token grep)
-   - `[design_gate]` in the C4 model (when present): which composes rule
+   - `[design_gate]` in the C4 model — run `forge-design-gate` first; when
+     it says not enabled, ignore the table and report "design_gate not
+     enabled". Otherwise: which composes rule
      owns the target package, and what it must reach — a REUSE
      answer pointing at a module the gated package cannot import is
      WRONG; say so and consider EXTEND
@@ -113,7 +115,7 @@ prior-art-searched: digest=<hash12> queries=<n>
 <the verdict's required content per above>
 
 ### Gate context
-<owning composes rule + reaches implications, or "no design_gate table">
+<owning composes rule + reaches implications, or "no design_gate table", or "design_gate not enabled">
 ```
 
 ## Success Criteria

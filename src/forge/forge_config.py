@@ -619,7 +619,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "unset (no gate)",
         "The [design_gate] table of the C4 model: declared container edges "
         "(relationships), composes reach rules and their exemptions, enforced "
-        "by forge-design-gate and the opt-in design_gate pre-commit step.",
+        "by forge-design-gate only when design_gate is in "
+        "[tool.forge.precommit].enable; the table alone arms nothing.",
     ),
     ConfigKey(
         ("tool", "forge", "design_gate", "paths"),

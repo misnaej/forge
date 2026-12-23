@@ -175,8 +175,8 @@ verification. Each is a MEDIUM finding: cite claim, mark unverified.
 
 ### Recipe 7 — Design gate
 
-Read `code_health/design_gate.log` (self-reports without a
-`[design_gate]` table). HIGH = an added/moved path violating a composes
+Read `code_health/design_gate.log`. Skip means nothing checked, never
+clean. HIGH = an added/moved path violating a composes
 reach rule or an undeclared container edge; LOW = pre-existing baseline;
 REVIEW = visible exemption. Mechanics: [`docs/audit-pack.md`](../docs/audit-pack.md).
 
