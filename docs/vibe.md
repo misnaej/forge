@@ -87,7 +87,7 @@ root `AGENTS.md` — gitignored files git never restores.
 
 | Claude Code event | Status in Vibe | Workaround |
 |---|---|---|
-| `SessionStart` (plugin version, foundation sync) | `session_start` (non-blocking) on current Vibe | **shipped**: `session_start` extra `print_loaded_plugin_version.sh` prints the loaded release (match `startup|resume`); foundation sync stays on the post-merge drift check. Older Vibe without `session_start`: `post_agent` `vibe_session_start.sh` (match `main`) injects a once-per-session continuation reminder plus the terse instruction |
+| `SessionStart` (foundation sync) | `session_start` (non-blocking) on current Vibe | foundation sync stays on the post-merge drift check; the plugin-version line was retired (its `plugin.json` no longer exists since #1032). Older Vibe without `session_start`: `post_agent` `vibe_session_start.sh` (match `main`) injects a once-per-session continuation reminder plus the terse instruction |
 | `PreCompact` state write | no equivalent | **shipped**: `post_agent` `vibe_continuation_state.sh` (match `main`) refreshes the status panel every turn |
 | `SubagentStart` | no equivalent | `post_agent` fires per subagent (`match = config_name`) for timing/logging |
 | `SubagentStop` blocking gate | post-turn, cannot block | not enforceable; listed as an unenforced protection at install |
@@ -108,11 +108,11 @@ subagents — the style rule lives in the prompt itself. On top of that:
 
 The `/forge-terse` and `/forge-terse-max` voice skills are vendored into
 `skills/` (Apache-2.0, attribution in `src/forge/data/VENDORED.md`) and
-published to `.agents/skills/`. Because Vibe's `session_start` extra is
-non-blocking and only prints the plugin version, the once-per-session
-`post_agent` hook `vibe_session_start.sh` also injects the terse
-instruction into the main session — reply `/stop terse` to turn it off
-for the session.
+published to `.agents/skills/`. Vibe has no blocking SessionStart, so the
+once-per-session `post_agent` hook `vibe_session_start.sh` injects the
+terse instruction into the main session — reply `/stop terse` to turn it
+off for the session. Main-session-only comes from the hook's
+`match = "main"` (Vibe's matcher); the script itself reads no agent name.
 
 ## Checking the install
 

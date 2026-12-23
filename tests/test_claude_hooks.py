@@ -16,7 +16,11 @@ from tests.conftest import FIXED_NOW_EPOCH
 
 @pytest.fixture
 def bin_with_fake_forge_continuation(tmp_path: Path) -> Path:
-    """Fake bin dir with forge-continuation executable.
+    """Fake bin dir with an executable forge-continuation writing a marker.
+
+    The real script redirects forge-continuation's output to /dev/null, so
+    the fake records its run in the file named by ``FAKE_CONTINUATION_MARKER``
+    instead of echoing.
 
     Returns:
         The bin directory path.
@@ -24,21 +28,7 @@ def bin_with_fake_forge_continuation(tmp_path: Path) -> Path:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(parents=True)
     shim = bin_dir / "forge-continuation"
-    shim.write_text("#!/bin/sh\necho forge-continuation-marker\nexit 0")
-    shim.chmod(0o755)
-
-    """A fake bin dir containing an executable forge-continuation that echoes a marker.
-
-    Returns:
-        The bin directory path.
-    """
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(parents=True)
-    shim = bin_dir / "forge-continuation"
-    shim.write_text("""#!/bin/sh
-echo forge-continuation-marker
-exit 0
-""")
+    shim.write_text('#!/bin/sh\necho "ran $1" >> "$FAKE_CONTINUATION_MARKER"\nexit 0\n')
     shim.chmod(0o755)
     return bin_dir
 
@@ -353,13 +343,15 @@ _TERSE_FRAGMENT = "Terse mode is on for this session"
 
 
 def _run_vibe_session_start(
-    project: Path, agent: str = "main", session: str = "s1"
+    project: Path, agent: str = "default", session: str = "s1"
 ) -> subprocess.CompletedProcess[str]:
     """Run vibe_session_start.sh against a payload in *project*.
 
     Args:
         project: Directory used as ``CLAUDE_PROJECT_DIR``.
-        agent: The ``agent_name`` the payload carries.
+        agent: The ``agent_name`` the payload carries. Real Vibe post_agent
+            payloads carry the configured agent name, never the ``main``
+            alias, so the default is a realistic configured name.
         session: The ``session_id`` the payload carries.
 
     Returns:
@@ -382,7 +374,9 @@ def test_vibe_session_start_injects_terse_once_per_session(tmp_path: Path) -> No
 
     EXPECTED BEHAVIOR: the first run of a session denies with the terse
     instruction in the reason; a second run in the same session prints
-    nothing (marker file); a non-main agent never triggers it.
+    nothing (marker file). Main-session-only is the hook matcher's job
+    (match = "main"), not the script's, so no agent_name variant is
+    asserted here.
 
     Args:
         tmp_path: Project dir used as ``CLAUDE_PROJECT_DIR``.
@@ -396,10 +390,6 @@ def test_vibe_session_start_injects_terse_once_per_session(tmp_path: Path) -> No
     second = _run_vibe_session_start(tmp_path)
     assert second.returncode == 0
     assert second.stdout == ""
-
-    other_agent = _run_vibe_session_start(tmp_path, agent="child", session="s2")
-    assert other_agent.returncode == 0
-    assert other_agent.stdout == ""
 
 
 def test_vibe_session_start_terse_with_continuation_note(tmp_path: Path) -> None:
@@ -421,3 +411,76 @@ def test_vibe_session_start_terse_with_continuation_note(tmp_path: Path) -> None
     assert decision["decision"] == "deny"
     assert "CONTINUATION.md" in decision["reason"]
     assert _TERSE_FRAGMENT in decision["reason"]
+
+
+def _run_vibe_continuation_state(
+    project: Path, bin_dir: Path, agent: str = "default"
+) -> subprocess.CompletedProcess[str]:
+    """Run vibe_continuation_state.sh against a payload in *project*.
+
+    Args:
+        project: Directory used as ``CLAUDE_PROJECT_DIR``.
+        bin_dir: Bin dir prepended to ``PATH`` (fake ``forge-continuation``).
+        agent: The ``agent_name`` the payload carries; the script no longer
+            reads it, so any configured name must behave identically.
+
+    Returns:
+        The completed process, stdout and stderr as text.
+    """
+    env = {
+        **os.environ,
+        "CLAUDE_PROJECT_DIR": str(project),
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "FAKE_CONTINUATION_MARKER": str(project / ".fake-ran"),
+    }
+    payload = {"agent_name": agent, "session_id": "s1"}
+    return subprocess.run(
+        ["bash", str(shipped_path("claude-hooks") / "vibe_continuation_state.sh")],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+
+
+def test_vibe_continuation_state_ignores_agent_name(
+    tmp_path: Path, bin_with_fake_forge_continuation: Path
+) -> None:
+    """SCENARIO: payloads with different configured agent names.
+
+    EXPECTED BEHAVIOR: identical behavior — the script refreshes the panel
+    when the note and forge-continuation exist, regardless of agent_name;
+    main-session-only is the hook matcher's job (match = "main").
+
+    Args:
+        tmp_path: Project dir used as ``CLAUDE_PROJECT_DIR``.
+        bin_with_fake_forge_continuation: Fake bin dir fixture.
+    """
+    (tmp_path / ".plan").mkdir()
+    (tmp_path / ".plan" / "CONTINUATION.md").write_text(
+        _panel_note_with_stamp("2026-01-01T0000Z")
+    )
+    for agent in ("default", "some-subagent"):
+        result = _run_vibe_continuation_state(
+            tmp_path, bin_with_fake_forge_continuation, agent=agent
+        )
+        assert result.returncode == 0
+    assert (tmp_path / ".fake-ran").read_text().count("ran state") == 2
+
+
+def test_vibe_continuation_state_silent_without_note(
+    tmp_path: Path, bin_with_fake_forge_continuation: Path
+) -> None:
+    """SCENARIO: no .plan/CONTINUATION.md in the project.
+
+    EXPECTED BEHAVIOR: exit 0, no output, forge-continuation never run.
+
+    Args:
+        tmp_path: Project dir used as ``CLAUDE_PROJECT_DIR``.
+        bin_with_fake_forge_continuation: Fake bin dir fixture.
+    """
+    result = _run_vibe_continuation_state(tmp_path, bin_with_fake_forge_continuation)
+    assert result.returncode == 0
+    assert result.stdout == ""
+    assert not (tmp_path / ".fake-ran").exists()

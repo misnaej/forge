@@ -30,6 +30,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shlex
 import sys
 import tomllib
 from dataclasses import dataclass
@@ -38,7 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from forge.agent_harness import UNENFORCED_VIBE_HOOKS, resolve_hooks_base
-from forge.hook_registry import rendered_hooks
+from forge.hook_registry import VIBE_EXTRA_RESOURCE, rendered_hooks
 
 
 if TYPE_CHECKING:
@@ -388,14 +389,21 @@ def _generate_hooks_toml(grouped_hooks: dict[str, dict[str, list[dict]]]) -> str
     return "\n".join(lines)
 
 
-def _load_extra_vibe_hooks() -> list[dict]:
+def _load_extra_vibe_hooks(hooks_base: Path) -> list[dict]:
     """Load the shipped Vibe-only extra hooks table.
+
+    Args:
+        hooks_base: Packaged directory the extra scripts live in; each
+            command is resolved against it so the generated command is an
+            absolute path that resolves in consumer repos too.
 
     Returns:
         Hook entry dicts in Vibe-native shape (type/match/command/timeout),
-        emitted verbatim — no strict key (forbidden on post_agent).
+        no strict key (forbidden on post_agent). Commands are absolute and
+        shell-quoted with shlex.quote: Vibe runs them via `sh -c`, unlike
+        the dispatcher path, which execs bare argv and must stay unquoted.
     """
-    data = resources.files("forge").joinpath("data/vibe-extra-hooks.toml")
+    data = resources.files("forge").joinpath(VIBE_EXTRA_RESOURCE)
     entries = tomllib.loads(data.read_text(encoding="utf-8")).get("hooks", [])
     return [
         {
@@ -403,7 +411,7 @@ def _load_extra_vibe_hooks() -> list[dict]:
             "type": e["type"],
             "event": e["type"],
             "match": e.get("match"),
-            "command": e["command"],
+            "command": shlex.quote(str(hooks_base / e["command"])),
             "timeout": e.get("timeout", 10),
             "strict": False,
         }
@@ -449,7 +457,7 @@ def generate_vibe_hooks(
     # lacks). They are already in Vibe-native shape and run directly —
     # post_agent cannot block, so strict is forbidden and no dispatcher
     # routing is needed.
-    vibe_hooks.extend(_load_extra_vibe_hooks())
+    vibe_hooks.extend(_load_extra_vibe_hooks(hooks_base))
 
     # Group for TOML structure
     grouped = _group_hooks_by_event_and_match(vibe_hooks)

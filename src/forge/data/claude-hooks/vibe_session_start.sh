@@ -3,7 +3,8 @@
 # once-per-session terse instruction.
 #
 # Vibe has no SessionStart, so .plan/CONTINUATION.md is not read at session
-# start. This post_agent hook (match "main") fires once per session — a
+# start. This post_agent hook (match "main" — the matcher, not this script,
+# limits it to the main session) fires once per session — a
 # marker file keyed by session_id — and injects the full note as quoted
 # data via post_agent's deny-injection (decision deny on post_agent
 # injects `reason` as a retry message, capped at 3 per turn). The same
@@ -55,8 +56,11 @@ panel_age_days() {
 }
 
 INPUT=$(cat)
-AGENT=$(echo "$INPUT" | jq -r '.agent_name // empty')
-[ "$AGENT" = "main" ] || exit 0
+# No agent_name check here: Vibe post_agent payloads carry the configured
+# agent name, never the "main" alias, so such a check would exit on every
+# real payload. Main-session-only is enforced by the hook's match = "main"
+# (Vibe's matcher selects the main session and excludes subagents); this
+# script deliberately adds no second, in-script defense.
 SESSION=$(echo "$INPUT" | jq -r '.session_id // empty')
 [ -n "$SESSION" ] || exit 0
 # session_id is harness-supplied, but validate it as a single path

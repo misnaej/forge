@@ -294,8 +294,7 @@ CLAUDE_PROFILE = HarnessProfile(
 # - pre-tool -> PreToolUse
 # - post-tool -> PostToolUse
 # - subagent done -> post_agent (and .agent_type -> .agent_name)
-# - SessionStart -> session_start on current Vibe (non-blocking; shipped
-#   as an extra entry in vibe-extra-hooks.toml, not via this map); older
+# - SessionStart -> session_start on current Vibe (non-blocking); older
 #   Vibe falls back to the post_agent vibe_session_start.sh extra
 # - PreCompact -> none (doesn't exist in Vibe)
 # - SubagentStart -> none (doesn't exist in Vibe)
@@ -544,9 +543,9 @@ def translate_payload_field(field_name: str, harness_name: str) -> str | None:
 
 
 # Claude hooks with no blocking Vibe equivalent (SessionStart's Vibe
-# session_start is non-blocking and carries only the plugin-version line;
-# PreCompact / SubagentStart / SubagentStop events Vibe does not implement,
-# and post_agent fires after a turn so it cannot block like SubagentStop).
+# session_start is non-blocking; PreCompact / SubagentStart / SubagentStop
+# events Vibe does not implement, and post_agent fires after a turn so it
+# cannot block like SubagentStop).
 # Single source for the generator (which skips them) and the installer
 # (which prints them as unenforced protections).
 UNENFORCED_VIBE_HOOKS: Mapping[str, str] = {
@@ -556,7 +555,7 @@ UNENFORCED_VIBE_HOOKS: Mapping[str, str] = {
     ),
     "caveman_mode.sh": (
         "SessionStart context injection - no blocking Vibe equivalent "
-        "(session_start is non-blocking and prints only the plugin version)"
+        "(session_start is non-blocking)"
     ),
     "load_continuation.sh": (
         "SessionStart context injection - no blocking Vibe equivalent; "
