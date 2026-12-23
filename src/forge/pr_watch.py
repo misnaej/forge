@@ -15,7 +15,7 @@ hearing, because a process finishing is what a harness notices:
   Wrap-up staleness and comments by a configured
   ``[tool.forge.pr].watch_ignore_authors`` entry do not end the wait:
   they are logged and surfaced by ``digest``. Forge's own comments are
-  neither (:mod:`forge.pr_watch_comments`).
+  skipped without a record (:mod:`forge.pr_watch_comments`).
 
   It waits in **windows**: ``--bound`` proves the loop is alive, and a
   window expiring with the PR still open opens another, up to
@@ -480,7 +480,8 @@ def _comment_alerts(
     poll adds to, so the first poll establishes a baseline and never
     announces the conversation a PR already had. Comments forge posted
     itself never count, baseline or not; an ignored author's comments go
-    to :func:`_ignored_comment_alerts` instead.
+    to :func:`_ignored_comment_alerts` instead, but share *seen*, so the
+    line's total counts them too.
 
     *first_poll* is what marks that baseline, and it has to come from the
     caller: an empty *seen* cannot mean it. A PR with no comments at all

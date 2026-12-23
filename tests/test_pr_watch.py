@@ -1024,7 +1024,7 @@ def test_review_rows_obey_the_marker_and_write_access_rule(
 ) -> None:
     """Forge's own review row is filtered; a stranger pasting the marker is not.
 
-    SCENARIO: ``_is_forge_comment`` needs marker AND write access. The new
+    SCENARIO: ``CommentPolicy.is_forge`` needs marker AND write access. The
     rows must carry ``authorAssociation`` through for that to hold.
 
     EXPECTED BEHAVIOR: marker + OWNER stays quiet; marker + NONE alerts;
@@ -2280,22 +2280,6 @@ _SQUASH_COMMENT = {
 }
 
 
-def _stranger_marker_comment(association: str) -> dict[str, object]:
-    """Build a marker-carrying comment from an author without write access.
-
-    Args:
-        association: The ``authorAssociation`` the comment claims.
-
-    Returns:
-        A comment pasting forge's wrap-up marker.
-    """
-    return {
-        "id": f"spoof-{association}",
-        "body": f"{WRAPUP_MARKER}\nlooks official",
-        "authorAssociation": association,
-    }
-
-
 def test_comment_alerts_count_only_the_human_comment_among_forge_ones() -> None:
     """Behavior test: forge's bookkeeping neither alerts nor enters the cursor.
 
@@ -2423,6 +2407,39 @@ def test_an_ignored_authors_comment_on_the_baseline_poll_raises_no_alert(
     outcome = _poll_with(review_world, first_poll=True)
     assert outcome.alerts == []
     assert outcome.waking == []
+
+
+@pytest.mark.parametrize(
+    ("issue_comment", "inline"),
+    [
+        pytest.param(None, _review_row(301, "please rename"), id="inline-reviewer"),
+        pytest.param(
+            {"id": "ghost", "body": "please fix", "author": None},
+            None,
+            id="deleted-account",
+        ),
+    ],
+)
+def test_a_reviewer_still_wakes_the_wait_while_an_ignore_list_is_set(
+    review_world: _ReviewWorld,
+    issue_comment: dict[str, object] | None,
+    inline: dict[str, object] | None,
+) -> None:
+    """Behavior test: ignoring one author never mutes anybody else.
+
+    EXPECTED BEHAVIOR: under a non-empty ignore list, an inline comment by
+    another author and a comment with no readable author each wake the wait.
+
+    Args:
+        issue_comment: The issue comment that arrives, if any.
+        inline: The inline review comment that arrives, if any.
+    """
+    _poll_with(review_world, first_poll=True)
+    if issue_comment is not None:
+        review_world.issue_comments.append(issue_comment)
+    if inline is not None:
+        review_world.inline.append(inline)
+    assert len(_poll_with(review_world).waking) == 1
 
 
 def test_a_real_comment_beside_an_ignored_one_wakes_without_naming_the_ignored(

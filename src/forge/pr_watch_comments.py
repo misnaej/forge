@@ -7,8 +7,10 @@ Forge can recognise only the first by its markers, so a consumer names
 the second by author in ``[tool.forge.pr].watch_ignore_authors``.
 
 Authors, never markers, are what a consumer may ignore: a PR comment is
-world-writable, so anyone could paste a marker and silence themselves,
-while nobody can post under another account.
+world-writable, so anyone could paste a marker and silence themselves.
+One residual: ``gh pr view`` reports the app ``name[bot]`` as ``name``, so
+a person registered under an ignored bot's bare name is ignored too. That
+is why ignored comments are logged, never dropped.
 """
 
 from __future__ import annotations
@@ -29,8 +31,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-#: The ``authorAssociation`` values GitHub reports for someone who can
-#: write to the repository.
+#: The ``authorAssociation`` values taken for write access when the
+#: permission itself cannot be read.
 _WRITE_ASSOCIATIONS: Final = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
 
 #: How REST spells an app account; ``gh pr view`` drops it.
@@ -50,7 +52,7 @@ def normalise_login(login: str) -> str:
         login: A login from an API response or from config.
 
     Returns:
-        The login lowercased, without the ``[bot]`` suffix.
+        The login stripped and lowercased, without the ``[bot]`` suffix.
     """
     return login.strip().lower().removesuffix(_BOT_SUFFIX)
 
@@ -114,11 +116,11 @@ class CommentPolicy:
         repository: on a marker alone any passer-by could paste the
         invisible string and silence their own comment.
 
-        ``authorAssociation`` settles most cases without a call, but it
-        describes a relationship as the caller may see it, not access, so
-        a lesser value is checked against the author's permission. An
-        unreadable permission leaves the comment loud: one needless wake
-        costs less than a review nobody hears about.
+        The permission decides, because ``authorAssociation`` describes a
+        relationship, not access: a ``MEMBER`` may be read-only, and a
+        writer may be reported as less. The association is the fallback
+        for a caller whose token cannot read permissions; without it,
+        every wrap-up would end that caller's wait.
 
         Args:
             comment: One comment-shaped row.
@@ -128,10 +130,11 @@ class CommentPolicy:
         """
         if _forge_marker(comment) is None:
             return False
-        if str(comment.get("authorAssociation", "")).upper() in _WRITE_ASSOCIATIONS:
-            return True
         login = comment_author(comment)
-        return bool(login) and self.is_writer(login) is True
+        can_write = self.is_writer(login) if login else None
+        if can_write is not None:
+            return can_write
+        return str(comment.get("authorAssociation", "")).upper() in _WRITE_ASSOCIATIONS
 
     def is_ignored(self, comment: dict[str, object]) -> bool:
         """Return whether the consumer asked not to be woken by this author.

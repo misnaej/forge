@@ -91,7 +91,7 @@ def _write_config(root: Path, authors: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# is_forge (moved from the pr_watch tests: the predicate now lives here)
+# is_forge
 # ---------------------------------------------------------------------------
 
 _HUMAN_COMMENT = {"id": "human-1", "body": "Please rename this helper."}
@@ -167,40 +167,41 @@ def test_is_forge_ignores_a_human_quoting_a_markers_visible_prose() -> None:
 
 
 @pytest.mark.parametrize(
-    ("answer", "expected"),
+    ("association", "answer", "expected"),
     [
-        pytest.param(True, True, id="writer"),
-        pytest.param(False, False, id="not-a-writer"),
-        pytest.param(None, False, id="lookup-unreadable"),
+        pytest.param("NONE", True, True, id="writer-reported-as-none"),
+        pytest.param("CONTRIBUTOR", True, True, id="writer-reported-as-contributor"),
+        pytest.param("MEMBER", False, False, id="read-only-member"),
+        pytest.param("COLLABORATOR", False, False, id="read-only-collaborator"),
+        pytest.param("OWNER", None, True, id="unreadable-falls-back-to-owner"),
+        pytest.param("NONE", None, False, id="unreadable-falls-back-to-none"),
     ],
 )
-@pytest.mark.parametrize("association", ["NONE", "CONTRIBUTOR"])
-def test_is_forge_asks_permission_for_a_marked_comment_of_a_lesser_association(
+def test_is_forge_trusts_permission_over_association(
     association: str, *, answer: bool | None, expected: bool
 ) -> None:
-    """Behavior test: only a confirmed writer makes a marked comment forge's.
+    """Behavior test: the permission decides; association is only the fallback.
 
-    An unreadable lookup leaves the comment loud: one needless wake costs
-    less than a review nobody hears about.
+    A read-only member pasting the marker would otherwise silence their own
+    review, and a writer reported as ``NONE`` would wake the wait with forge's
+    own wrap-up. With no readable permission the association stands in, or
+    every wrap-up would wake a caller whose token cannot read permissions.
 
     Args:
-        association: The lesser ``authorAssociation``.
+        association: The ``authorAssociation`` reported.
         answer: What the permission lookup says.
         expected: Whether the comment must count as forge's.
     """
     writer = _CountingWriter(answer=answer)
-    comment = _comment("bot-account", association, f"{WRAPUP_MARKER} x")
+    comment = _comment("someone", association, f"{WRAPUP_MARKER} x")
     assert CommentPolicy(is_writer=writer).is_forge(comment) is expected
-    assert writer.asked == ["bot-account"]
+    assert writer.asked == ["someone"]
 
 
 @pytest.mark.parametrize(
     "comment",
     [
         pytest.param(_comment("someone", "NONE", "no marker"), id="no-marker"),
-        pytest.param(
-            _comment("someone", "OWNER", f"{WRAPUP_MARKER} x"), id="write-association"
-        ),
         pytest.param(_comment("", "NONE", f"{WRAPUP_MARKER} x"), id="empty-login"),
         pytest.param(_comment(None, "NONE", f"{WRAPUP_MARKER} x"), id="absent-author"),
     ],
@@ -208,9 +209,9 @@ def test_is_forge_asks_permission_for_a_marked_comment_of_a_lesser_association(
 def test_is_forge_makes_no_lookup_when_the_answer_is_already_settled(
     comment: dict[str, object],
 ) -> None:
-    """Behavior test: no marker, a write association or no login costs no API call.
+    """Behavior test: no marker or no login costs no API call.
 
-    An empty login is not forge's, so asking about it would only spend a
+    There is nobody to ask about, so a lookup would only spend a
     call on a question with no answer.
 
     Args:
