@@ -130,7 +130,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - CHANGELOG.md: shipped copy of the changelog (symlink) — read by `forge-upgrade` to surface consumer-action upgrade notes
    - mermaid.min.js: vendored Mermaid UMD bundle (MIT, pinned) — copied next to `forge-gen-c4 --format html` output so the diagram renders offline
    - mermaid-layout-elk.iife.min.js: vendored Mermaid v11 ELK layout loader, re-bundled to a classic-script IIFE (esbuild, chunks inlined) so it loads from `file://` where the upstream ESM build can't; the HTML registers it for clean cross-cluster layout with a dagre fallback (MIT, pinned)
-   - vibe-extra-hooks.toml: shipped Vibe-only extra hooks (post_agent replacements) merged into .vibe/hooks.toml at generation
+   - vibe-hooks/: shipped Vibe-only hook scripts and their wiring (extra-hooks.toml) — post_agent replacements merged into .vibe/hooks.toml at generation; no repo-root symlink, commands resolve to absolute packaged paths
    - hooks.toml: the canonical, harness-neutral hook wiring — which guard runs on which event behind which matcher, naming scripts rather than paths so each converter builds the path its harness needs; read through `hook_registry` by the Claude and Vibe installers and generators
    - plugin-roster.toml: shipped roster of forge's plugin skills, hooks and agents, read through `plugin_roster` by `verify-forge-agent-doc` (consumer agent docs can name them), the Vibe installer and generators (namespace mapping) and `forge-metrics` (shipped agent types); regenerated and drift-checked by `tests/test_verify_agent_doc.py`
    - bench/: `forge-metrics bench` data — `sample/` (the `tally` sample project; `.py` files ship as `.py.tmpl`, `dot-<name>` as `.<name>`, so forge's own tools skip them), `tasks/*.toml` (five task specs: prompt + outcome checks), `files/` (task setup files and hidden check tests), `workflow.md` (the shared workflow rules appended to every prompt)
@@ -170,6 +170,14 @@ ownership model) — see [FOUNDATION §11](FOUNDATION.md#11-agent-boundary-proto
 These files live under the package data so a source distribution carries them; the repo-root `agents/`, `skills/` and `claude-hooks/` paths are symlinks here, kept because every doc and tool refers to them by those names.
 
 - lib: CLI utilities for the shell guards
+
+## Vibe Hooks Directory (`src/forge/data/vibe-hooks/`)
+
+Vibe-only hook scripts and their wiring. No repo-root symlink: generated commands resolve to absolute packaged paths, so consumer repos need no root directory.
+
+- vibe_session_start.sh: Vibe post_agent replacement for SessionStart continuation load (once per session, deny-inject; match = "main" enforces main-session-only)
+- vibe_continuation_state.sh: Vibe post_agent replacement for PreCompact state write (every main turn)
+- extra-hooks.toml: the Vibe-only extra hook wiring (post_agent entries), merged into .vibe/hooks.toml at generation; commands name scripts resolved to absolute packaged paths
 
 ## Skills Directory (`src/forge/data/skills/`)
 
@@ -231,8 +239,6 @@ harness's config by its converter:
 - block_raw_wrapup_post.sh: block a raw `gh pr comment`/`gh api` post of `code_health/pr_wrapup.md` — the wrap-up is posted only through `forge-pr-wrapup post` (validation, supersede-collapse, squash-last)
 - block_unverified_pr_create.sh: refuse a raw create outright and name `forge-pr-create`, which publishes; the verification it used to attempt here now lives in that command, which runs in the checkout it publishes rather than inferring the branch from command text (FOUNDATION §6)
 - block_raw_ruff.sh: hard-block raw `ruff check` / `ruff format` from agents (no bypass — agents use forge-precommit)
-- vibe_session_start.sh: Vibe post_agent replacement for SessionStart continuation load (once per session, deny-inject)
-- vibe_continuation_state.sh: Vibe post_agent replacement for PreCompact state write (every main turn)
 - block_vibe_config.sh: block agent edits to the generated Vibe guard config under .vibe/ (hooks.toml, forge-roster.json, agents/, prompts/) — regeneration is a CLI job (`install-forge-vibe`), never an agent edit; the Bash branch is path-based via the lib's command-positions views: read-only mentions (`cat .vibe/hooks.toml && ls`) pass, mutations (destructive verb with a protected argument, protected redirect target, indirected forms) block
 - caveman_mode.sh: SessionStart + SubagentStart — add the caveman-full instruction for agent traffic (text people read stays plain English) as `additionalContext`; `[tool.forge.hooks].caveman = false` turns it off; delivers only, never enforces
 - keep_continuation_state.sh: PreCompact — run `forge-continuation state --with-pr` so the status panel is current before Claude Code summarises; warn-only (missing CLI fails loudly, non-blocking)

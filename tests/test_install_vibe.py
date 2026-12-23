@@ -568,17 +568,20 @@ def test_install_fails_closed_and_writes_nothing_when_guard_missing(
     assert not (vibe_dir / "forge-roster.json").exists()
 
 
-def _mirror_without(tmp_path: Path, victim: str) -> Path:
-    """Copy the packaged hooks dir minus *victim*.
+def _mirror_without(
+    tmp_path: Path, victim: str, dir_key: str = hook_registry.HOOKS_DIR
+) -> Path:
+    """Copy a packaged hooks dir minus *victim*.
 
     Args:
         tmp_path: pytest tmp dir the mirror is created under.
         victim: Script file name to leave out of the mirror.
+        dir_key: SHIPPED_SOURCES key of the directory to mirror.
 
     Returns:
         The mirror directory path.
     """
-    real = shipped_path(hook_registry.HOOKS_DIR)
+    real = shipped_path(dir_key)
     mirror = tmp_path / "mirror"
     mirror.mkdir()
     for p in real.rglob("*.sh"):
@@ -589,18 +592,23 @@ def _mirror_without(tmp_path: Path, victim: str) -> Path:
     return mirror
 
 
-def _patched_source(monkeypatch: pytest.MonkeyPatch, mirror: Path) -> None:
-    """Point hook_registry's shipped_path at *mirror* for the hooks dir.
+def _patched_source(
+    monkeypatch: pytest.MonkeyPatch,
+    mirror: Path,
+    dir_key: str = hook_registry.HOOKS_DIR,
+) -> None:
+    """Point hook_registry's shipped_path at *mirror* for *dir_key*.
 
     Args:
         monkeypatch: pytest monkeypatch fixture.
-        mirror: Directory to serve as the packaged hooks dir.
+        mirror: Directory to serve as the packaged dir for *dir_key*.
+        dir_key: SHIPPED_SOURCES key the mirror replaces.
     """
-    real = shipped_path(hook_registry.HOOKS_DIR)
+    real = shipped_path(dir_key)
     monkeypatch.setattr(
         hook_registry,
         "shipped_path",
-        lambda rel: mirror if rel == hook_registry.HOOKS_DIR else real.parent / rel,
+        lambda rel: mirror if rel == dir_key else real.parent / rel,
     )
 
 
@@ -626,11 +634,15 @@ def test_validate_shipped_scripts_raises_on_missing_sourced_helper(
 def test_validate_shipped_scripts_raises_on_missing_vibe_extra(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Vibe-only extra hooks are guard surface too: their scripts are validated."""
+    """Vibe-only extra hooks are guard surface too: their scripts are validated.
+
+    The extras live in their own packaged directory (VIBE_HOOKS_DIR), so the
+    mirror and the shipped_path patch target that key.
+    """
     victim = "vibe_session_start.sh"
     assert victim in hook_registry._vibe_extra_script_names()
-    mirror = _mirror_without(tmp_path, victim)
-    _patched_source(monkeypatch, mirror)
+    mirror = _mirror_without(tmp_path, victim, hook_registry.VIBE_HOOKS_DIR)
+    _patched_source(monkeypatch, mirror, hook_registry.VIBE_HOOKS_DIR)
     with pytest.raises(hook_registry.HookWiringError, match="vibe_session_start\\.sh"):
         hook_registry.validate_shipped_scripts()
 

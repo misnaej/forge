@@ -585,7 +585,9 @@ def install_claude(
         # gets copied, since a guard that cannot source its helper
         # refuses every call it was protecting. Validated here so a
         # script that does not ship fails before anything is written.
-        scripts = validate_shipped_scripts()
+        # Base scripts only: the Vibe-only extras live in their own
+        # packaged directory and are never copied to .claude/hooks.
+        scripts = validate_shipped_scripts(include_vibe_extras=False)
     except HookWiringError as exc:
         return [], str(exc)
 

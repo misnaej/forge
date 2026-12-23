@@ -14,13 +14,12 @@ from pathlib import Path
 import pytest
 
 from forge import gen_vibe_hooks
-from forge.agent_harness import resolve_hooks_base
 from forge.gen_vibe_hooks import (
     generate_vibe_hooks,
     verify_existing_hooks,
     write_vibe_hooks,
 )
-from forge.instruction_files import generated_name
+from forge.instruction_files import generated_name, shipped_path
 
 
 _HOOKS_DIR = "${CLAUDE_PLUGIN_ROOT}/claude-hooks"
@@ -219,7 +218,7 @@ def test_unenforced_hooks_reported_never_silently_dropped(plugin_repo: Path) -> 
     # keeps match = "main" (the matcher, not the script, limits them to
     # the main session). The retired session_start plugin-version extra
     # leaves no session_start entries.
-    hooks_base = resolve_hooks_base()
+    hooks_base = shipped_path("vibe-hooks")
     for entry in post_agent:
         command = entry["command"]
         assert command.startswith(("'", "/")), command

@@ -253,13 +253,15 @@ jobs:
               ("data/agents", ".md", 10),
               ("data/skills", "", 10),
               ("data/claude-hooks", ".sh", 20),
+              ("data/vibe-hooks", ".sh", 2),
           ):
               entries = list(root.joinpath(rel).iterdir())
               kept = [e for e in entries if not suffix or e.name.endswith(suffix)]
               assert len(kept) >= least, f"{rel}: only {len(kept)} entries shipped"
               print(f"{rel}: {len(kept)} entries")
           assert root.joinpath("data/hooks.toml").is_file(), "hooks.toml not shipped"
-          print("hooks.toml shipped")
+          assert root.joinpath("data/vibe-hooks/extra-hooks.toml").is_file(), "extra-hooks.toml not shipped"
+          print("hooks.toml + extra-hooks.toml shipped")
           PY
           "$V/forge-doctor" --help > /dev/null
           "$V/install-forge-claude" --help > /dev/null

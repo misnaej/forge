@@ -39,7 +39,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from forge.agent_harness import UNENFORCED_VIBE_HOOKS, resolve_hooks_base
-from forge.hook_registry import VIBE_EXTRA_RESOURCE, rendered_hooks
+from forge.hook_registry import VIBE_EXTRA_RESOURCE, VIBE_HOOKS_DIR, rendered_hooks
+from forge.instruction_files import shipped_path
 
 
 if TYPE_CHECKING:
@@ -458,8 +459,9 @@ def generate_vibe_hooks(
     # Merge Vibe-only extra hooks (post_agent replacements for events Vibe
     # lacks). They are already in Vibe-native shape and run directly —
     # post_agent cannot block, so strict is forbidden and no dispatcher
-    # routing is needed.
-    vibe_hooks.extend(_load_extra_vibe_hooks(hooks_base))
+    # routing is needed. Their scripts live in their own packaged directory
+    # (VIBE_HOOKS_DIR), separate from the shared base.
+    vibe_hooks.extend(_load_extra_vibe_hooks(shipped_path(VIBE_HOOKS_DIR)))
 
     # Group for TOML structure
     grouped = _group_hooks_by_event_and_match(vibe_hooks)
