@@ -31,12 +31,9 @@ truth* section — that surface owns them. Lifecycle classes: FOUNDATION §8;
 
 ## Workflow
 
-Capture the review SHA first (reporter-agent header contract):
-
-```bash
-sha=$(git rev-parse --short HEAD); branch=$(git branch --show-current)
-pr=$(gh pr view --json number --jq '.number' 2>/dev/null || echo "?")
-```
+Capture the review SHA from the `forge-pr-plan --evidence` pack
+(`code_health/pr_evidence.log` prints the header line) — never re-derive
+it by hand (reporter-agent header contract).
 
 **Advise mode** (caller asks "what should I test?"):
 
@@ -86,6 +83,9 @@ pr=$(gh pr view --json number --jq '.number' 2>/dev/null || echo "?")
 - Enforce test-file *naming* mechanically → that is `verify-forge-test-naming`.
 
 ## Output
+
+Copy the header line from the `forge-pr-plan --evidence` pack
+(`code_health/pr_evidence.log`) — never re-derive it by hand:
 
 ```
 verified-at: <short-sha>   (PR #<num>, branch <branch>)

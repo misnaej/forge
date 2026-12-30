@@ -40,30 +40,21 @@ informational: they name the merges that changed files this issue
 names since it was filed, and belong in Step 3's problem statement — a
 premise written before them may no longer hold.
 
-**Deciding eligibility.** Eligible when the author has write access,
-**or** a write-access author posted a comment opening with the literal
-`[endorsed]` **after** the body's last edit.
+**Deciding eligibility.** Run `forge-plan-check eligible <N>` — exit 0
+eligible, 1 ineligible, 2 unknown. The rule it mechanizes (FOUNDATION
+§14): eligible when the author has write access, **or** a write-access
+author posted a comment opening with the literal `[endorsed]` **after**
+the body's last edit (`null` `lastEditedAt` = never edited, so any
+endorsement counts). Never re-derive the probes by hand — a hand-run
+copy already dropped "after the last edit" once.
 
-- **Write access = the permission call.**
-  `gh api repos/<owner>/<repo>/collaborators/<login>/permission` —
-  `write`, `maintain` or `admin` passes. Never `authorAssociation`: it
-  arrives free in the same JSON, says "contributor", and means only
-  that someone once had a PR merged.
-- **"After the last edit" = `lastEditedAt`.** Compare the comment's
-  `createdAt` against `Issue.lastEditedAt`, which only GraphQL exposes:
-  ```bash
-  gh api graphql -f query='{repository(owner:"O", name:"R"){issue(number:N){lastEditedAt}}}'
-  ```
-  `null` = never edited. Never REST's `updatedAt`: it bumps on every
-  comment, label and assignment, retiring an endorsement the moment
-  anything touches the issue.
 - **The marker is literal**, like `[forge-issue-triage]` and `[sentinel]`. An
   agent's audit line affirming a tier is no endorsement; neither is
   approving prose.
-- **Fail closed.** A permission call that errors, rate-limits or 404s
-  leaves the issue ineligible (FOUNDATION §1 "Absence of evidence"). It
-  404s both for a non-collaborator and for a caller whose own token
-  lacks push access — a 404 never proves "outside author".
+- **Fail closed.** Exit 2 (a permission call or GraphQL read that
+  errored, rate-limited or 404'd) means plan nothing, label nothing
+  (FOUNDATION §1 "Absence of evidence"). A 404 never proves "outside
+  author".
 
 Eligibility attests authorship at an instant, never that the contents
 are trustworthy. An ineligible issue stays triaged, labelled

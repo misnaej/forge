@@ -372,6 +372,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_plan_staleness.py: tests for plan_staleness and plan_staleness_gh (`forge-plan-check` prerequisites, drift and overlap against a fake GitHub and a real throwaway repo; the adapter's fail-closed reads)
    - test_plan_tracks.py: tests for plan_tracks (`forge-plan-check` tracks, current, claimed and merge-order checks against a fake GitHub and a probe stub)
    - test_plan_check_cli.py: tests for plan_check_cli (`forge-plan-check` set subcommands' exit codes and dispatch)
+   - test_forge_report_gate.py: tests for the dev/forge_report_gate gate (exit-code table, the #1083 gated+unknown regression, marker-prefix sync with the report-to-forge skill)
    - test_pr_wrapup.py: tests for pr_wrapup (validate/compose/post lifecycle and the CLI)
    - test_pr_ready.py: tests for pr_ready (gate refusals, gh invocation, exit codes)
    - test_pr_draft.py: tests for pr_draft (return a ready PR to draft, no evidence gate)
@@ -404,6 +405,7 @@ Forge's own bootstrap tooling (not a consumer pattern):
 - setup.sh: conda env + editable install + hooks + doctor
 - get_conda_env_name.sh: sourced helper resolving this clone's conda env name (`$CONDA_ENV_NAME`, then a `.conda_env_name` file at the clone root, then the caller's default) so several clones can run side by side
 - test-matrix.sh: multi-version test matrix runner
+- forge_report_gate.py: forge-local `needs-forge-report` gate (print-only candidate listing for the issue-triage-forge wrapper; exit 0 clean, 1 gated, 2 unknown)
 
 ## Shipped reference set (`forge-docs/`)
 

@@ -27,15 +27,17 @@ user-invocable: true
 `$ARGUMENTS`. PR exists → Steps 1–3 verify the local tree and fixes land
 as commits on the branch. No PR yet → do NOT create it:
 verification runs first against the tree about to be pushed; the PR is
-created in Step 3.95 (`--draft` escape: `forge-pr-create --draft`, readied
-in Step 3.95; CI skips drafts).
+created in Step 3.95 (`--draft` escape: `forge-pr-create --draft`; CI skips
+drafts).
 
 ## Step 0.5: Base-sync gate — check before reviewing, never silently merge
 
-A PR behind or conflicting with its base is not ready; `forge-pr-create`
-refuses a stale or conflicting branch at publication.
+Read the verdict mechanically: `forge-pr-plan --base origin/<base>`
+JSON emits `base_sync` (`behind_by`, `mergeable`) — never re-derive
+counts by hand. A PR behind or conflicting with its base is not ready;
+`forge-pr-create` refuses it at publication.
 `mergeable: CONFLICTING` → `forge-update-branch --base <base>`
-(exit 3 → `forge:merge-resolver`, then re-run); behind but clean → same
+(exit 3 → `forge:merge-resolver`, re-run); behind but clean → same
 command, push via `forge-commit --push-only`; up to date → proceed.
 `CONFLICTING` against an unmerged stacked parent is the expected steady
 state. `forge-docs/pr-stacked-and-base-sync.md`.
@@ -121,7 +123,7 @@ on the delta-mode short-circuit.
 
 `forge-pr-wrapup compose --base origin/<base> --design <f> --security <f>
 --docs <f> [--prior-art <f>]` writes `code_health/pr_wrapup.md`
-(`verified-at:` first line; each judgment slot is an HTML-comment fill marker in the generated file).
+(`verified-at:` first line; judgment slots are HTML-comment fill markers).
 Delegate the slots and the squash-merge message to `pr-manager`
 (separate comment, never embedded). `validate` refuses unfilled slots; a
 file-adding diff requires the `prior-art-searched:` block (`compose`
@@ -204,7 +206,6 @@ A terminal watch job: read its log, report the event next.
 
 ## Rules
 
-- The wrap-up comment and squash-merge message are MANDATORY.
 - The Step 3.9 terminal run summary is MANDATORY on the full path.
 - NEVER add Claude/AI attribution in any PR content.
 - If `$ARGUMENTS` contains a PR number, use it instead of auto-detecting.

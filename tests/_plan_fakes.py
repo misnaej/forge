@@ -28,6 +28,7 @@ class FakeGitHub:
     prs: dict[int, MergedPR] = field(default_factory=dict)
     open_listing: list[Issue] | None = None
     open_prs: list[OpenPR] | None = None
+    last_edited: dict[int, str] = field(default_factory=dict)
 
     def issue(self, number: int) -> Issue | None:
         """Return the recorded issue.
@@ -50,6 +51,18 @@ class FakeGitHub:
             The recorded comments, or None when unrecorded.
         """
         return self.comment_lists.get(number)
+
+    def last_edited_at(self, number: int) -> str | None:
+        """Return the recorded last body-edit timestamp.
+
+        Args:
+            number: Issue number.
+
+        Returns:
+            The recorded timestamp, ``""`` for a never-edited body, or None
+            when no value is recorded (a failed read).
+        """
+        return self.last_edited.get(number)
 
     def permission(self, login: str) -> str | None:
         """Return the recorded permission.

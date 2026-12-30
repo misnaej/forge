@@ -5,7 +5,9 @@
 # ``FakeBacklog`` stands in for it from in-memory records (``None`` is a
 # failed read). The Index writer is the ``write`` callable ``run`` takes;
 # ``Writes`` records its calls instead of shelling out to ``gh``. Output is
-# read with ``capsys`` because ``emit`` writes to stdout. No ``Mock`` is used.
+# read with ``capsys`` because ``emit`` writes to stdout. The ``--stale-scan``
+# print test monkeypatches ``stale_candidates`` to isolate CLI wiring; the
+# candidate logic itself is tested directly below. No ``Mock`` is used.
 """
 
 from __future__ import annotations
@@ -618,6 +620,210 @@ def test_cli_rejects_malformed_pairs() -> None:
             ["--lane", "noequals", "--dry-run"], source=FakeBacklog(), write=Writes()
         )
     assert excinfo.value.code == 2
+
+
+# ---------------------------------------------------------------------------
+# stale scan
+# ---------------------------------------------------------------------------
+
+_STALE_NOW = datetime(2026, 10, 14, tzinfo=UTC)
+_STALE_DAYS = 30
+_STALE_OLD = "2026-01-01T00:00:00Z"
+_STALE_RECENT = "2026-10-01T00:00:00Z"
+
+
+def _iso(moment: datetime) -> str:
+    """Return *moment* as a GitHub-style UTC timestamp.
+
+    Args:
+        moment: Timezone-aware datetime to format.
+
+    Returns:
+        The ISO-8601 timestamp with a ``Z`` suffix.
+    """
+    return moment.isoformat().replace("+00:00", "Z")
+
+
+def _stale_comment(body: str, at: str, cid: int) -> Comment:
+    """Build a comment for the stale-scan activity table.
+
+    Args:
+        body: Comment body; the triage prefix determines its class.
+        at: Comment creation timestamp.
+        cid: Comment id.
+
+    Returns:
+        The comment record.
+    """
+    return Comment(cid, body, at, "author")
+
+
+def _stale_listing(scenario: str) -> list[Issue] | None:
+    """Arrange one stale-scan scenario.
+
+    Args:
+        scenario: Scenario id from the parametrized table.
+
+    Returns:
+        The open-issue listing, or None for an unreadable listing.
+    """
+    old_human = _stale_comment("human update", _STALE_OLD, 1)
+    old_triage = _stale_comment(f"{bi.TRIAGE_PREFIX} old action", _STALE_OLD, 2)
+    recent_human = _stale_comment("human update", _STALE_RECENT, 3)
+    recent_triage = _stale_comment(
+        f"{bi.TRIAGE_PREFIX} recent action", _STALE_RECENT, 4
+    )
+    cutoff = _STALE_NOW - timedelta(days=_STALE_DAYS)
+    scenarios: dict[str, list[Issue] | None] = {
+        "old-creation-no-comments": [_issue(1, created=_STALE_OLD)],
+        "listing-order": [
+            _issue(2, created=_STALE_OLD),
+            _issue(1, created=_STALE_OLD),
+        ],
+        "recent-human-comment": [
+            _issue(1, created=_STALE_OLD, comments=[recent_human])
+        ],
+        "old-human-recent-triage": [
+            _issue(1, created=_STALE_OLD, comments=[old_human, recent_triage])
+        ],
+        "986-regression-old-human-old-triage": [
+            _issue(1, created=_STALE_OLD, comments=[old_human, old_triage])
+        ],
+        "waiting-upstream": [_issue(1, "t", ps.WAITING_UPSTREAM, created=_STALE_OLD)],
+        "exactly-at-cutoff": [_issue(1, created=_iso(cutoff))],
+        "triage-exactly-at-cutoff": [
+            _issue(
+                1,
+                created=_STALE_OLD,
+                comments=[
+                    old_human,
+                    _stale_comment(
+                        f"{bi.TRIAGE_PREFIX} cutoff action", _iso(cutoff), 7
+                    ),
+                ],
+            )
+        ],
+        "listing-unreadable": None,
+        "malformed-creation": [_issue(1, created="not-a-timestamp")],
+        "malformed-human-comment": [
+            _issue(
+                1,
+                created=_STALE_OLD,
+                comments=[_stale_comment("human", "not-a-timestamp", 5)],
+            )
+        ],
+        "malformed-triage-comment": [
+            _issue(
+                1,
+                created=_STALE_OLD,
+                comments=[
+                    _stale_comment(f"{bi.TRIAGE_PREFIX} action", "not-a-timestamp", 6)
+                ],
+            )
+        ],
+    }
+    if scenario not in scenarios:
+        msg = f"unknown stale-scan scenario: {scenario}"
+        raise AssertionError(msg)
+    return scenarios[scenario]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        ("old-creation-no-comments", [1]),
+        ("listing-order", [2, 1]),
+        ("recent-human-comment", []),
+        ("old-human-recent-triage", []),
+        ("986-regression-old-human-old-triage", [1]),
+        ("waiting-upstream", []),
+        ("exactly-at-cutoff", []),
+        ("triage-exactly-at-cutoff", []),
+        ("listing-unreadable", None),
+        ("malformed-creation", None),
+        ("malformed-human-comment", None),
+        ("malformed-triage-comment", None),
+    ],
+)
+def test_stale_candidates_activity_window(
+    scenario: str, expected: list[int] | None
+) -> None:
+    """Behavior: staleness uses human activity and triage actions, failing closed.
+
+    The #986 case is an incident regression and is never retired: an old
+    human comment plus an old triage action remains a candidate. The cutoff
+    comparison is strict, and candidates retain listing order.
+
+    Args:
+        scenario: Listing arrangement under test.
+        expected: Candidate numbers, or None when the scan is unknown.
+    """
+    source = FakeBacklog(issues=_stale_listing(scenario))
+
+    assert bi.stale_candidates(source, days=_STALE_DAYS, now=_STALE_NOW) == expected
+
+
+@pytest.mark.parametrize(
+    ("candidates", "expected_code", "expected_lines"),
+    [([3, 1], 1, ["3", "1"]), ([], 0, [])],
+    ids=["candidates", "none"],
+)
+def test_stale_scan_listing_exit_codes_without_writes(
+    candidates: list[int],
+    expected_code: int,
+    expected_lines: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `--stale-scan` is print-only: 1 with candidates, 0 with none.
+
+    Args:
+        candidates: Candidate numbers returned by the injected scan fake.
+        expected_code: Expected CLI exit code.
+        expected_lines: Expected stdout lines.
+    """
+    source = FakeBacklog(issues=[])
+    writes = Writes()
+    calls: list[FakeBacklog] = []
+
+    def _candidates(gh: FakeBacklog) -> list[int]:
+        calls.append(gh)
+        return candidates
+
+    monkeypatch.setattr(bi, "stale_candidates", _candidates)
+
+    assert bi.main(["--stale-scan"], source=source, write=writes) == expected_code
+    assert capsys.readouterr().out.splitlines() == expected_lines
+    assert calls == [source]
+    assert writes.calls == []
+
+
+@pytest.mark.parametrize(
+    "issues",
+    [None, [_issue(1, created="not-a-timestamp")]],
+    ids=["unreadable-listing", "unparseable-timestamp"],
+)
+def test_stale_scan_read_failures_are_unknown(
+    issues: list[Issue] | None, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Behavior: an unreadable listing or timestamp prints unknown and exits 2.
+
+    Args:
+        issues: Open-issue listing, or None when unreadable.
+    """
+    writes = Writes()
+
+    assert (
+        bi.main(["--stale-scan"], source=FakeBacklog(issues=issues), write=writes)
+        == bi.EXIT_UNREADABLE
+    )
+    assert capsys.readouterr().out.splitlines() == [
+        (
+            "unknown: the open-issue listing could not be read or a "
+            "timestamp was unparseable"
+        )
+    ]
+    assert writes.calls == []
 
 
 def _stamp(hours_ago: float, suffix: str = "Z") -> str:

@@ -281,6 +281,26 @@ source = "PR & release"
 destination = "Backlog & planning"
 description = "PR modules read intake, continuation and write-access state"
 
+[[relationship]]
+source = "Backlog & planning"
+destination = "Setup & foundation"
+description = "planning modules import config, git utils, text clip"
+
+[[relationship]]
+source = "Backlog & planning"
+destination = "PR & release"
+description = "planning modules import PR workflow helpers (gh comments, pr delta)"
+
+[[relationship]]
+source = "PR & release"
+destination = "Commit gate"
+description = "pr_evidence reads dispatcher timing state and the audit suite registry"
+
+[[relationship]]
+source = "PR & release"
+destination = "Audit seam"
+description = "pr_evidence reads audit logs through the shared log contract"
+
 # Design gate — what the code must do to stay consistent with the model
 # above. Hosted here so forge dogfoods its own opt-in design_gate step; the
 # two composes rules are the retired [tool.forge.layering] contracts.

@@ -12,6 +12,12 @@ or PRs (``tracks``, ``current``, ``merge-order``) in
     plan — must have *landed*: a merged PR, or a closed issue a merged PR
     closed. An issue closed as not planned, or closed by hand with no
     merged PR behind it, still blocks; ``Requires: nothing`` is satisfied.
+``eligible <issue>``
+    Whether the issue is plannable at all (FOUNDATION §14): the author
+    has write access, or a write-access author posted a comment opening
+    with the literal ``[endorsed]`` after the body's last edit. Exit 1
+    means ineligible — a finding triage answers with
+    ``needs-endorsement``, not an error.
 ``drift <issue> [--since ISO]``
     Lists merges on the base branch, since the authenticated plan was
     posted — or a newer write-access ``[sentinel] recheck cleared:``
@@ -47,8 +53,9 @@ fenced and capped. GitHub reads live in :mod:`forge.plan_staleness_gh`.
 
 Exit codes (every subcommand):
     0  clean
-    1  finding — an unmet prerequisite, drift, an overlapping issue or
-       PR, a conflicting PR, or a PR count past the merge-order cap
+    1  finding — an unmet prerequisite, an ineligible issue, drift, an
+       overlapping issue or PR, a conflicting PR, or a PR count past the
+       merge-order cap
     2  unknown or refused — a GitHub/JSON failure, an unparseable or
        missing ``Requires:`` line, a plan author whose access cannot be
        checked, no named files, both labels present, an unresolvable or
@@ -108,6 +115,11 @@ WEAK_PREFIX: Final[str] = "weak:"
 REGENERATED_WORD: Final[str] = " regenerated "
 PLAN_READY: Final[str] = "plan-ready"
 BLOCKED: Final[str] = "blocked"
+
+#: The literal comment opener that endorses an outside issue for planning
+#: (FOUNDATION §14); only a write-access author's counts, and only when
+#: posted after the body's last edit.
+ENDORSED_MARKER: Final[str] = "[endorsed]"
 
 #: The one pinned issue whose body the triage agent owns (FOUNDATION §14).
 #: Shared because readers on both sides need it: the renderer must exclude
@@ -266,6 +278,17 @@ class GitHubSource(Protocol):
 
         Returns:
             The permission name, or None when it could not be read.
+        """
+
+    def last_edited_at(self, number: int) -> str | None:
+        """Return issue *number*'s last body-edit time.
+
+        Args:
+            number: Issue number.
+
+        Returns:
+            The ISO-8601 timestamp, ``""`` when the body was never edited,
+            or None when the read failed.
         """
 
     def ref_status(self, number: int) -> RefStatus | None:
@@ -854,6 +877,132 @@ def check_prerequisites(source: GitHubSource, number: int) -> Report:
         else:
             report.finding(f"blocked: #{ref} — {reason}")
     return report
+
+
+def _eligibility_author(
+    source: GitHubSource, number: int, issue: Issue, report: Report
+) -> WriterCheck | None:
+    """Check the issue author's write access, recording the verdict line.
+
+    A writer author makes the issue eligible outright; an unreadable
+    permission makes it unknown. Both conclude the check, so None comes
+    back and *report* holds the line — the caller exits without further
+    reads.
+
+    Args:
+        source: GitHub reads.
+        number: Issue number.
+        issue: The issue, already read.
+        report: Report that receives the verdict line.
+
+    Returns:
+        The writer predicate to continue with, or None when the author
+        check already concluded the eligibility verdict.
+    """
+    is_writer = WriterCheck(source)
+    author_verdict = is_writer(issue.author)
+    if author_verdict is None:
+        report.unknown(
+            f"unknown: #{number} author @{issue.author} permission unreadable"
+        )
+        return None
+    if author_verdict:
+        report.note(f"eligible: #{number} author @{issue.author} has write access")
+        return None
+    return is_writer
+
+
+def _endorsement_verdict(
+    report: Report,
+    number: int,
+    comment: Comment | None,
+    edited: str,
+    created_at: str,
+) -> Report:
+    """Record the endorsement-versus-last-edit verdict into *report*.
+
+    Args:
+        report: Report that receives the verdict line.
+        number: Issue number.
+        comment: The authenticated endorsement comment, if any.
+        edited: Last body-edit timestamp, ``""`` when never edited.
+        created_at: Issue creation timestamp, the never-edited fallback.
+
+    Returns:
+        The report, for the caller's single exit.
+    """
+    if comment is None:
+        report.finding(f"ineligible: #{number} no write-access [endorsed] comment")
+        return report
+    effective_edit = edited or created_at
+    try:
+        endorsed_after = parse_timestamp(comment.created_at) > parse_timestamp(
+            effective_edit
+        )
+    except ValueError:
+        report.unknown(f"unknown: #{number} has an unparseable timestamp")
+        return report
+    if endorsed_after:
+        report.note(
+            f"eligible: #{number} endorsed by @{comment.author} after last edit"
+        )
+    else:
+        report.finding(
+            f"ineligible: #{number} endorsement predates the body's last edit"
+        )
+    return report
+
+
+def check_eligibility(source: GitHubSource, number: int) -> Report:
+    """Check whether issue *number* is plannable under FOUNDATION §14.
+
+    Eligible when the author has write access, or a write-access author
+    posted a comment opening with the literal :data:`ENDORSED_MARKER`
+    after the body's last edit. A body never edited falls back to its
+    creation time, which every comment postdates. Every read fails
+    closed: a failed lookup is unknown, never a verdict — an
+    unresolvable endorsement author makes the answer unknown even when
+    an older confirmed endorsement exists.
+
+    Args:
+        source: GitHub reads.
+        number: Issue number.
+
+    Returns:
+        The report; exit 0 eligible, 1 ineligible (a finding — triage
+        labels such issues ``needs-endorsement``), 2 unknown.
+    """
+    report = Report()
+    issue = source.issue(number)
+    if issue is None:
+        report.unknown(f"unknown: #{number} could not be read")
+        return report
+    is_writer = _eligibility_author(source, number, issue, report)
+    if is_writer is None:
+        return report
+    comments = source.comments(number)
+    if comments is None:
+        report.unknown(f"unknown: #{number} comments could not be read")
+        return report
+    lookup = authenticated_comment(comments, is_writer, ENDORSED_MARKER)
+    if lookup.unresolved is not None:
+        report.unknown(
+            f"unknown: #{number} endorsement comment {lookup.unresolved} "
+            "author unreadable"
+        )
+        return report
+    if lookup.plan is None:
+        # No endorsement comment: the verdict cannot depend on lastEditedAt,
+        # so do not read it — a failed read here would turn a determinate
+        # ineligible into an unknown (design review).
+        edited = ""
+    else:
+        last_edited = source.last_edited_at(number)
+        if last_edited is None:
+            report.unknown(f"unknown: #{number} lastEditedAt could not be read")
+            return report
+        edited = last_edited
+    return _endorsement_verdict(report, number, lookup.plan, edited, issue.created_at)
 
 
 @dataclass(frozen=True)

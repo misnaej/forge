@@ -136,10 +136,12 @@ Self-skips unless Index a day stale; never judge the date yourself.
 ### `stale-scan`
 
 ```bash
-gh issue list --state open --search "updated:<$(python3 -c 'import datetime as d; print((d.datetime.now(d.UTC) - d.timedelta(days=180)).date())')" --limit 1000 --json number,title,labels,updatedAt
+forge-backlog-index --stale-scan
 ```
 
-Skip `waiting-upstream` issues. For each other stale issue:
+Print-only candidate listing (#986: keyed on the last triage action,
+not any historical comment, so a triage comment neither hides an issue
+nor re-fires it early). For each candidate:
 
 ```bash
 gh issue edit <N> --add-label stale
@@ -196,10 +198,10 @@ PR), **aligned** (consistent with current direction), **unblocked**
 (`forge-plan-check prerequisites <N>` exits 0 — a prerequisite counts
 only once its work merged; exit 2 is not unblocked).
 
-**Eligibility precedes the four points** (rule: FOUNDATION §14;
-probes: `/plan-issue` Step 1 "Deciding eligibility" — a collaborator
-author, or a collaborator's `[endorsed]` comment). Ineligible is not invisible: apply
-`needs-endorsement` with the usual comment trail.
+**Eligibility precedes the four points** (rule: FOUNDATION §14):
+`forge-plan-check eligible <N>` — exit 0 eligible, 1 ineligible, 2
+unknown (fail closed: plan nothing on 2). Ineligible is not invisible:
+apply `needs-endorsement` with the usual comment trail.
 
 All four true and no validated plan → a **needs-plan candidate**
 (never auto-plan; `/plan-issue` validates). The first run sweeps the whole backlog and comments

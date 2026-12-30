@@ -87,11 +87,12 @@ import json
 import logging
 import subprocess
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from forge.git_utils import (
     GH_TIMEOUT_S,
+    behind_ahead,
     configure_cli_logging,
     diff_names_z,
     emit,
@@ -158,6 +159,11 @@ class PrPlan:
         rule_surface: Whether the diff touches the rule surface
             (:data:`forge.pr_delta.RULE_SURFACE_PATHS`) — the ``/forge-pr``
             skill's cue to offer a memory audit. Independent of ``mode``.
+        base_sync: The Step 0.5 base-sync verdict as data (proposal M5):
+            ``behind_by`` (commits the base has that HEAD lacks, null
+            when unreadable) and ``mergeable`` (the PR's state,
+            ``UNKNOWN`` when no PR exists or the read failed). Populated
+            by :func:`main`, not :func:`classify`.
     """
 
     mode: str
@@ -166,6 +172,7 @@ class PrPlan:
     reasons: list[str] = field(default_factory=list)
     classified_at: str = ""
     rule_surface: bool = False
+    base_sync: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -777,6 +784,35 @@ def classify(root: Path, base: str, pr_number: int | None) -> PrPlan:
     )
 
 
+def _base_sync(root: Path, base: str, pr_number: int | None) -> dict[str, object]:
+    """Return the Step 0.5 base-sync verdict as data (proposal M5).
+
+    The skill's prose gate — behind-count and mergeable — becomes one
+    JSON field so a caller reads a verdict instead of re-deriving it.
+    The behind count reuses :func:`forge.git_utils.behind_ahead`; a
+    failed read degrades to null / ``"UNKNOWN"`` rather than raising.
+
+    Args:
+        root: Repository root.
+        base: The classified base ref.
+        pr_number: Existing PR whose mergeable state is read; None means
+            no PR exists yet, so mergeable stays UNKNOWN.
+
+    Returns:
+        ``{"behind_by": int | None, "mergeable": str}``.
+    """
+    counts = behind_ahead(root, base)
+    mergeable = "UNKNOWN"
+    if pr_number is not None:
+        view = gh_pr_view(pr_number, "mergeable")
+        if view is not None:
+            mergeable = str(view.get("mergeable") or "UNKNOWN")
+    return {
+        "behind_by": counts[0] if counts is not None else None,
+        "mergeable": mergeable,
+    }
+
+
 def _write_evidence(root: Path, base: str, plan: PrPlan, pr_number: int | None) -> None:
     """Write the review evidence pack; a failure is logged, never raised.
 
@@ -791,6 +827,12 @@ def _write_evidence(root: Path, base: str, plan: PrPlan, pr_number: int | None) 
     """
     try:
         view = gh_pr_view(pr_number, "body") if pr_number is not None else None
+        branch = resolve_current_branch(root)
+        verified_at = (
+            f"verified-at: {plan.classified_at}   "
+            f"(PR #{pr_number if pr_number is not None else '?'}, "
+            f"branch {branch[0] if branch else '?'})"
+        )
         path = write_pack(
             root,
             PackInputs(
@@ -799,6 +841,7 @@ def _write_evidence(root: Path, base: str, plan: PrPlan, pr_number: int | None) 
                 added=added_paths(root, f"{base}...HEAD"),
                 pr_body=str(view.get("body") or "") if view is not None else None,
                 pr_named=pr_number is not None,
+                verified_at=verified_at,
             ),
         )
     except Exception:
@@ -905,6 +948,7 @@ def main(argv: list[str] | None = None) -> int:
         # traceback. run_git already logged git's own stderr.
         logger.exception("pr-plan: cannot diff against base ref %r.", args.base)
         return 2
+    plan = replace(plan, base_sync=_base_sync(root, args.base, args.pr))
     emit(json.dumps(asdict(plan), indent=2))
     if args.evidence:
         _write_evidence(root, args.base, plan, args.pr)
