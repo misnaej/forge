@@ -153,6 +153,9 @@ machine-parseable header:
 verified-at: <short-sha>   (PR #<num>, branch <branch-name>)
 ```
 
+Copy the line from the `forge-pr-plan --evidence` pack
+(`code_health/pr_evidence.log` prints it) — never re-derive it by hand.
+
 Emit the SHA the agent computed when it produced its findings; omitting
 the header forces a full reporter re-run on every follow-up commit.
 `forge-audit-agents` greps each reporter for the `verified-at:`

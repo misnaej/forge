@@ -87,6 +87,9 @@ pr=$(gh pr view --json number --jq '.number' 2>/dev/null || echo "?")
 
 ## Output
 
+Copy the header line from the `forge-pr-plan --evidence` pack
+(`code_health/pr_evidence.log`) — never re-derive it by hand:
+
 ```
 verified-at: <short-sha>   (PR #<num>, branch <branch>)
 

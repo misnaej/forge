@@ -22,14 +22,12 @@ verified-at: <short-sha>   (PR #<num>, branch <branch-name>)
 Capture snippet (this is the canonical body; reporters reference it,
 do not restate):
 
-```bash
-sha=$(git rev-parse --short HEAD)
-branch=$(git branch --show-current)
-pr=$(gh pr view --json number --jq '.number' 2>/dev/null || echo "?")
-```
-
-Emit the SHA value the agent computed at the moment of producing its
-findings. The `PR #` + branch suffix is human-readable context.
+The header line is printed for you: `forge-pr-plan --evidence` writes it
+into the evidence pack (`code_health/pr_evidence.log`) — copy it from
+there, never re-derive it by hand (a hand-copied snippet already drifted
+once, proposal M11). Emit the SHA value the agent computed at the moment
+of producing its findings. The `PR #` + branch suffix is human-readable
+context.
 
 `forge-pr-plan` parses this line on subsequent runs: when the newest
 `verified-at` SHA resolves to a commit AND the branch's own diff since

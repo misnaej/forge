@@ -121,6 +121,10 @@ labels, releases`"]]
     commit_gate -->|"dispatcher and steps import<br/>backlog/intake state"| backlog_planning
     pr_release -->|"PR modules import config, repo<br/>plumbing, run context"| setup_foundation
     pr_release -->|"PR modules read intake,<br/>continuation and write-access<br/>state"| backlog_planning
+    backlog_planning -->|"planning modules import<br/>config, git utils, text clip"| setup_foundation
+    backlog_planning -->|"planning modules import PR<br/>workflow helpers (gh comments,<br/>pr delta)"| pr_release
+    pr_release -->|"pr_evidence reads dispatcher<br/>timing state and the audit<br/>suite registry"| commit_gate
+    pr_release -->|"pr_evidence reads audit logs<br/>through the shared log<br/>contract"| audit_seam
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87
