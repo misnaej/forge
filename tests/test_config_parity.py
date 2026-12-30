@@ -56,6 +56,10 @@ _READ_ELSEWHERE: dict[tuple[str, str], str] = {
         "read by a helper given the section dict: "
         "_cfg_str_list(step_cfg, 'require_paths', [])"
     ),
+    ("design", "gate_files"): (
+        "read from pyproject.toml text at the base and head revisions, never "
+        "from the working tree: design_diff._gate_globs(pyprojects)"
+    ),
     ("docstring_coverage", "badge"): (
         "read from the whole parsed pyproject dict passed as a parameter "
         "(_badge_enabled(data))"
