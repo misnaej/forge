@@ -1250,11 +1250,22 @@ def test_gh_source_failed_call_and_bad_json_are_none() -> None:
         ({"edited": "2026-09-20T07:00:00Z"}, "2026-09-20T07:00:00Z"),
         ({"edited": None}, ""),
         ({}, None),
+        ({"edited": None, "issue_null": True}, None),
+        (
+            {"edited": "2026-09-20T07:00:00Z", "issue_null": False},
+            "2026-09-20T07:00:00Z",
+        ),
     ],
-    ids=["edited", "never-edited", "missing-projection-key"],
+    ids=[
+        "edited",
+        "never-edited",
+        "missing-projection-key",
+        "null-issue",
+        "explicit-issue-not-null",
+    ],
 )
 def test_gh_source_last_edited_at_projects_three_states(
-    projection: dict[str, str | None], expected: str | None
+    projection: dict[str, str | bool | None], expected: str | None
 ) -> None:
     """Behavior: lastEditedAt distinguishes edited, never-edited and unreadable.
 

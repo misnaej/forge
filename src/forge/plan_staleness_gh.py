@@ -377,16 +377,25 @@ class GhSource:
 
         Returns:
             The ISO-8601 timestamp, ``""`` when the body was never edited,
-            or None when the read failed or the response was malformed.
+            or None when the read failed, the response was malformed, or
+            the issue itself is null (deleted or racing) — a null issue
+            is a failed read, never a never-edited body.
         """
         data = self._graphql(
-            _EDITED_QUERY, number, "{edited: .data.repository.issue.lastEditedAt}"
+            _EDITED_QUERY,
+            number,
+            "{edited: .data.repository.issue.lastEditedAt, "
+            "issue_null: (.data.repository.issue == null)}",
         )
         if data is None:
             return None
         try:
             raw = data["edited"]
         except (KeyError, TypeError):
+            return None
+        # A null issue (deleted or racing) is a failed read, not a
+        # never-edited body — the two must not collapse (security review).
+        if data.get("issue_null"):
             return None
         return "" if raw is None else str(raw)
 
