@@ -401,20 +401,28 @@ def _load_extra_vibe_hooks(hooks_base: Path) -> list[dict]:
     Returns:
         Hook entry dicts in Vibe-native shape (type/match/command/timeout),
         no strict key (forbidden on post_agent). Commands are absolute and
-        shell-quoted with shlex.quote: Vibe runs them via `sh -c`. The
-        roster sidecar's guard commands, by contrast, are exec'd as bare
-        argv by forge-hook-dispatch and must stay unquoted — extras never
-        enter the sidecar.
+        shell-quoted with shlex.quote: Vibe runs them via `sh -c`. Each
+        command is prefixed with ``PATH=<env bin>:$PATH`` where the env bin
+        is the generating interpreter's ``sys.prefix/bin``: hook scripts
+        look up their CLIs (forge-continuation, jq) via PATH, and a hook
+        environment whose PATH lacks the env bin would otherwise silently
+        no-op them (exit 0, fail-open). The roster sidecar's guard commands,
+        by contrast, are exec'd as bare argv by forge-hook-dispatch and must
+        stay unquoted — extras never enter the sidecar. The prefix bakes the
+        generating env, same staleness class as the absolute script paths:
+        regenerated on every install/upgrade.
     """
     data = resources.files("forge").joinpath(VIBE_EXTRA_RESOURCE)
     entries = tomllib.loads(data.read_text(encoding="utf-8")).get("hooks", [])
+    env_bin = str(Path(sys.prefix) / "bin")
+    path_prefix = f"PATH={shlex.quote(env_bin)}:$PATH"
     return [
         {
             "name": e["name"],
             "type": e["type"],
             "event": e["type"],
             "match": e.get("match"),
-            "command": shlex.quote(str(hooks_base / e["command"])),
+            "command": f"{path_prefix} {shlex.quote(str(hooks_base / e['command']))}",
             "timeout": e.get("timeout", 10),
             "strict": False,
         }
