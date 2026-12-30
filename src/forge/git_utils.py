@@ -916,6 +916,32 @@ def run_git(
     return proc.stdout.strip()
 
 
+def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
+    """Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
+
+    ``None`` covers a path that did not exist at *ref* (a new file), an
+    unknown ref and a git failure alike: all mean "no old version to
+    compare against", which callers treat as unknown — never as
+    "unchanged". An empty string is a different fact: the file existed at
+    *ref* and was empty. The two are told apart by git's exit status, never
+    by testing the content.
+
+    Args:
+        repo_root: Git repo root.
+        ref: Any ref or revision expression.
+        relpath: Repo-relative POSIX path.
+
+    Returns:
+        The file content at *ref* (surrounding whitespace trimmed, as
+        :func:`run_git` returns it), or ``None``.
+    """
+    try:
+        return run_git("show", f"{ref}:{relpath}", cwd=repo_root, log_errors=False)
+    except (subprocess.CalledProcessError, OSError) as exc:
+        logger.debug("git show %s:%s failed (%s)", ref, relpath, exc)
+        return None
+
+
 # The identity injected when a runner has none (fresh CI). Module-level
 # so tests can exercise the exact production flags against real git.
 _FALLBACK_IDENTITY = (

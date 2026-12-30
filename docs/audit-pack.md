@@ -56,12 +56,12 @@ repo root.
 | `forge-audit-orphans`       | unused symbols (vulture wrapper) | YAGNI |
 | `forge-audit-data`          | CSV / JSON / TOML / YAML integrity + jsonschema | data invariants |
 | `forge-audit-claims`        | docstring/comment claims for verification by `forge-knowledge-search` | domain truthfulness |
-| `forge-design-gate`        | C4-model `[design_gate]` rules (edges, composes reach, classification); blocking only on added/moved modules | SDP / SAP, architecture consistency |
+| `forge-design-gate`        | C4-model `[design_gate]` rules (edges, composes reach, classification); with `--changed`, blocking only in paths the change touches | SDP / SAP, architecture consistency |
 | `forge-audit-all`           | run everything; aggregate summary | — |
 
 Every `forge-audit-*` CLI accepts `--scope full|changed`, `--roots <dirs>`,
-`--output <path>`; `forge-design-gate` takes only `--changed` (a full run
-is the bare command).
+`--output <path>`; `forge-design-gate` takes `--changed` and `--paths` instead
+(a full run is the bare command).
 
 ## Per-script reference
 
@@ -256,12 +256,19 @@ as the pre-commit step. A `[design_gate]` table alone arms nothing, so a repo
 whose own tooling reads a same-named table is unaffected; the log then says
 the table was found but not checked.
 
-**Severities.** Pre-existing violations are LOW (baseline, exit 0);
-violations touching an **added/renamed** path (vs the configured base
-branch, via `--changed`) are HIGH and exit non-zero — the optional
-`design_gate` pre-commit step therefore blocks on exactly the commit
-that decides placement. Exempt children render as REVIEW so exemptions
-stay visible.
+**Severities.** With `--changed`, a violation in a path the change touches
+is HIGH and exits non-zero; every other violation is LOW (baseline, exit
+0). Which paths count as touched depends on the caller: `--paths` names
+them outright, and the `design_gate` pre-commit step passes every path the
+branch and the index modify, so an edit to an existing module blocks as a
+new module does. `--changed` alone falls back to paths **added or
+renamed** against the configured base branch. Without `--changed`, every
+HIGH finding blocks. Exempt children render as REVIEW so exemptions stay
+visible.
+
+The design-document checks that sit beside the gate — requirement files,
+design records, and the `forge-design` queries — are described in
+[`docs/design-check.md`](design-check.md).
 
 **Catches.** A new module hand-rolling a fourth copy of shared logic
 in a package that cannot import the canonical seam — placed where the

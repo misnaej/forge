@@ -648,26 +648,177 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_pr_fields(pr: PrState | None) -> dict[str, tuple[str, str | None]]` _(internal)_ — Return fresh PR fields, or ``unknown`` when GitHub was not read.
 - `write_state(root: Path, *, attempt: str | None = None, pr: PrState | None = None) -> WriteOutcome` — Rewrite the note's status panel, migrating an old-format note first.
 
+## `forge.design_anchors`
+
+> _Shared anchor model for the design-document checks: what the code says._
+
+- `digest_module_name(path: str) -> str` — Return the module name the API digest prints for a source path.
+- `digest_name_map(module_paths: Mapping[str, str]) -> dict[str, str]` — Map every digest module name to its import-graph module name.
+- `_digest_signature(line: str, opener: str) -> str | None` _(internal)_ — Extract the signature from one digest bullet, without its summary.
+- `_signature_name(signature: str) -> str | None` _(internal)_ — Return the bare symbol name a digest signature declares.
+- `_digest_entry(line: str) -> tuple[bool, str, str] | None` _(internal)_ — Read one digest bullet as ``(is_method, name, signature)``.
+- `parse_digest(text: str, module_names: Mapping[str, str] | None = None) -> dict[str, str]` — Parse API-digest markdown into qualified name → signature.
+- `moved_signatures(before: Mapping[str, str], after: Mapping[str, str]) -> set[str]` — Return the names whose signature differs between two digests.
+- `is_anchored(name: str, symbols: Iterable[str]) -> bool` — Report whether a record's ``symbols`` list anchors *name*.
+- `class SourceIndex` — What exists in the source roots.
+  - `exists(self, name: str) -> bool` — Report whether *name* is a known module or symbol.
+- `_assigned_names(node: ast.stmt) -> Iterator[str]` _(internal)_ — Yield the plain names an assignment statement binds.
+- `_nested_bodies(node: ast.stmt) -> Iterator[list[ast.stmt]]` _(internal)_ — Yield the statement blocks of a conditional or guarded definition.
+- `_defined_names(body: list[ast.stmt], prefix: str) -> Iterator[str]` _(internal)_ — Yield every dotted name a statement block defines.
+- `module_symbols(module: str, source: str) -> set[str] | None` — Index the dotted names one module's source defines.
+- `index_sources(root: Path, module_paths: Mapping[str, str]) -> SourceIndex` — Build the existence index for a known set of modules.
+- `build_source_index(root: Path) -> SourceIndex` — Index the repository's source roots.
+- `defined_tests(source: str) -> set[str] | None` — Index the test names a test file defines, without collecting it.
+- `goal_line(source: str | None) -> str` — Return the first docstring line of a module's source.
+- `read_repo_file(root: Path, rel: str) -> str | None` — Read a file named by a document, refusing paths outside the repo.
+- `read_working_digest(root: Path) -> str | None` — Read the API digest of the tree under review.
+
+## `forge.design_diff`
+
+> _Classify a committed change by how far it reaches into the design._
+
+- `class DiffFacts` — Everything the classification reads, gathered from git beforehand.
+- `class DiffReport` — A classified change.
+- `is_declared_document(path: str, model_path: str) -> bool` — Report whether a path is a declared design document.
+- `is_gate_file(path: str, globs: Sequence[str]) -> bool` — Report whether a path is a file that judges changes.
+- `_goal_reasons(facts: DiffFacts) -> Iterator[str]` _(internal)_ — Yield a reason per package whose goal line moved.
+- `_anchor_reasons(facts: DiffFacts, moved: set[str]) -> Iterator[str]` _(internal)_ — Yield a reason per record anchoring a signature that moved.
+- `_changing_reasons(facts: DiffFacts, moved: set[str]) -> list[str]` _(internal)_ — List every reason the change reaches the design itself.
+- `_is_public(name: str) -> bool` _(internal)_ — Report whether a qualified name is public at every level.
+- `_visible_helps(facts: DiffFacts, moved: set[str]) -> list[str]` _(internal)_ — List what makes a change visible in the design without changing it.
+- `_notes(facts: DiffFacts, klass: str) -> list[str]` _(internal)_ — List what the comparison left out.
+- `classify(facts: DiffFacts) -> DiffReport` — Classify a committed change by how far it reaches into the design.
+- `_rendered_size(blocks: Sequence[tuple[str, list[str]]], omitted: list[int]) -> int` _(internal)_ — Count the lines a diff report would print as it stands.
+- `render_diff(report: DiffReport, facts: DiffFacts, cap: int = _DIFF_CAP) -> list[str]` — Render a report in at most *cap* lines.
+- `_forge_tables(text: str | None) -> dict | None` _(internal)_ — Parse the ``[tool.forge]`` table out of ``pyproject.toml`` content.
+- `_tables_changed(old: str | None, new: str | None) -> dict[str, bool] | None` _(internal)_ — Compare the watched ``[tool.forge.*]`` tables of two ``pyproject.toml``.
+- `_diagram_edges(text: str | None) -> frozenset[tuple[str, str]] | None` _(internal)_ — Read the edges out of a generated architecture diagram.
+- `_records_at_head(root: Path) -> list[Record]` _(internal)_ — Read the design records as committed at the head.
+- `_patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]` _(internal)_ — Return the raw changed lines of one file between base and head.
+- `gather_diff_facts(root: Path, base: str) -> DiffFacts` — Collect from git everything the classification reads.
+- `_goal_or_none(source: str | None) -> str | None` _(internal)_ — Return a file's goal line, keeping "no file" apart from "no goal".
+
+## `forge.design_documents`
+
+> _Design-document formats: requirement files, design records, findings._
+
+- `class DesignFinding` — One verdict line of a design-document check.
+  - `line(self) -> str` — Render the stdout verdict line.
+  - `as_audit_finding(self, audit: str) -> Finding` — Convert to the shared audit record ``write_log`` renders.
+- `has_blocking(findings: Iterable[DesignFinding]) -> bool` — Report whether any finding refuses.
+- `render_lines(findings: Sequence[DesignFinding], notes: Sequence[str]) -> list[str]` — Render a run as stdout lines: notes first, then one line per finding.
+- `write_findings_log(root: Path, name: str, findings: Sequence[DesignFinding], notes: Sequence[str]) -> Path` — Write a check's findings to ``code_health/<name>.log``.
+- `read_text(path: Path) -> str | None` — Read a UTF-8 text file, or None when it cannot be read.
+- `cited_ids(text: str) -> list[str]` — Return every requirement-ID-shaped token in *text*, in order.
+- `_document_paths(root: Path, directory: str) -> list[Path]` _(internal)_ — List the markdown files directly inside a document directory.
+- `class Record` — One design record.
+- `_header_text(lines: Sequence[str]) -> tuple[bool, str | None]` _(internal)_ — Locate the ``toml`` header of a record.
+- `_header_fields(body: str) -> tuple[dict[str, tuple[str, ...]], list[str]]` _(internal)_ — Read the five record keys out of a header body.
+- `parse_record(path: str, text: str) -> Record` — Parse one design record.
+- `read_records(root: Path) -> list[Record]` — Read every design record under ``docs/designs/``.
+- `held_ids(records: Iterable[Record]) -> set[str]` — Return the requirement IDs some record holds with a test.
+- `class Requirement` — One requirement entry.
+- `class RequirementFile` — One requirement file.
+- `_statement_end(lines: Sequence[str], start: int) -> int` _(internal)_ — Return the index of the first line after a statement.
+- `_fenced(lines: Sequence[str]) -> tuple[set[int], int | None]` _(internal)_ — Return the indexes of lines inside fenced code blocks.
+- `parse_requirements(path: str, text: str) -> RequirementFile` — Parse one requirement file into entries.
+- `read_requirements(root: Path) -> list[RequirementFile]` — Read every requirement file under ``docs/requirements/``.
+
 ## `forge.design_gate`
 
 > _forge-design-gate — enforce ``[design_gate]`` rules declared in the C4 model._
 
 - `_model_design_gate(root: Path) -> dict | None` _(internal)_ — Return the model's ``[design_gate]`` table, or None when absent.
-- `_container_of(model: dict) -> dict[str, str]` _(internal)_ — Map every component module prefix to its container name.
-- `_module_container(module: str, prefixes: dict[str, str]) -> str | None` _(internal)_ — Return the container owning *module*, longest prefix wins.
+- `container_of(model: dict) -> dict[str, str]` — Map every component module prefix to its container name.
+- `module_container(module: str, prefixes: dict[str, str]) -> str | None` — Return the container owning *module*, longest prefix wins.
 - `_claimed_prefixes(modules: dict[str, ModuleNode], prefixes: dict[str, str]) -> dict[str, str]` _(internal)_ — Filter component prefixes to those backed by a real package.
-- `_declared_edges(model: dict) -> dict[tuple[str, str], str]` _(internal)_ — Return declared container→container edges and their debt reason.
+- `declared_edges(model: dict) -> dict[tuple[str, str], str]` — Return declared container→container edges and their debt reason.
 - `edge_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find imports between containers no ``[[relationship]]`` declares.
 - `_direct_children(package: str, modules: dict[str, ModuleNode]) -> dict[str, set[str]]` _(internal)_ — Group a package's modules by their direct child segment.
 - `_exempt_tables(rule: dict) -> dict[str, str]` _(internal)_ — Parse an ``exempt`` list of ``{child, reason}`` tables.
 - `composes_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Enforce ``[[design_gate.composes]]`` reach rules.
 - `classified_findings(model: dict, modules: dict[str, ModuleNode], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
-- `_resolve_model_path(root: Path) -> str` _(internal)_ — Resolve the repo-relative path of the C4 model file.
-- `_validate_gate_table(gate: dict, model: dict, *, strict: bool) -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
+- `resolve_model_path(root: Path) -> str` — Resolve the repo-relative path of the C4 model file.
+- `_validate_gate_table(gate: dict, model: dict, *, strict: bool, model_path: str = 'c4.toml') -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
 - `_skip_reason(root: Path) -> str | None` _(internal)_ — Explain why the gate checks nothing here, or None when it applies.
 - `run(root: Path, *, changed: bool, paths: list[str] | None = None) -> int` — Evaluate all design-gate rules over the module graph.
 - `_gate_strict(root: Path) -> bool` _(internal)_ — Read ``[tool.forge.design_gate].strict`` (default True).
 - `main() -> int` — CLI entry point for ``forge-design-gate``.
+
+## `forge.design_query`
+
+> _forge-design — where code belongs, what a change does to the design._
+
+- `class RefusalError` — A question the command will not answer with a guess.
+- `_changed_set(raw: list[str] | None) -> frozenset[str] | None` _(internal)_ — Turn the ``--paths`` occurrences into the changed set.
+- `_report(root: Path, name: str, findings: Sequence[DesignFinding], notes: Sequence[str]) -> int` _(internal)_ — Print a check's verdict lines, write its log, and return its exit code.
+- `_not_enabled(root: Path, step: str, directory: str) -> str | None` _(internal)_ — Explain why a check runs nothing here, or None when it applies.
+- `run_requirements(root: Path) -> int` — Run the requirement-file check.
+- `run_records(root: Path, *, context: design_records.Context, changed: frozenset[str] | None, base: str | None) -> int` — Run the design-record check.
+- `class Placement` — Where a module sits in the design.
+  - `lines(self) -> list[str]` — Render the placement, one fact per line.
+- `_module_goal(root: Path, module: str, index: SourceIndex) -> str` _(internal)_ — Find the goal line of a module or of its nearest existing package.
+- `_composes_lines(root: Path, model: Mapping, module: str) -> tuple[str, ...]` _(internal)_ — Say which composes rules own a module, or why none is given.
+- `_dependencies(model: dict, component: str, container: str) -> tuple[tuple[str, ...], tuple[str, ...]]` _(internal)_ — Split the declared relationships out of a module's owners.
+- `place(root: Path, module: str, components: tuple[Component, ...], index: SourceIndex, records: Iterable[Record]) -> Placement` — Place one module in the design.
+- `_module_argument(root: Path, target: str) -> str` _(internal)_ — Resolve the ``where`` argument to a dotted module name.
+- `_model_components(root: Path) -> tuple[Component, ...]` _(internal)_ — Load the components of the repository's C4 model.
+- `run_where(root: Path, target: str, *, as_json: bool) -> int` — Answer where a module belongs.
+- `_merge_base(root: Path, base: str | None) -> str` _(internal)_ — Resolve the revision a change is compared against.
+- `run_diff(root: Path, base: str | None) -> int` — Classify the committed change since a base.
+- `_emit_diff(root: Path, base: str | None) -> str | None` _(internal)_ — Print the classification and return the revision it compared against.
+- `_gate_verdict(root: Path, changed: frozenset[str] | None) -> int | None` _(internal)_ — Run the design gate, or report that it is not enabled.
+- `_verdict_word(code: int | None) -> str` _(internal)_ — Name a gate's outcome.
+- `run_all(root: Path, *, context: design_records.Context, changed: frozenset[str] | None, base: str | None) -> int` — Run ``diff``, then every gate, and give one verdict per gate.
+- `_add_paths(parser: argparse.ArgumentParser) -> None` _(internal)_ — Add the repeatable ``--paths`` option.
+- `_add_base(parser: argparse.ArgumentParser, purpose: str) -> None` _(internal)_ — Add the ``--base`` option.
+- `_add_context(parser: argparse.ArgumentParser) -> None` _(internal)_ — Add the ``--context`` option.
+- `_build_parser() -> argparse.ArgumentParser` _(internal)_ — Return the ``forge-design`` argument parser.
+- `main() -> int` — CLI entry point for ``forge-design``.
+
+## `forge.design_records`
+
+> _Design-record check: a record's claims about the code must be true._
+
+- `class Context` — When the check is asked: what a moved anchor or an open plan costs.
+- `class RecordInputs` — Everything the record checks read, gathered before any is run.
+- `class Outcome` — Result of a record check.
+- `_blocking(record: Record, detail: str) -> DesignFinding` _(internal)_ — Build a blocking structural finding on a record.
+- `_shape_findings(record: Record) -> Iterator[DesignFinding]` _(internal)_ — Yield header and size findings of one record.
+- `_existence_findings(record: Record, index: SourceIndex) -> Iterator[DesignFinding]` _(internal)_ — Yield findings for names the record gets wrong about the code.
+- `_test_problem(path: str, name: str, read_test: Callable[[str], str | None]) -> str | None` _(internal)_ — Check one test reference.
+- `_invariant_findings(record: Record, read_test: Callable[[str], str | None]) -> Iterator[DesignFinding]` _(internal)_ — Yield findings for invariants no existing test holds.
+- `_unverified_findings(record: Record) -> Iterator[DesignFinding]` _(internal)_ — Yield a reported finding per claim the author marked unverified.
+- `_touched(record: Record, changed: frozenset[str] | None) -> bool` _(internal)_ — Report whether the change touches a record.
+- `_anchor_findings(inputs: RecordInputs, record: Record) -> Iterator[DesignFinding]` _(internal)_ — Yield findings for signatures that moved under an untouched record.
+- `_plan_findings(inputs: RecordInputs, record: Record) -> Iterator[DesignFinding]` _(internal)_ — Yield a finding for a record that still plans code.
+- `_anchor_note(inputs: RecordInputs) -> str | None` _(internal)_ — Say why signatures were not compared, when they were not.
+- `_record_findings(inputs: RecordInputs, record: Record) -> Iterator[DesignFinding]` _(internal)_ — Yield every finding of one record with a header.
+- `_missing_changed_set() -> DesignFinding` _(internal)_ — Build the refusal for a review-time run with no changed set.
+- `check_records(inputs: RecordInputs) -> Outcome` — Check design records against the code, the tests and the digest.
+- `run(root: Path, *, context: Context, changed: frozenset[str] | None, base_digest: str | None) -> Outcome` — Check the design records of a repository.
+
+## `forge.design_requirements`
+
+> _Requirement-file check: one well-formed, attributed sentence per entry._
+
+- `_keyword_problems(statement: str) -> Iterator[tuple[str, str]]` _(internal)_ — Yield a problem unless the statement has exactly one obligation word.
+- `_sentence_problems(statement: str) -> Iterator[tuple[str, str]]` _(internal)_ — Yield a problem when the statement is not exactly one sentence.
+- `_capital_problems(statement: str) -> Iterator[tuple[str, str]]` _(internal)_ — Yield problems for capitals that could be read as a second keyword.
+- `_last_clause(head: str) -> tuple[int, bool] | None` _(internal)_ — Locate the clause that carries the obligation.
+- `_expects_then(opening: str, head: str) -> bool` _(internal)_ — Say whether the obligation clause must open with ``then the``.
+- `_conditional_problems(opening: str, head: str) -> Iterator[tuple[str, str]]` _(internal)_ — Yield clause-order problems of a ``When`` / ``If`` / ``Where`` entry.
+- `_shape_problems(statement: str, keyword: re.Match[str]) -> Iterator[tuple[str, str]]` _(internal)_ — Yield problems with the sentence shape around its obligation word.
+- `statement_problems(statement: str) -> list[tuple[str, str]]` — Check one requirement statement's form.
+- `source_problem(source: str | None) -> str | None` — Check the attribution line that must follow a statement.
+- `_entry_findings(entry: Requirement) -> Iterator[DesignFinding]` _(internal)_ — Yield the form findings of one entry.
+- `_file_findings(file: RequirementFile) -> Iterator[DesignFinding]` _(internal)_ — Yield the findings that belong to a file rather than to one entry.
+- `_unique_findings(entries: Sequence[Requirement]) -> Iterator[DesignFinding]` _(internal)_ — Yield a finding for every ID defined more than once.
+- `_citation_sites(entries: Sequence[Requirement], records: Iterable[Record]) -> Iterator[tuple[str, str]]` _(internal)_ — Yield every place a requirement-ID-shaped token is cited.
+- `_citation_findings(entries: Sequence[Requirement], records: Iterable[Record]) -> Iterator[DesignFinding]` _(internal)_ — Yield findings for cited IDs that no requirement defines.
+- `_open_findings(entries: Sequence[Requirement], records: Iterable[Record]) -> Iterator[DesignFinding]` _(internal)_ — Yield a finding for every binding requirement no test holds.
+- `check_requirements(files: Sequence[RequirementFile], records: Sequence[Record]) -> list[DesignFinding]` — Check parsed requirement files against the format and the records.
+- `run(root: Path) -> list[DesignFinding]` — Check the requirement files of a repository.
 
 ## `forge.doctor`
 
@@ -1037,6 +1188,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `network_git_env(cwd: Path | None) -> dict[str, str]` — Return the variables a git call that reaches a remote runs with.
 - `_log_git_timeout(args: tuple[str, ...], timeout: float | None) -> None` _(internal)_ — Log the one-line ``git <verb> timed out`` notice, without a traceback.
 - `run_git(*args: str, cwd: Path | None = None, check: bool = True, log_errors: bool = True, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str` — Run ``git`` with *args* in *cwd* and return stripped stdout.
+- `file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None` — Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
 - `_fallback_identity_args(repo_root: Path) -> list[str]` _(internal)_ — Return ``-c`` identity flags when git has no usable committer identity.
 - `create_annotated_tag(repo_root: Path, tag: str, *, commit: str = 'HEAD', force: bool = False) -> None` — Create annotated *tag* at *commit*, surviving identity-less runners.
 - `wrap_in_code_fence(text: str) -> str` — Return *text* inside a markdown code fence it cannot close.
@@ -1676,6 +1828,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_audit_lines(root: Path, base: str, current: str | None) -> list[str]` _(internal)_ — Run dup at changed scope; report every other audit log.
 - `_gate_steps(root: Path) -> list[str]` _(internal)_ — Return the ``forge-precommit`` steps that check the generated artifacts.
 - `_gate_lines(root: Path) -> tuple[list[str], bool]` _(internal)_ — Run the generated-artifact checks through ``forge-precommit --only``.
+- `_design_lines(root: Path, base: str) -> list[str]` _(internal)_ — Run the design checks in the review-time context and render the result.
+- `_design_section(root: Path, base: str) -> list[str]` _(internal)_ — Render the design-checks section where the repo enabled a design step.
 - `_surface_lines(root: Path, base: str, *, digest_checked: bool) -> list[str]` _(internal)_ — Render the committed api-digest's changed lines over ``base...HEAD``.
 - `_fragment_line(root: Path, base: str) -> str` _(internal)_ — Describe the branch's changelog fragments, naming the base compared with.
 - `_wiring_lines(root: Path, base: str, pr_body: str | None, *, pr_named: bool) -> list[str]` _(internal)_ — Render closing keywords and changelog-fragment presence.
@@ -2183,6 +2337,9 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
 - `step_c4(repo_root: Path) -> StepResult` — Run ``forge-gen-c4 --check`` — C4 model + README-block drift guard.
 - `step_design_gate(repo_root: Path) -> StepResult` — Run ``forge-design-gate --changed`` — C4-model design-gate enforcement.
+- `_design_document_skip(repo_root: Path, name: str, directory: str) -> StepResult | None` _(internal)_ — Return the skipped result of a design-document step, if it skips.
+- `step_design_requirements(repo_root: Path) -> StepResult` — Run ``forge-design requirements`` — requirement-file form check (opt-in).
+- `step_design_records(repo_root: Path) -> StepResult` — Run ``forge-design records --context commit`` — record check (opt-in).
 - `step_api_digest_check(repo_root: Path) -> StepResult` — Run ``forge-gen-api-digest --check`` — api-digest drift guard (opt-in).
 - `step_cli_reference_check(repo_root: Path) -> StepResult` — Run ``forge-gen-cli-reference --check`` — cli-reference drift guard (opt-in).
 - `step_foundation_md_check(repo_root: Path) -> StepResult` — Verify ``FOUNDATION.md`` reproduces the installed foundation (opt-in).
@@ -2460,7 +2617,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 - `visible_paths(repo_root: Path) -> set[str] | None` — Return the repo-relative paths git can see, or None when unknown.
 - `_ref_exists(repo_root: Path, ref: str) -> bool` _(internal)_ — Return whether *ref* resolves to a commit in the repo.
-- `file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None` — Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
 - `resolve_base_ref(repo_root: Path, override: str | None = None) -> str` — Resolve the ref to diff ``HEAD`` against for change detection.
 - `effective_base_ref(repo_root: Path, base_ref: str, *, explicit: bool) -> tuple[str | None, str]` — Return the ref to diff against once ``HEAD`` itself is accounted for.
 - `head_commit_message(repo_root: Path) -> str` — Return ``HEAD``'s full commit message (subject + body).

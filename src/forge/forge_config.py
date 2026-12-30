@@ -637,6 +637,14 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "(blocking). When false, they are REVIEW (warning only).",
     ),
     ConfigKey(
+        ("tool", "forge", "design", "gate_files"),
+        "[]",
+        "Extra glob patterns (or directory names) naming files that judge a "
+        "change — CI config, hooks, lint policy. forge-design diff classes a "
+        "change touching one as design:changing, on top of the built-in set "
+        "(.github/, .githooks/, ruff.toml and CODEOWNERS at any depth).",
+    ),
+    ConfigKey(
         ("tool", "forge", "c4", "paths"),
         "source_dirs (smart-detect)",
         "Directories added to the roots forge-gen-c4 builds the import graph "

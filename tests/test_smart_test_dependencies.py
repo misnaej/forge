@@ -1382,10 +1382,18 @@ def test_decorator_change_stays_wide(fixture_conftest_repo: Path) -> None:
     )
 
 
-def test_new_conftest_stays_wide(fixture_conftest_repo: Path) -> None:
-    """A conftest with no base version is unknown: its subtree stays selected."""
+@pytest.mark.parametrize("source", ["import pytest\n", "# shared fixtures\n"])
+def test_new_conftest_stays_wide(fixture_conftest_repo: Path, source: str) -> None:
+    """A conftest with no base version is unknown: its subtree stays selected.
+
+    A comment-only file parses the same as an empty one, so it also shows
+    that "missing at the base" is not read as "empty at the base".
+
+    Args:
+        source: Content of the new conftest.
+    """
     (fixture_conftest_repo / "tests" / "b" / "conftest.py").write_text(
-        "import pytest\n", encoding="utf-8"
+        source, encoding="utf-8"
     )
     assert _select_with_base(fixture_conftest_repo, {"tests/b/conftest.py"}) == {
         "tests/b/test_three.py"

@@ -419,6 +419,28 @@ options:
   -h, --help            show this help message and exit
 ```
 
+## forge-design
+
+```text
+usage: forge-design [-h] {where,diff,requirements,records,all} ...
+
+Where code belongs, what a change does to the design, and the design-document
+checks (exit 0 nothing blocks, 1 a blocking finding or a refusal).
+
+positional arguments:
+  {where,diff,requirements,records,all}
+    where               Component, container, allowed dependencies and
+                        records.
+    diff                Classify the committed change: neutral, visible or
+                        changing.
+    requirements        Check docs/requirements/ entries.
+    records             Check docs/designs/ records.
+    all                 diff, then every gate with its verdict.
+
+options:
+  -h, --help            show this help message and exit
+```
+
 ## forge-design-gate
 
 ```text

@@ -5302,6 +5302,20 @@ def test_added_or_moved_files_and_unmerged_paths_see_awkward_names(
     assert git_utils.unmerged_paths(repo) == []
 
 
+def test_file_at_ref_tells_missing_from_empty(tmp_path: Path) -> None:
+    """An empty file is ``""``; a missing file or ref is ``None``."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "full.txt").write_text("committed\n")
+    (tmp_path / "empty.txt").write_text("")
+    commit_all(tmp_path, "seed")
+    (tmp_path / "full.txt").write_text("working copy\n")
+
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "full.txt") == "committed"
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "empty.txt") == ""
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "missing.txt") is None
+    assert git_utils.file_at_ref(tmp_path, "no-such-ref", "full.txt") is None
+
+
 def test_stage_modified_paths_stages_awkward_names(
     repo_with_awkward_tracked_files: Path,
 ) -> None:

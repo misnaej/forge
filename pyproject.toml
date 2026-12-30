@@ -107,6 +107,7 @@ forge-audit-agents = "forge.audit.agents:main"
 forge-audit-deps = "forge.audit.deps:main"
 forge-audit-dup = "forge.audit.dup:main"
 forge-design-gate = "forge.design_gate:main"
+forge-design = "forge.design_query:main"
 forge-audit-suppressions = "forge.audit.suppressions:main"
 forge-audit-orphans = "forge.audit.orphans:main"
 forge-audit-data = "forge.audit.data:main"
@@ -190,7 +191,9 @@ precommit_fixer = ["block_fixer_recon", "require_fixer_verdict"]
 # files (semantic review via agent-design-checker at PR finalization).
 # design_gate enforces the [design_gate] table in c4.toml — forge dogfoods
 # its own gate (the two composes rules are the retired layering contracts).
-enable = ["typecheck", "c4", "design_gate", "changelog_version", "cli_reference_check", "agent_word_cap", "agent_design_check", "workflow_injection"]
+# design_requirements and design_records check docs/requirements/ and
+# docs/designs/ (formats and guarantees: docs/design-check.md).
+enable = ["typecheck", "c4", "design_gate", "design_requirements", "design_records", "changelog_version", "cli_reference_check", "agent_word_cap", "agent_design_check", "workflow_injection"]
 
 [tool.forge.changelog]
 mode = "fragments"

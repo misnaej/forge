@@ -139,6 +139,7 @@ by `forge-gen-config-doc`; the sections below explain each key.
 | `[tool.forge.c4].blocking` | `true` |
 | `[tool.forge.design_gate].paths` | source_dirs (smart-detect) |
 | `[tool.forge.design_gate].strict` | `"true"` |
+| `[tool.forge.design].gate_files` | `"[]"` |
 | `[tool.forge.c4.render].pdf_fit` | `"auto"` |
 | `[tool.forge.c4.render].pdf_page_size` | `"A4"` |
 | `[tool.forge.c4.render].pdf_orientation` | `"landscape"` |
@@ -307,7 +308,7 @@ available as `forge-precommit --only <names>` / `--skip <names>`.
 | Key | What it does | Set it when |
 |---|---|---|
 | `disable` | Force-skip these default steps by name (e.g. `["pip_audit"]`). | You want a default step off repo-wide. |
-| `enable` | Opt into normally-off steps by name: `doctest`, `typecheck`, `doc_consistency`, `api_digest_check`, `cli_reference_check`, `foundation_md_check`. | You want one of the opt-in steps below to run. |
+| `enable` | Opt into normally-off steps by name: `doctest`, `typecheck`, `doc_consistency`, `api_digest_check`, `cli_reference_check`, `foundation_md_check`, `design_requirements`, `design_records`. | You want one of the opt-in steps below to run. |
 | `scope` | Default file scope for the scope-aware steps — `"all"` (whole tracked source tree) or `"diff"` (only files modified vs main). | You want a faster, diff-only gate repo-wide (trades completeness for speed). |
 | `scope_overrides` | Per-step scope, overriding `scope`. Keys are step names; values are `"all"` / `"diff"`. | You want most steps full-repo but one (or vice-versa) on the diff. |
 | `echo_ci_output` | In CI, print each blocking step's own output under its log pointer, since the log is gone once the runner is. `false` keeps only the pointer; any non-boolean value keeps the default. | A step's output is too large or too sensitive for a public CI log. |
