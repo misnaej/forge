@@ -690,11 +690,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_rendered_size(blocks: Sequence[tuple[str, list[str]]], omitted: list[int]) -> int` _(internal)_ — Count the lines a diff report would print as it stands.
 - `render_diff(report: DiffReport, facts: DiffFacts, cap: int = _DIFF_CAP) -> list[str]` — Render a report in at most *cap* lines.
 - `_forge_tables(text: str | None) -> dict | None` _(internal)_ — Parse the ``[tool.forge]`` table out of ``pyproject.toml`` content.
-- `_gate_globs(pyprojects: Sequence[str | None]) -> tuple[str, ...]` _(internal)_ — Collect the configured gate-file patterns of both revisions.
+- `_gate_globs(pyprojects: Sequence[str | None]) -> tuple[tuple[str, ...], tuple[str, ...]]` _(internal)_ — Collect the configured gate-file patterns of both revisions.
 - `_tables_changed(old: str | None, new: str | None) -> dict[str, bool] | None` _(internal)_ — Compare the watched ``[tool.forge.*]`` tables of two ``pyproject.toml``.
 - `_diagram_edges(text: str | None) -> frozenset[tuple[str, str]] | None` _(internal)_ — Read the edges out of a generated architecture diagram.
 - `_records_at_head(root: Path) -> list[Record]` _(internal)_ — Read the design records as committed at the head.
 - `_patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]` _(internal)_ — Return the raw changed lines of one file between base and head.
+- `changed_lines(patch: str) -> tuple[str, ...]` — Pick the changed lines out of a zero-context unified diff.
 - `gather_diff_facts(root: Path, base: str) -> DiffFacts` — Collect from git everything the classification reads.
 
 ## `forge.design_documents`
@@ -729,7 +730,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 > _forge-design-gate — enforce ``[design_gate]`` rules declared in the C4 model._
 
-- `_model_design_gate(root: Path) -> dict | None` _(internal)_ — Return the model's ``[design_gate]`` table, or None when absent.
+- `model_design_gate(root: Path) -> dict | None` — Return the model's ``[design_gate]`` table, or None when absent.
 - `container_of(model: dict) -> dict[str, str]` — Map every component module prefix to its container name.
 - `module_container(module: str, prefixes: dict[str, str]) -> str | None` — Return the container owning *module*, longest prefix wins.
 - `_claimed_prefixes(modules: dict[str, ModuleNode], prefixes: dict[str, str]) -> dict[str, str]` _(internal)_ — Filter component prefixes to those backed by a real package.
@@ -742,7 +743,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `resolve_model_path(root: Path) -> str` — Resolve the repo-relative path of the C4 model file.
 - `_validate_gate_table(gate: dict, model: dict, *, strict: bool, model_path: str = 'c4.toml') -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
 - `_skip_reason(root: Path) -> str | None` _(internal)_ — Explain why the gate checks nothing here, or None when it applies.
-- `run(root: Path, *, changed: bool, paths: list[str] | None = None, log: bool = True) -> int` — Evaluate all design-gate rules over the module graph.
+- `evaluate(root: Path, *, changed: bool, paths: list[str] | None = None) -> list[Finding]` — Evaluate every design-gate rule and return the findings.
+- `run(root: Path, *, changed: bool, paths: list[str] | None = None) -> int` — Run the design gate: evaluate, write its log, give the exit code.
 - `_write_gate_log(root: Path, findings: list[Finding], summary: str, *, changed: bool) -> None` _(internal)_ — Write ``design_gate.log`` for one gate run.
 - `_gate_strict(root: Path) -> bool` _(internal)_ — Read ``[tool.forge.design_gate].strict`` (default True).
 - `main() -> int` — CLI entry point for ``forge-design-gate``.
@@ -776,7 +778,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_merge_base(root: Path, base: str | None) -> str` _(internal)_ — Resolve the revision a change is compared against.
 - `run_diff(root: Path, base: str | None) -> int` — Classify the committed change since a base.
 - `_emit_diff(root: Path, base: str | None) -> str | None` _(internal)_ — Print the classification and return the revision it compared against.
-- `_gate_verdict(root: Path, changed: frozenset[str] | None) -> str` _(internal)_ — Run the design gate for its verdict alone.
+- `_gate_run(root: Path, changed: frozenset[str] | None) -> tuple[str, list[str]]` _(internal)_ — Evaluate the design gate for its verdict and its blocking findings.
 - `run_all(root: Path, *, context: design_records.Context, changed: frozenset[str] | None, base: str | None) -> int` — Run ``diff``, then every gate, and give one verdict per gate.
 - `_add_paths(parser: argparse.ArgumentParser) -> None` _(internal)_ — Add the repeatable ``--paths`` option.
 - `_add_base(parser: argparse.ArgumentParser, purpose: str) -> None` _(internal)_ — Add the ``--base`` option.

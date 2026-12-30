@@ -14,6 +14,7 @@ from forge.design_gate import (
     classified_findings,
     composes_findings,
     edge_findings,
+    evaluate,
     run,
 )
 from forge.git_utils import code_health_dir
@@ -341,27 +342,30 @@ def test_opted_in_table_is_enforced(tmp_path: Path) -> None:
     assert "unknown [design_gate] key 'typo'" in log
 
 
-@pytest.mark.parametrize(
-    ("precommit", "code"),
-    [('enable = ["design_gate"]', 1), ("", 0)],
-    ids=["enforced", "skipped"],
-)
-def test_gate_run_log_false_writes_nothing(
-    tmp_path: Path, precommit: str, code: int
-) -> None:
-    """Asking only for the verdict gives the same one and leaves no log.
+def test_gate_evaluate_writes_no_log(tmp_path: Path) -> None:
+    """Evaluating gives the findings ``run`` judges by, and leaves no log.
 
-    Args:
-        precommit: Body of the ``[tool.forge.precommit]`` table.
-        code: Expected exit code, with and without the log.
+    The review-time run asks for the findings alone; the log must keep
+    describing the commit-step run, so only ``run`` writes it.
     """
-    root = _gated_repo(tmp_path, precommit)
+    root = _gated_repo(tmp_path, 'enable = ["design_gate"]')
     log = code_health_dir(root) / "design_gate.log"
 
-    assert run(root, changed=False, log=False) == code
+    findings = evaluate(root, changed=False)
+
+    assert any(f.severity is Severity.HIGH for f in findings)
     assert not log.exists()
-    assert run(root, changed=False) == code
+    assert run(root, changed=False) == 1
     assert log.exists()
+
+
+def test_gate_run_skipped_still_logs_the_reason(tmp_path: Path) -> None:
+    """A gate that is not enabled exits 0 and says why in its log."""
+    root = _gated_repo(tmp_path, "")
+    log = code_health_dir(root) / "design_gate.log"
+
+    assert run(root, changed=False) == 0
+    assert "NOT CHECKED" in log.read_text()
 
 
 def test_opted_in_without_table_says_nothing_to_enforce(tmp_path: Path) -> None:

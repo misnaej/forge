@@ -71,7 +71,7 @@ _STEP_NAME = "design_gate"
 DEBT_PREFIX = "debt:"
 
 
-def _model_design_gate(root: Path) -> dict | None:
+def model_design_gate(root: Path) -> dict | None:
     """Return the model's ``[design_gate]`` table, or None when absent.
 
     Args:
@@ -516,7 +516,7 @@ def _skip_reason(root: Path) -> str | None:
     Returns:
         The reason to report, or None when the gate should run.
     """
-    has_table = _model_design_gate(root) is not None
+    has_table = model_design_gate(root) is not None
     if not step_opted_in(root, _STEP_NAME):
         found = "[design_gate] table found but NOT CHECKED" if has_table else "Skipped"
         return (
@@ -528,34 +528,29 @@ def _skip_reason(root: Path) -> str | None:
     return None
 
 
-def run(
+def evaluate(
     root: Path,
     *,
     changed: bool,
     paths: list[str] | None = None,
-    log: bool = True,
-) -> int:
-    """Evaluate all design-gate rules over the module graph.
+) -> list[Finding]:
+    """Evaluate every design-gate rule and return the findings.
+
+    Writes nothing and decides nothing: a caller that wants the findings in
+    another context (the review-time run) gets them without touching the
+    log, which keeps describing the commit-step run it is read as. The
+    caller has established that the gate applies — the step is enabled and
+    the model declares a ``[design_gate]`` table.
 
     Args:
         root: Repository root.
         changed: When True, only findings in commit-touched paths block.
         paths: Caller-supplied changed-path set (e.g. staged files from a
             pre-commit hook). When given, overrides the git-derived set.
-        log: Write ``design_gate.log``. A caller asking only for the
-            verdict in another context (the review-time run) turns it off,
-            so the log keeps describing the commit-step run it is read as.
 
     Returns:
-        Process exit code: 0 when clean, baseline-only or skipped (see
-        :func:`_skip_reason`), 1 on blocking findings.
+        Every finding, sorted; the blocking ones are ``Severity.HIGH``.
     """
-    skip = _skip_reason(root)
-    if skip is not None:
-        logger.info(skip)
-        if log:
-            _write_gate_log(root, [], skip, changed=changed)
-        return 0
     model = resolve_model_section(root) or {}
     gate = model[_GATE_TABLE]
     model_path = resolve_model_path(root)
@@ -584,10 +579,36 @@ def run(
     )
     findings += validation
     findings.sort(key=lambda f: (f.path, f.message))
+    return findings
+
+
+def run(
+    root: Path,
+    *,
+    changed: bool,
+    paths: list[str] | None = None,
+) -> int:
+    """Run the design gate: evaluate, write its log, give the exit code.
+
+    Args:
+        root: Repository root.
+        changed: When True, only findings in commit-touched paths block.
+        paths: Caller-supplied changed-path set (e.g. staged files from a
+            pre-commit hook). When given, overrides the git-derived set.
+
+    Returns:
+        Process exit code: 0 when clean, baseline-only or skipped (see
+        :func:`_skip_reason`), 1 on blocking findings.
+    """
+    skip = _skip_reason(root)
+    if skip is not None:
+        logger.info(skip)
+        _write_gate_log(root, [], skip, changed=changed)
+        return 0
+    findings = evaluate(root, changed=changed, paths=paths)
     blocking = [f for f in findings if f.severity is Severity.HIGH]
-    if log:
-        summary = f"{len(blocking)} blocking, {len(findings) - len(blocking)} listed"
-        _write_gate_log(root, findings, summary, changed=changed)
+    summary = f"{len(blocking)} blocking, {len(findings) - len(blocking)} listed"
+    _write_gate_log(root, findings, summary, changed=changed)
     return 1 if blocking else 0
 
 

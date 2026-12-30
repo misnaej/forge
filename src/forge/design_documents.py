@@ -211,8 +211,8 @@ def find_test_references(text: str) -> list[tuple[str, str]]:
 
     Returns:
         Every reference in order; none for a text longer than
-        :data:`LINE_LENGTH_CAP`, which the checks report instead of
-        searching.
+        :data:`LINE_LENGTH_CAP`. The checks report such a line, except in
+        a record without a usable header.
     """
     if _TEST_REF_MARK not in text or len(text) > LINE_LENGTH_CAP:
         return []
@@ -458,7 +458,8 @@ class RequirementFile:
         line_count: Physical line count, for the cap.
         entries: Well-formed entries, in file order.
         malformed: ``(line number, text)`` of bullets that look like an
-            entry but are not one, and of a code fence that never closes.
+            entry but are not one, of a code fence that never closes, and
+            of lines over :data:`LINE_LENGTH_CAP`.
         unreadable: True when the file could not be read; it then holds no
             entries, and the check must say so rather than pass it.
     """

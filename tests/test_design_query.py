@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, NamedTuple
 import pytest
 
 from forge import design_gate, design_query
+from forge.audit.common import Finding, Severity
 from forge.git_utils import code_health_dir
 from tests.conftest import commit_all, git_stdout, init_git_repo
 
@@ -451,32 +452,59 @@ def test_all_runs_every_gate_after_a_failure(
 
     SCENARIO: the design gate and the requirements block; the records pass.
     MOCK SETUP: the diff is replaced by a fixed merge base (no git here) and
-    the design gate by a fixed failing exit code that records its arguments.
+    the gate's evaluation by one blocking finding, recording its arguments.
     EXPECTED BEHAVIOR: three verdicts in order, exit 1, and the gate was
     given the changed set.
     """
     _write(placed_repo, "docs/requirements/bad.md", _BAD_REQUIREMENT)
     received: list[dict] = []
 
-    def _failing_gate(_root: Path, **kwargs: object) -> int:
+    def _failing_gate(_root: Path, **kwargs: object) -> list[Finding]:
         received.append(kwargs)
-        return 1
+        return [Finding("design_gate", Severity.HIGH, "src/a.py", 0, "crosses")]
 
     monkeypatch.setattr(design_query, "_emit_diff", lambda _root, _base: "base")
-    monkeypatch.setattr(design_gate, "run", _failing_gate)
+    monkeypatch.setattr(design_gate, "evaluate", _failing_gate)
     paths = ("--paths", "--paths=src/b.py", "--paths=src/a.py")
 
     assert _main(monkeypatch, placed_repo, "all", *paths) == 1
 
-    assert received == [
-        {"changed": True, "paths": ["src/a.py", "src/b.py"], "log": False}
-    ]
+    assert received == [{"changed": True, "paths": ["src/a.py", "src/b.py"]}]
     out = capsys.readouterr().out.splitlines()
     assert [line for line in out if line.startswith("verdict ")] == [
         "verdict design_gate: BLOCKING",
         "verdict design_requirements: BLOCKING",
         "verdict design_records: pass",
     ]
+
+
+def test_all_prints_gate_findings(
+    placed_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A blocking design gate says why, above the verdicts.
+
+    SCENARIO: the model's gate table carries an unknown key, which the real
+    gate refuses.
+    MOCK SETUP: only the diff is replaced, by a fixed merge base (no git
+    here).
+    EXPECTED BEHAVIOR: the gate's blocking finding is printed before the
+    first verdict line, so ``BLOCKING`` never stands without its reason.
+    """
+    composes = "[[design_gate.composes]]"
+    model = _MODEL.replace(composes, f"[design_gate]\ntypo = 1\n\n{composes}")
+    _write(placed_repo, "c4.toml", model)
+    monkeypatch.setattr(design_query, "_emit_diff", lambda _root, _base: "base")
+
+    assert _main(monkeypatch, placed_repo, "all", "--paths") == 1
+
+    out = capsys.readouterr().out.splitlines()
+    finding = next(i for i, line in enumerate(out) if "'typo'" in line)
+    first_verdict = next(i for i, line in enumerate(out) if line.startswith("verdict "))
+    assert out[finding].startswith("BLOCKING design_gate c4.toml: ")
+    assert finding < first_verdict
+    assert out[first_verdict] == "verdict design_gate: BLOCKING"
 
 
 def test_all_does_not_count_a_gate_that_is_not_enabled(

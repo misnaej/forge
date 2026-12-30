@@ -12,9 +12,9 @@ head:
   signature.
 - ``design:neutral`` — everything else.
 
-Precedence is changing over visible over neutral. A missing or unparsable
-base ``pyproject.toml``, or a digest removed at the head, counts as
-changing. A missing base digest does so only when a package
+Precedence is changing over visible over neutral. A base without
+``pyproject.toml``, one unparsable at either end, or a digest removed at
+the head, counts as changing. A missing base digest does so only when a package
 ``__init__.py`` changed; otherwise it, like a missing diagram, is stated as
 a note and does not raise the class. The report says what it left out, so
 a clean-looking class is never the result of a comparison nobody was told
@@ -87,7 +87,7 @@ class DiffFacts:
         model_path: Repo-relative path of the architecture model file.
         gate_globs: ``[tool.forge.design].gate_files`` patterns.
         goals: Changed ``__init__.py`` path → goal line at base and at head
-            (None where the file is absent).
+            (empty where the file is absent or has none).
         tables: ``pyproject.toml`` table name → whether it differs, or None
             when the base has no ``pyproject.toml`` to compare against.
         before: Signatures at the base, or None without a digest there.
@@ -97,6 +97,8 @@ class DiffFacts:
         edges_after: Diagram edges at the head, or None when unreadable.
         diagram: Repo-relative path of the generated diagram.
         patches: Changed declared document → its raw ``+``/``-`` lines.
+        setting_notes: Settings that were ignored for having the wrong
+            type, one line each.
     """
 
     head: str
@@ -114,6 +116,7 @@ class DiffFacts:
     edges_after: frozenset[tuple[str, str]] | None
     diagram: str
     patches: Mapping[str, tuple[str, ...]]
+    setting_notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -294,7 +297,7 @@ def _notes(facts: DiffFacts, klass: str) -> list[str]:
         Notes; an uncommitted path that would raise the class is named,
         because the printed class is then about to be wrong.
     """
-    notes: list[str] = []
+    notes: list[str] = list(facts.setting_notes)
     if facts.before is None:
         notes.append(f"signatures not compared: no {DOC_RELPATH} at the base")
     if facts.edges_before is None or facts.edges_after is None:
@@ -322,7 +325,8 @@ def classify(facts: DiffFacts) -> DiffReport:
         facts: The gathered facts.
 
     Returns:
-        The report, its notes naming every comparison that did not run.
+        The report; its notes and reasons name every comparison that did
+        not run.
     """
     moved = (
         moved_signatures(facts.before, facts.after)
@@ -415,7 +419,9 @@ def _forge_tables(text: str | None) -> dict | None:
         return None
 
 
-def _gate_globs(pyprojects: Sequence[str | None]) -> tuple[str, ...]:
+def _gate_globs(
+    pyprojects: Sequence[str | None],
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Collect the configured gate-file patterns of both revisions.
 
     The union is taken so that a change cannot unflag a gate file by
@@ -427,15 +433,24 @@ def _gate_globs(pyprojects: Sequence[str | None]) -> tuple[str, ...]:
             None where the file is absent.
 
     Returns:
-        Every ``[tool.forge.design].gate_files`` pattern either side
-        declares, sorted.
+        ``(patterns, notes)`` — every ``[tool.forge.design].gate_files``
+        pattern either side declares, sorted; and one note per side whose
+        setting is not a list of strings. Such a setting is ignored, and
+        said to be: a pattern nobody applied must not look applied.
     """
     globs: set[str] = set()
-    for text in pyprojects:
+    notes: list[str] = []
+    for side, text in zip(("base", "head"), pyprojects, strict=True):
         design = (_forge_tables(text) or {}).get("design", {})
         listed = design.get("gate_files", []) if isinstance(design, dict) else []
-        globs.update(str(g) for g in listed if isinstance(listed, list))
-    return tuple(sorted(globs))
+        if isinstance(listed, list) and all(isinstance(g, str) for g in listed):
+            globs.update(listed)
+        else:
+            notes.append(
+                f"[tool.forge.design].gate_files ignored at the {side}: not a "
+                "list of strings"
+            )
+    return tuple(sorted(globs)), tuple(notes)
 
 
 def _tables_changed(old: str | None, new: str | None) -> dict[str, bool] | None:
@@ -509,7 +524,26 @@ def _patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]:
     patch = run_git(
         "diff", "-U0", "--no-renames", base, _HEAD, "--", path, cwd=root, check=False
     )
-    lines = patch.splitlines()
+    return changed_lines(patch)
+
+
+def changed_lines(patch: str) -> tuple[str, ...]:
+    """Pick the changed lines out of a zero-context unified diff.
+
+    The patch is split on the newline character alone. ``str.splitlines``
+    also breaks on a carriage return, a vertical tab and the Unicode line
+    separators, and
+    whatever follows one inside a changed line would then start a "line"
+    with no ``+`` or ``-`` and be dropped — changed text hidden from the
+    reviewer. Kept whole, such a line is escaped when it is printed.
+
+    Args:
+        patch: Output of ``git diff -U0`` for one file.
+
+    Returns:
+        The ``+`` and ``-`` lines after the file header.
+    """
+    lines = patch.split("\n")
     first_hunk = next(
         (i for i, line in enumerate(lines) if line.startswith("@@")), len(lines)
     )
@@ -533,6 +567,7 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
     before, after = (None if d is None else parse_digest(d, names) for d in digests)
     diagram = str((resolve_model_section(root) or {}).get("output", DEFAULT_OUTPUT))
     pyprojects = [file_at_ref(root, ref, _PYPROJECT) for ref in (base, _HEAD)]
+    gate_globs, setting_notes = _gate_globs(pyprojects)
     dirty = set(diff_names_z(root, _HEAD)) | set(
         get_untracked_files(suffix="", repo_root=root)
     )
@@ -542,7 +577,8 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
         changed=tuple(changed),
         dirty=tuple(sorted(dirty)),
         model_path=model_path,
-        gate_globs=_gate_globs(pyprojects),
+        gate_globs=gate_globs,
+        setting_notes=setting_notes,
         goals={
             p: (
                 goal_line(file_at_ref(root, base, p)),

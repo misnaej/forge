@@ -106,7 +106,9 @@ requirements check verifies.
 
 No line of a record or a requirement file may exceed 1000 characters. A
 longer line blocks (`records` in a record with a header, `entry` in a
-requirement file) and is not searched.
+requirement file) and is not searched. In a record without a header a
+longer line is skipped like the rest of the record: it is not reported,
+and a test reference on it holds nothing.
 
 A requirement is **held** when its ID and a test reference share one
 physical line anywhere in any record, headerless records included.

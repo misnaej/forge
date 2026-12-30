@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from forge import design_gate, design_records, design_requirements
-from forge.audit.common import sanitize_log_text, under_module_prefix
+from forge.audit.common import Severity, sanitize_log_text, under_module_prefix
 from forge.config import (
     load_config,
     resolve_model_section,
@@ -658,28 +658,35 @@ def _emit_diff(root: Path, base: str | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _gate_verdict(root: Path, changed: frozenset[str] | None) -> str:
-    """Run the design gate for its verdict alone.
+def _gate_run(root: Path, changed: frozenset[str] | None) -> tuple[str, list[str]]:
+    """Evaluate the design gate for its verdict and its blocking findings.
 
-    The gate runs in process with its log switched off: its log describes
-    the commit-step run, and a review-time pass must not rewrite it.
+    The gate is evaluated in process and nothing is logged: its log
+    describes the commit-step run, and a review-time pass must not rewrite
+    it. The blocking findings are returned so the verdict never stands
+    without the reason for it.
 
     Args:
         root: Repository root.
         changed: The changed set, or None when unknown.
 
     Returns:
-        ``pass`` or ``BLOCKING`` where the gate ran; otherwise why it did
-        not — the step is not enabled, or the model has no gate table.
+        ``(verdict, lines)`` — ``pass`` or ``BLOCKING`` where the gate ran,
+        otherwise why it did not (the step is not enabled, or the model
+        has no gate table); and one line per blocking finding.
     """
     if not step_opted_in(root, _GATE_STEP):
-        return _NOT_ENABLED
-    gate = (resolve_model_section(root) or {}).get("design_gate")
-    if not isinstance(gate, dict) or not gate:
-        return _NOTHING
+        return _NOT_ENABLED, []
+    if design_gate.model_design_gate(root) is None:
+        return _NOTHING, []
     paths = None if changed is None else sorted(changed)
-    code = design_gate.run(root, changed=changed is not None, paths=paths, log=False)
-    return "BLOCKING" if code else "pass"
+    findings = design_gate.evaluate(root, changed=changed is not None, paths=paths)
+    lines = [
+        f"BLOCKING {_GATE_STEP} {finding.path}: {finding.message}"
+        for finding in findings
+        if finding.severity is Severity.HIGH
+    ]
+    return ("BLOCKING" if lines else "pass"), lines
 
 
 def run_all(
@@ -691,7 +698,8 @@ def run_all(
 ) -> int:
     """Run ``diff``, then every gate, and give one verdict per gate.
 
-    Every gate runs whatever came before it. The records check compares
+    Every gate runs whatever came before it, and each prints what blocks
+    it before the verdicts. The records check compares
     signatures against the merge base the classification used. Nothing is
     written to ``code_health/``: the logs there are the commit-step runs',
     and this run — usually in another context — only reports on stdout.
@@ -715,7 +723,10 @@ def run_all(
             check_records(root, context=context, changed=changed, base=merge_base),
         ),
     )
-    verdicts = [(_GATE_STEP, _gate_verdict(root, changed))]
+    gate_verdict, gate_lines = _gate_run(root, changed)
+    for line in gate_lines:
+        _say(line)
+    verdicts = [(_GATE_STEP, gate_verdict)]
     for name, run in runs:
         for line in render_lines(run.findings, run.notes):
             _say(line)
