@@ -8,7 +8,12 @@ import pytest
 
 from forge import design_requirements
 from forge.design_anchors import SourceIndex
-from forge.design_documents import DesignFinding, has_blocking, parse_record
+from forge.design_documents import (
+    LINE_LENGTH_CAP,
+    DesignFinding,
+    has_blocking,
+    parse_record,
+)
 from forge.design_records import Context, RecordInputs, check_records, run
 
 
@@ -109,7 +114,7 @@ def test_clean_record_passes() -> None:
         ('invariants = ["always true"]', "names no test"),
         (
             'invariants = ["x tests/test_none.py::test_f"]',
-            "'tests/test_none.py' does not exist",
+            "'tests/test_none.py' is missing, unreadable or outside the repository",
         ),
         ('invariants = ["x tests/test_app.py::test_no"]', "defines no test 'test_no'"),
         ('invariants = ["x tests/test_broken.py::test_g"]', "cannot be parsed"),
@@ -162,6 +167,37 @@ def test_cap_and_headerless(text: str, kinds: list[str]) -> None:
         kinds: Expected finding kinds.
     """
     assert [f.kind for f in check_records(_inputs(text)).findings] == kinds
+
+
+_AT_CAP = "x" * LINE_LENGTH_CAP
+
+
+@pytest.mark.parametrize(
+    ("text", "fragment"),
+    [
+        (
+            _headed("") + f"{_AT_CAP}\n{_AT_CAP}x\n",
+            f"line 5 is longer than {LINE_LENGTH_CAP} characters",
+        ),
+        (
+            _headed(f'invariants = ["""\n{_AT_CAP}\ntests/test_app.py::test_f"""]'),
+            f"an invariant is longer than {LINE_LENGTH_CAP} characters",
+        ),
+    ],
+    ids=["line", "invariant-over-short-lines"],
+)
+def test_overlong_line_blocks(text: str, fragment: str) -> None:
+    """Text too long to search blocks, instead of being skipped in silence.
+
+    Args:
+        text: Record holding one overlong line or invariant.
+        fragment: Distinctive part of the finding.
+    """
+    (finding,) = check_records(_inputs(text)).findings
+
+    assert (finding.kind, finding.subject) == ("records", _RECORD)
+    assert finding.blocking
+    assert fragment in finding.detail
 
 
 def test_unparsable_source_blocks() -> None:

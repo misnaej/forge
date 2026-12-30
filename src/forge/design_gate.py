@@ -68,7 +68,7 @@ logger = logging.getLogger(__name__)
 
 _GATE_TABLE = "design_gate"
 _STEP_NAME = "design_gate"
-_DEBT_PREFIX = "debt:"
+DEBT_PREFIX = "debt:"
 
 
 def _model_design_gate(root: Path) -> dict | None:
@@ -214,10 +214,10 @@ def edge_findings(
                         ),
                     )
                 )
-            elif description.startswith(_DEBT_PREFIX):
+            elif description.startswith(DEBT_PREFIX):
                 seen_debt.add(pair)
     for pair, description in sorted(declared.items()):
-        if description.startswith(_DEBT_PREFIX) and pair not in seen_debt:
+        if description.startswith(DEBT_PREFIX) and pair not in seen_debt:
             findings.append(
                 Finding(
                     audit="design_gate",
@@ -533,6 +533,7 @@ def run(
     *,
     changed: bool,
     paths: list[str] | None = None,
+    log: bool = True,
 ) -> int:
     """Evaluate all design-gate rules over the module graph.
 
@@ -541,6 +542,9 @@ def run(
         changed: When True, only findings in commit-touched paths block.
         paths: Caller-supplied changed-path set (e.g. staged files from a
             pre-commit hook). When given, overrides the git-derived set.
+        log: Write ``design_gate.log``. A caller asking only for the
+            verdict in another context (the review-time run) turns it off,
+            so the log keeps describing the commit-step run it is read as.
 
     Returns:
         Process exit code: 0 when clean, baseline-only or skipped (see
@@ -549,13 +553,8 @@ def run(
     skip = _skip_reason(root)
     if skip is not None:
         logger.info(skip)
-        write_log(
-            "design_gate",
-            [],
-            skip,
-            output=code_health_dir(root) / "design_gate.log",
-            scope=Scope.CHANGED if changed else Scope.FULL,
-        )
+        if log:
+            _write_gate_log(root, [], skip, changed=changed)
         return 0
     model = resolve_model_section(root) or {}
     gate = model[_GATE_TABLE]
@@ -586,14 +585,30 @@ def run(
     findings += validation
     findings.sort(key=lambda f: (f.path, f.message))
     blocking = [f for f in findings if f.severity is Severity.HIGH]
+    if log:
+        summary = f"{len(blocking)} blocking, {len(findings) - len(blocking)} listed"
+        _write_gate_log(root, findings, summary, changed=changed)
+    return 1 if blocking else 0
+
+
+def _write_gate_log(
+    root: Path, findings: list[Finding], summary: str, *, changed: bool
+) -> None:
+    """Write ``design_gate.log`` for one gate run.
+
+    Args:
+        root: Repository root.
+        findings: Findings of the run.
+        summary: Wrap-up line, or the reason nothing was checked.
+        changed: Whether the run was scoped to commit-touched paths.
+    """
     write_log(
         "design_gate",
         findings,
-        f"{len(blocking)} blocking, {len(findings) - len(blocking)} listed",
+        summary,
         output=code_health_dir(root) / "design_gate.log",
         scope=Scope.CHANGED if changed else Scope.FULL,
     )
-    return 1 if blocking else 0
 
 
 def _gate_strict(root: Path) -> bool:

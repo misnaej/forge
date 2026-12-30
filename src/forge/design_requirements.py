@@ -47,7 +47,8 @@ CHECK_NAME: Final[str] = "design_requirements"
 _KEYWORD_RE: Final[re.Pattern[str]] = re.compile(
     r"\b(?:MUST NOT|SHOULD NOT|MUST|SHOULD|MAY)\b"
 )
-# Obligation words that bind: an entry using one must be held by a test.
+# Obligation words that bind: an entry using one is reported until a test
+# holds it.
 _BINDING: Final[frozenset[str]] = frozenset({"MUST", "MUST NOT"})
 _CAPS_RE: Final[re.Pattern[str]] = re.compile(r"\b[A-Z]{2,}\b")
 _LATER_WHERE_RE: Final[re.Pattern[str]] = re.compile(r"(?<!^)\bWhere ")

@@ -12,10 +12,13 @@ head:
   signature.
 - ``design:neutral`` — everything else.
 
-Precedence is changing over visible over neutral, and whatever cannot be
-compared counts towards changing: an unknown is never rounded down. The
-report says what it left out, so a clean-looking class is never the result
-of a comparison that did not happen.
+Precedence is changing over visible over neutral. A missing or unparsable
+base ``pyproject.toml``, or a digest removed at the head, counts as
+changing. A missing base digest does so only when a package
+``__init__.py`` changed; otherwise it, like a missing diagram, is stated as
+a note and does not raise the class. The report says what it left out, so
+a clean-looking class is never the result of a comparison nobody was told
+did not happen.
 
 Gathering (git) and classifying (pure) are separate, so the rules are
 testable from a hand-built :class:`DiffFacts`.
@@ -30,7 +33,7 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from forge import design_gate
-from forge.config import filter_excluded, read_tool_forge_section, resolve_model_section
+from forge.config import filter_excluded, resolve_model_section
 from forge.design_anchors import (
     build_source_index,
     digest_module_name,
@@ -61,7 +64,10 @@ _DIFF_CAP: Final[int] = 40
 _SHOWN_PATHS: Final[int] = 3
 _GATE_DIRS: Final[tuple[str, ...]] = (".github/", ".githooks/")
 _GATE_NAMES: Final[frozenset[str]] = frozenset({"ruff.toml", "CODEOWNERS"})
-_WATCHED_TABLES: Final[tuple[str, ...]] = ("c4", "precommit")
+# The [tool.forge.*] tables that decide what is checked: a change to one
+# changes the judge, whatever else the commit does. `design` is watched so
+# that dropping a gate-file pattern cannot hide the edit it used to flag.
+_WATCHED_TABLES: Final[tuple[str, ...]] = ("c4", "precommit", "design", "design_gate")
 _PYPROJECT: Final[str] = "pyproject.toml"
 _INIT: Final[str] = "__init__.py"
 _HEAD: Final[str] = "HEAD"
@@ -99,7 +105,7 @@ class DiffFacts:
     dirty: tuple[str, ...]
     model_path: str
     gate_globs: tuple[str, ...]
-    goals: Mapping[str, tuple[str | None, str | None]]
+    goals: Mapping[str, tuple[str, str]]
     tables: Mapping[str, bool] | None
     before: Mapping[str, str] | None
     after: Mapping[str, str] | None
@@ -172,7 +178,7 @@ def _goal_reasons(facts: DiffFacts) -> Iterator[str]:
         ``goal line added|removed|changed: <module>``.
     """
     for path, (old, new) in sorted(facts.goals.items()):
-        if (old or "") == (new or ""):
+        if old == new:
             continue
         verb = "added" if not old else "removed" if not new else "changed"
         yield f"goal line {verb}: {digest_module_name(path)}"
@@ -316,9 +322,7 @@ def classify(facts: DiffFacts) -> DiffReport:
         facts: The gathered facts.
 
     Returns:
-        The report. Precedence is changing over visible over neutral, and
-        whatever cannot be compared counts towards changing: an unknown is
-        never rounded down.
+        The report, its notes naming every comparison that did not run.
     """
     moved = (
         moved_signatures(facts.before, facts.after)
@@ -409,6 +413,29 @@ def _forge_tables(text: str | None) -> dict | None:
         return tomllib.loads(text or "").get("tool", {}).get("forge", {})
     except tomllib.TOMLDecodeError:
         return None
+
+
+def _gate_globs(pyprojects: Sequence[str | None]) -> tuple[str, ...]:
+    """Collect the configured gate-file patterns of both revisions.
+
+    The union is taken so that a change cannot unflag a gate file by
+    dropping its pattern in the same commit: a pattern in force at either
+    end still marks the file.
+
+    Args:
+        pyprojects: ``pyproject.toml`` content at the base and at the head,
+            None where the file is absent.
+
+    Returns:
+        Every ``[tool.forge.design].gate_files`` pattern either side
+        declares, sorted.
+    """
+    globs: set[str] = set()
+    for text in pyprojects:
+        design = (_forge_tables(text) or {}).get("design", {})
+        listed = design.get("gate_files", []) if isinstance(design, dict) else []
+        globs.update(str(g) for g in listed if isinstance(listed, list))
+    return tuple(sorted(globs))
 
 
 def _tables_changed(old: str | None, new: str | None) -> dict[str, bool] | None:
@@ -505,7 +532,7 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
     digests = [file_at_ref(root, ref, DOC_RELPATH) for ref in (base, _HEAD)]
     before, after = (None if d is None else parse_digest(d, names) for d in digests)
     diagram = str((resolve_model_section(root) or {}).get("output", DEFAULT_OUTPUT))
-    design = read_tool_forge_section(root, "design")
+    pyprojects = [file_at_ref(root, ref, _PYPROJECT) for ref in (base, _HEAD)]
     dirty = set(diff_names_z(root, _HEAD)) | set(
         get_untracked_files(suffix="", repo_root=root)
     )
@@ -515,18 +542,16 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
         changed=tuple(changed),
         dirty=tuple(sorted(dirty)),
         model_path=model_path,
-        gate_globs=tuple(str(g) for g in design.get("gate_files", [])),
+        gate_globs=_gate_globs(pyprojects),
         goals={
             p: (
-                _goal_or_none(file_at_ref(root, base, p)),
-                _goal_or_none(file_at_ref(root, _HEAD, p)),
+                goal_line(file_at_ref(root, base, p)),
+                goal_line(file_at_ref(root, _HEAD, p)),
             )
             for p in changed
             if PurePosixPath(p).name == _INIT
         },
-        tables=_tables_changed(
-            file_at_ref(root, base, _PYPROJECT), file_at_ref(root, _HEAD, _PYPROJECT)
-        ),
+        tables=_tables_changed(*pyprojects),
         before=before,
         after=after,
         records=_records_at_head(root),
@@ -539,15 +564,3 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
             if is_declared_document(p, model_path)
         },
     )
-
-
-def _goal_or_none(source: str | None) -> str | None:
-    """Return a file's goal line, keeping "no file" apart from "no goal".
-
-    Args:
-        source: File content, or None when the file is absent.
-
-    Returns:
-        None for an absent file, else its goal line (possibly empty).
-    """
-    return None if source is None else goal_line(source)

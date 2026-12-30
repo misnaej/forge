@@ -37,6 +37,10 @@ if TYPE_CHECKING:
 
 
 LINE_CAP: Final[int] = 150
+# Longest line a document may hold. Every line is searched for IDs and test
+# references, so without a bound one crafted line could stall the check;
+# no real entry or invariant comes near it.
+LINE_LENGTH_CAP: Final[int] = 1000
 REQUIREMENTS_DIR: Final[str] = "docs/requirements"
 DESIGNS_DIR: Final[str] = "docs/designs"
 FORMAT_PAGE: Final[str] = "README.md"
@@ -54,10 +58,13 @@ _ID_BODY: Final[str] = r"[A-Z][A-Z0-9]{1,7}-\d+"
 ID_RE: Final[re.Pattern[str]] = re.compile(
     rf"(?<![A-Za-z0-9-]){_ID_BODY}(?![A-Za-z0-9])"
 )
-# `tests/test_foo.py::test_bar` — a path ending in `.py`, then one name.
+# `tests/test_foo.py::test_bar` — a path ending in `.py`, then one name. The
+# lookbehind lets a match start only where a path token starts, which keeps
+# the search linear over a long run of path characters.
 TEST_REF_RE: Final[re.Pattern[str]] = re.compile(
-    r"(?P<path>[\w.-]+(?:/[\w.-]+)*\.py)::(?P<name>\w+)"
+    r"(?<![\w./-])(?P<path>[\w.-]+(?:/[\w.-]+)*\.py)::(?P<name>\w+)"
 )
+_TEST_REF_MARK: Final[str] = ".py::"
 # A well-formed entry opening: `- <ID>: <statement start>`, at column 0.
 _ENTRY_RE: Final[re.Pattern[str]] = re.compile(
     rf"^- (?P<id>{_ID_BODY}): (?P<rest>\S.*)$"
@@ -77,8 +84,7 @@ class DesignFinding:
     """One verdict line of a design-document check.
 
     Attributes:
-        kind: The check that produced it (``ears``, ``records``, …) — the
-            vocabulary the parity page lists.
+        kind: The check that produced it (``ears``, ``records``, …).
         subject: What the finding is about: a requirement ID, a record
             path, a dotted name.
         detail: One line saying what is wrong and, where it helps, the fix.
@@ -197,6 +203,34 @@ def read_text(path: Path) -> str | None:
         return None
 
 
+def find_test_references(text: str) -> list[tuple[str, str]]:
+    """Return the ``(path, test name)`` pairs one line of text cites.
+
+    Args:
+        text: One line, or one invariant.
+
+    Returns:
+        Every reference in order; none for a text longer than
+        :data:`LINE_LENGTH_CAP`, which the checks report instead of
+        searching.
+    """
+    if _TEST_REF_MARK not in text or len(text) > LINE_LENGTH_CAP:
+        return []
+    return TEST_REF_RE.findall(text)
+
+
+def overlong_lines(lines: Sequence[str]) -> list[int]:
+    """Return the 1-based numbers of lines over :data:`LINE_LENGTH_CAP`.
+
+    Args:
+        lines: A document's lines.
+
+    Returns:
+        The line numbers, in order.
+    """
+    return [n for n, line in enumerate(lines, 1) if len(line) > LINE_LENGTH_CAP]
+
+
 def cited_ids(text: str) -> list[str]:
     """Return every requirement-ID-shaped token in *text*, in order.
 
@@ -234,9 +268,10 @@ class Record:
         path: Repo-relative path.
         lines: Every physical line, header included — the held-requirement
             scan and the line cap both read the whole file.
-        has_header: Whether the record opens with a ``toml`` fence. A
-            record without one is not checked at all, so a repo can adopt
-            the format one record at a time.
+        has_header: Whether the record opens with a ``toml`` fence. The
+            record check skips one without it, so a repo can adopt the
+            format one record at a time; its ID citations are still
+            checked.
         problems: Why the header could not be used, one line each.
         governs: Dotted module prefixes the record governs.
         symbols: Dotted names the record anchors; they must exist.
@@ -328,6 +363,10 @@ def parse_record(path: str, text: str) -> Record:
             problems=("header fence is never closed",),
         )
     fields, problems = _header_fields(body)
+    problems.extend(
+        f"line {number} is longer than {LINE_LENGTH_CAP} characters"
+        for number in overlong_lines(lines)
+    )
     return Record(
         path=path,
         lines=lines,
@@ -385,7 +424,7 @@ def held_ids(records: Iterable[Record]) -> set[str]:
     held: set[str] = set()
     for record in records:
         for line in record.lines:
-            if TEST_REF_RE.search(line):
+            if find_test_references(line):
                 held.update(cited_ids(line))
     return held
 
@@ -501,6 +540,12 @@ def parse_requirements(path: str, text: str) -> RequirementFile:
     malformed: list[tuple[int, str]] = []
     if unclosed is not None:
         malformed.append((unclosed + 1, "code fence is never closed"))
+    overlong = overlong_lines(lines)
+    malformed.extend(
+        (number, f"line longer than {LINE_LENGTH_CAP} characters")
+        for number in overlong
+    )
+    fenced |= {number - 1 for number in overlong}
     for index, line in enumerate(lines):
         if index in fenced:
             continue

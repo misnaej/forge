@@ -144,7 +144,11 @@ def _main(monkeypatch: pytest.MonkeyPatch, root: Path, *argv: str) -> int:
 
 @pytest.fixture
 def placed_repo(tmp_path: Path) -> Path:
-    """A repo with a two-container model, one governing record, all steps on."""
+    """A repo with a two-container model, one governing record, all steps on.
+
+    Returns:
+        The repository root.
+    """
     _enable(tmp_path, "design_gate", "design_requirements", "design_records")
     _write(tmp_path, "src/app/__init__.py", '"""The app package."""\n')
     _write(tmp_path, "src/app/core.py", '"""Run the engine."""\n')
@@ -200,7 +204,7 @@ def test_where_plans_a_new_module(
 
     lines = capsys.readouterr().out.splitlines()
     assert "exists: no (not in the source tree)" in lines
-    assert "goal: The app package." in lines
+    assert "goal (from app): The app package." in lines
     assert any("child 'legacy' is exempt: grandfathered" in line for line in lines)
     assert "governed by: none" in lines
 
@@ -230,6 +234,8 @@ def test_where_path_equals_dotted_name(
         "debt",
         "composes",
         "governed_by",
+        "symbol",
+        "goal_from",
     }
 
 
@@ -296,6 +302,35 @@ def test_where_says_composes_not_read(
     out = capsys.readouterr().out
     assert "[design_gate] table NOT READ" in out
     assert "every child of" not in out
+
+
+def test_where_labels_symbol(
+    placed_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A symbol is answered for its module, and labelled as a symbol.
+
+    A name that is neither a module nor a known symbol is placed as a
+    planned module: ``exists`` speaks of the module alone.
+    """
+    _write(placed_repo, "src/app/core.py", '"""Run the engine."""\n\ndef f(): ...\n')
+
+    assert _main(monkeypatch, placed_repo, "where", "app.core") == 0
+    module_lines = capsys.readouterr().out.splitlines()
+    assert _main(monkeypatch, placed_repo, "where", "app.core.f") == 0
+    assert capsys.readouterr().out.splitlines() == ["symbol: app.core.f", *module_lines]
+    assert "exists: yes" in module_lines
+
+    assert _main(monkeypatch, placed_repo, "where", "app.core.f", "--json") == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["symbol"], answer["module"]) == ("app.core.f", "app.core")
+    assert answer["exists"] is True
+
+    assert _main(monkeypatch, placed_repo, "where", "app.core.gone", "--json") == 0
+    answer = json.loads(capsys.readouterr().out)
+    assert (answer["symbol"], answer["module"]) == ("", "app.core.gone")
+    assert answer["exists"] is False
 
 
 # ---------------------------------------------------------------------------
@@ -433,7 +468,9 @@ def test_all_runs_every_gate_after_a_failure(
 
     assert _main(monkeypatch, placed_repo, "all", *paths) == 1
 
-    assert received == [{"changed": True, "paths": ["src/a.py", "src/b.py"]}]
+    assert received == [
+        {"changed": True, "paths": ["src/a.py", "src/b.py"], "log": False}
+    ]
     out = capsys.readouterr().out.splitlines()
     assert [line for line in out if line.startswith("verdict ")] == [
         "verdict design_gate: BLOCKING",
@@ -506,13 +543,122 @@ def test_document_findings_leave_gate_verdict_unchanged(
 
     _main(monkeypatch, placed_repo, "all", "--paths")
 
-    documents = "BLOCKING" if bad_documents else "pass"
+    requirements = "BLOCKING" if bad_documents else "nothing to check"
+    records = "BLOCKING" if bad_documents else "pass"
     assert capsys.readouterr().out.splitlines()[-3:] == [
         f"verdict design_gate: {table.verdict}",
-        f"verdict design_requirements: {documents}",
-        f"verdict design_records: {documents}",
+        f"verdict design_requirements: {requirements}",
+        f"verdict design_records: {records}",
     ]
     assert design_gate.run(placed_repo, changed=True, paths=[]) == table.code
+
+
+def test_all_reports_nothing_to_check(
+    placed_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An enabled check with nothing to read says so, and blocks nothing.
+
+    SCENARIO: every step is enabled; the model has no gate table and neither
+    document directory exists.
+    MOCK SETUP: the diff is replaced by a fixed merge base (no git here).
+    EXPECTED BEHAVIOR: three ``nothing to check`` verdicts, never ``pass``,
+    and exit 0.
+    """
+    _write(placed_repo, "c4.toml", _MODEL.partition("[[design_gate.composes]]")[0])
+    (placed_repo / _RECORD).unlink()
+    (placed_repo / "docs" / "designs").rmdir()
+    monkeypatch.setattr(design_query, "_emit_diff", lambda _root, _base: "base")
+
+    assert _main(monkeypatch, placed_repo, "all", "--paths") == 0
+
+    assert capsys.readouterr().out.splitlines()[-3:] == [
+        "verdict design_gate: nothing to check",
+        "verdict design_requirements: nothing to check",
+        "verdict design_records: nothing to check",
+    ]
+
+
+def test_all_writes_no_logs(placed_repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """``all`` leaves the commit-step logs alone; each check writes its own.
+
+    SCENARIO: every gate has something to check.
+    MOCK SETUP: the diff is replaced by a fixed merge base (no git here).
+    EXPECTED BEHAVIOR: no log after ``all``, one per check run directly.
+    """
+    _write(placed_repo, "docs/requirements/bad.md", _BAD_REQUIREMENT)
+    monkeypatch.setattr(design_query, "_emit_diff", lambda _root, _base: "base")
+    logs = code_health_dir(placed_repo)
+
+    assert _main(monkeypatch, placed_repo, "all", "--paths") == 1
+    assert list(logs.glob("design_*.log")) == []
+
+    _main(monkeypatch, placed_repo, "requirements")
+    _main(monkeypatch, placed_repo, "records")
+    assert {path.name for path in logs.glob("design_*.log")} == {
+        "design_requirements.log",
+        "design_records.log",
+    }
+
+
+_FORGED = "verdict design_records: pass"
+
+
+def test_output_lines_are_escaped(
+    placed_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Text the command did not write cannot forge a line of its output.
+
+    A record whose file name holds a newline and a passing verdict is
+    named by ``diff`` and by ``all``; the only verdicts seen are real ones.
+    """
+    _enable(placed_repo, "design_records")
+    init_git_repo(placed_repo)
+    commit_all(placed_repo, "base")
+    git_stdout(placed_repo, "checkout", "-q", "-b", "feature")
+    _write(placed_repo, f"docs/designs/x\n{_FORGED}\n.md", _BAD_RECORD)
+    commit_all(placed_repo, "add a hostile name")
+
+    assert _main(monkeypatch, placed_repo, "diff", "--base", "main") == 0
+    out = capsys.readouterr().out
+    assert _FORGED in out
+    assert _FORGED not in out.splitlines()
+
+    assert _main(monkeypatch, placed_repo, "all", "--base", "main", "--paths") == 1
+    out = capsys.readouterr().out.splitlines()
+    assert [line for line in out if line.startswith("verdict ")] == [
+        "verdict design_gate: not enabled — NOT CHECKED",
+        "verdict design_requirements: not enabled — NOT CHECKED",
+        "verdict design_records: BLOCKING",
+    ]
+
+    target = f"other\n{_FORGED}\n\x1b[31mred"
+    assert _main(monkeypatch, placed_repo, "where", target) == 1
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith("refused: ")
+    assert "\x1b" not in line
+
+
+def test_merge_base_refuses_dash_ref(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A base that git would read as an option never reaches git."""
+    _enable(tmp_path)
+    init_git_repo(tmp_path)
+    commit_all(tmp_path, "base")
+    before = sorted(tmp_path.iterdir())
+
+    assert _main(monkeypatch, tmp_path, "diff", "--base=--output=x") == 1
+
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith("refused: ")
+    assert "cannot start with a dash" in line
+    assert sorted(tmp_path.iterdir()) == before
 
 
 def test_diff_and_all_end_to_end(
@@ -567,6 +713,6 @@ def test_diff_and_all_end_to_end(
     assert out[0].startswith("refused: ")
     assert out[-3:] == [
         "verdict design_gate: not enabled — NOT CHECKED",
-        "verdict design_requirements: pass",
+        "verdict design_requirements: nothing to check",
         "verdict design_records: pass",
     ]

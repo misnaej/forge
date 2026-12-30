@@ -90,11 +90,11 @@ def test_neutral_cases(overrides: dict) -> None:
         ({"changed": ("c4.toml",)}, "declared document changed: c4.toml"),
         ({"changed": ("ruff.toml",)}, "gate file changed: ruff.toml"),
         (
-            {"goals": {"src/app/__init__.py": (None, "Goal.")}},
+            {"goals": {"src/app/__init__.py": ("", "Goal.")}},
             "goal line added: app",
         ),
         (
-            {"goals": {"src/app/__init__.py": ("Goal.", None)}},
+            {"goals": {"src/app/__init__.py": ("Goal.", "")}},
             "goal line removed: app",
         ),
         (
@@ -372,15 +372,18 @@ def test_render_first_line_and_overflow_order(
 # ---------------------------------------------------------------------------
 
 
+_WATCHED = ("c4", "precommit", "design", "design_gate")
+
+
 @pytest.mark.parametrize(
     ("old", "new", "expected"),
     [
         (None, "", None),
-        ("[tool.forge.c4]\n", "not = = toml", {"c4": True, "precommit": True}),
+        ("[tool.forge.c4]\n", "not = = toml", dict.fromkeys(_WATCHED, True)),
         (
             '[tool.forge]\nbase_branch = "main"\n',
             '[tool.forge]\nbase_branch = "dev"\n',
-            {"c4": False, "precommit": False},
+            dict.fromkeys(_WATCHED, False),
         ),
     ],
     ids=["no-base-file", "unparsable-side", "unrelated-key"],
@@ -396,6 +399,23 @@ def test_tables_changed(
         expected: Table name to whether it differs, or None.
     """
     assert _tables_changed(old, new) == expected
+
+
+@pytest.mark.parametrize("table", ["design", "design_gate"])
+def test_design_table_change_is_changing(table: str) -> None:
+    """Changing what is judged is a design change, whatever else is done.
+
+    Args:
+        table: ``[tool.forge]`` table that differs.
+    """
+    tables = _tables_changed(
+        "[tool.forge]\n", f"[tool.forge.{table}]\nstrict = false\n"
+    )
+
+    report = classify(_facts(tables=tables))
+
+    assert report.klass == "design:changing"
+    assert report.reasons == (f"[tool.forge.{table}] changed in pyproject.toml",)
 
 
 def test_diagram_edges_reads_the_generated_diagram() -> None:
@@ -423,6 +443,33 @@ def _write(root: Path, contents: dict[str, str]) -> None:
         path = root / relpath
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
+
+
+def test_gate_globs_union_base_and_head(tmp_path: Path) -> None:
+    """Dropping a pattern in the commit that edits its file hides nothing."""
+    init_git_repo(tmp_path)
+    _write(
+        tmp_path,
+        {
+            "pyproject.toml": '[tool.forge.design]\ngate_files = ["policy"]\n',
+            "policy/rules.cfg": "strict\n",
+        },
+    )
+    commit_all(tmp_path, "base")
+    base = git_stdout(tmp_path, "rev-parse", "HEAD").strip()
+    _write(
+        tmp_path,
+        {
+            "pyproject.toml": '[tool.forge.design]\ngate_files = ["other"]\n',
+            "policy/rules.cfg": "loose\n",
+        },
+    )
+    commit_all(tmp_path, "loosen the policy")
+
+    facts = gather_diff_facts(tmp_path, base)
+
+    assert facts.gate_globs == ("other", "policy")
+    assert "gate file changed: policy/rules.cfg" in classify(facts).reasons
 
 
 def test_gather_reads_committed_state(tmp_path: Path) -> None:
@@ -468,7 +515,12 @@ def test_gather_reads_committed_state(tmp_path: Path) -> None:
 
     assert {"docs/designs/old.md", "docs/designs/new.md"} <= set(facts.changed)
     assert facts.goals == {"src/app/__init__.py": ("Old goal.", "New goal.")}
-    assert facts.tables == {"c4": True, "precommit": False}
+    assert facts.tables == {
+        "c4": True,
+        "precommit": False,
+        "design": True,
+        "design_gate": False,
+    }
     assert facts.gate_globs == ("policy",)
     assert (facts.before, facts.after) == ({"app.f": "f()"}, {"app.f": "f(a)"})
     assert facts.edges_before == frozenset({("a", "b")})

@@ -25,13 +25,12 @@ from __future__ import annotations
 import ast
 import re
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Final
 
 from forge.audit.common import Scope, iter_files, under_module_prefix
 from forge.config import resolve_tool_roots
 from forge.design_documents import read_text
-from forge.gen_api_digest import DOC_RELPATH
+from forge.gen_api_digest import DOC_RELPATH, digest_module_name
 from forge.import_graph import resolve_module_name
 
 
@@ -54,32 +53,13 @@ _SIGNATURE_NAME_RE: Final[re.Pattern[str]] = re.compile(
 # ---------------------------------------------------------------------------
 
 
-def digest_module_name(path: str) -> str:
-    """Return the module name the API digest prints for a source path.
+def digest_name_map(module_paths: Mapping[str, str]) -> dict[str, str]:
+    """Map every digest module name to its import-graph module name.
 
     The digest names a module by its repo-relative path with only a leading
     ``src`` dropped, while the import graph names it relative to its source
     root. The two agree for ``src/pkg/mod.py`` and differ for any other
-    root (``lib/pkg/mod.py`` is ``lib.pkg.mod`` in the digest, ``pkg.mod``
-    in the graph), so anchors are compared only after mapping one onto the
-    other.
-
-    Args:
-        path: Repo-relative POSIX path of a module file.
-
-    Returns:
-        The dotted name the digest uses for that file.
-    """
-    parts = list(PurePosixPath(path).with_suffix("").parts)
-    if parts and parts[0] == "src":
-        parts = parts[1:]
-    if parts and parts[-1] == "__init__":
-        parts = parts[:-1]
-    return ".".join(parts)
-
-
-def digest_name_map(module_paths: Mapping[str, str]) -> dict[str, str]:
-    """Map every digest module name to its import-graph module name.
+    root, so anchors are compared only after mapping one onto the other.
 
     Args:
         module_paths: Import-graph module name → repo-relative path.

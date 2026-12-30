@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 import pytest
 
 from forge.design_documents import (
+    LINE_LENGTH_CAP,
     DesignFinding,
     cited_ids,
+    find_test_references,
     held_ids,
     parse_record,
     parse_requirements,
@@ -175,6 +177,25 @@ def test_held_ids_needs_same_line() -> None:
 
     assert not record.has_header
     assert held_ids([record]) == {"AB-1"}
+
+
+@pytest.mark.parametrize("filler", ["a", "a/", "a.py"])
+def test_find_test_references_is_bounded_by_line_length(filler: str) -> None:
+    """A line over the cap is not searched; one at the cap still is.
+
+    The 16,000-character line is path text throughout, the input a path
+    search backtracks over, so an unbounded search would stall right here.
+
+    Args:
+        filler: Path text the long line repeats.
+    """
+    reference = "tests/test_a.py::test_a"
+    crafted = (filler * 16_000)[: 16_000 - len(reference)] + reference
+    at_cap = reference.rjust(LINE_LENGTH_CAP)
+
+    assert find_test_references(crafted) == []
+    assert find_test_references(at_cap) == [("tests/test_a.py", "test_a")]
+    assert find_test_references(f" {at_cap}") == []
 
 
 # ---------------------------------------------------------------------------

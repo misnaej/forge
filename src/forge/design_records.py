@@ -37,9 +37,10 @@ from forge.design_anchors import (
 from forge.design_documents import (
     DESIGNS_DIR,
     LINE_CAP,
-    TEST_REF_RE,
+    LINE_LENGTH_CAP,
     DesignFinding,
     Record,
+    find_test_references,
     read_records,
 )
 
@@ -68,8 +69,8 @@ class RecordInputs:
     Attributes:
         records: Every design record.
         index: Which modules and dotted names exist.
-        read_test: Repo-relative path → file content, or None when the
-            file is missing — the seam that keeps the check off the disk.
+        read_test: Repo-relative path → file content, or None when it
+            cannot be read — the seam that keeps the check off the disk.
         before: Signatures at the base revision, or None when there is no
             base or the base keeps no API digest.
         after: Signatures in the tree under review, or None when the tree
@@ -167,14 +168,14 @@ def _test_problem(
     Args:
         path: Test file path as written in the invariant.
         name: Test name as written in the invariant.
-        read_test: Repo-relative path → content, or None when missing.
+        read_test: Repo-relative path → content, or None when it cannot be read.
 
     Returns:
         What is wrong, or None when the file defines the test.
     """
     source = read_test(path)
     if source is None:
-        return f"test file '{path}' does not exist"
+        return f"test file '{path}' is missing, unreadable or outside the repository"
     names = defined_tests(source)
     if names is None:
         return f"test file '{path}' cannot be parsed"
@@ -193,13 +194,20 @@ def _invariant_findings(
 
     Args:
         record: A record with a header.
-        read_test: Repo-relative path → content, or None when missing.
+        read_test: Repo-relative path → content, or None when it cannot be read.
 
     Yields:
         Blocking findings.
     """
     for invariant in record.invariants:
-        references = TEST_REF_RE.findall(invariant)
+        if len(invariant) > LINE_LENGTH_CAP:
+            yield _blocking(
+                record,
+                f"an invariant is longer than {LINE_LENGTH_CAP} characters; "
+                "an invariant is one line",
+            )
+            continue
+        references = find_test_references(invariant)
         if not references:
             yield _blocking(
                 record,
@@ -244,7 +252,8 @@ def _anchor_findings(inputs: RecordInputs, record: Record) -> Iterator[DesignFin
     """Yield findings for signatures that moved under an untouched record.
 
     Args:
-        inputs: The gathered inputs; both digests are present.
+        inputs: The gathered inputs; nothing is yielded when either
+            digest is missing.
         record: A record with a header.
 
     Yields:

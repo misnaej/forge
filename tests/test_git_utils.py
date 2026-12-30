@@ -5316,6 +5316,18 @@ def test_file_at_ref_tells_missing_from_empty(tmp_path: Path) -> None:
     assert git_utils.file_at_ref(tmp_path, "no-such-ref", "full.txt") is None
 
 
+def test_file_at_ref_refuses_dash_ref(tmp_path: Path) -> None:
+    """A ref git would read as an option is refused, so no file is written."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "full.txt").write_text("committed\n")
+    commit_all(tmp_path, "seed")
+    before = sorted(tmp_path.iterdir())
+
+    assert git_utils.file_at_ref(tmp_path, "--output=leak", "full.txt") is None
+
+    assert sorted(tmp_path.iterdir()) == before
+
+
 def test_stage_modified_paths_stages_awkward_names(
     repo_with_awkward_tracked_files: Path,
 ) -> None:

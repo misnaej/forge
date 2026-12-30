@@ -699,22 +699,55 @@ def test_design_section_reports_blocking_without_failing(
     assert argv[-2:] == ["--paths", "--paths=pyproject.toml"]
 
 
-def test_design_section_says_nothing_blocks(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("returncode", "outcomes", "summary"),
+    [
+        (1, ("pass", "BLOCKING"), "a design check blocks, or was refused"),
+        (0, ("pass", "pass"), "nothing blocks at review time."),
+        (
+            0,
+            ("not enabled — NOT CHECKED", "nothing to check"),
+            "no design check ran here",
+        ),
+        (0, ("nothing to check", "pass"), "1 of 2 design checks ran and none blocks"),
+    ],
+    ids=["blocking", "nothing-blocks", "nothing-to-check", "partly-checked"],
+)
+def test_design_summary_wording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    outcomes: tuple[str, str],
+    summary: str,
 ) -> None:
-    """Either design step alone brings the section, and exit 0 reads as clean."""
+    """A gate that checked nothing is never summed up as one that passed.
+
+    SCENARIO: only ``design_requirements`` is enabled, which alone brings
+    the section.
+    MOCK SETUP: ``_run_tool`` returns fixed verdict lines and exit code.
+    EXPECTED BEHAVIOR: the summary fits the verdicts, which are shown too.
+
+    Args:
+        returncode: Exit code of the run.
+        outcomes: Verdicts of the design gate and the requirements check.
+        summary: Opening of the expected summary line.
+    """
     repo = _repo(tmp_path)
     _enable_design_step(repo, "design_requirements")
-    monkeypatch.setattr(
-        pr_evidence,
-        "_run_tool",
-        lambda *_a, **_kw: FakeProc(stdout="verdict design_requirements: pass\n"),
-    )
+    verdicts = [
+        f"verdict {gate}: {outcome}"
+        for gate, outcome in zip(
+            ("design_gate", "design_requirements"), outcomes, strict=True
+        )
+    ]
+    proc = FakeProc(returncode=returncode, stdout="\n".join(verdicts))
+    monkeypatch.setattr(pr_evidence, "_run_tool", lambda *_a, **_kw: proc)
 
     lines = pr_evidence._design_section(repo, "main")
 
-    assert lines[:3] == ["## Design checks", "", "nothing blocks at review time."]
-    assert "verdict design_requirements: pass" in lines
+    assert lines[:2] == ["## Design checks", ""]
+    assert lines[2].startswith(summary)
+    assert set(verdicts) <= set(lines)
 
 
 @pytest.mark.parametrize(

@@ -341,6 +341,29 @@ def test_opted_in_table_is_enforced(tmp_path: Path) -> None:
     assert "unknown [design_gate] key 'typo'" in log
 
 
+@pytest.mark.parametrize(
+    ("precommit", "code"),
+    [('enable = ["design_gate"]', 1), ("", 0)],
+    ids=["enforced", "skipped"],
+)
+def test_gate_run_log_false_writes_nothing(
+    tmp_path: Path, precommit: str, code: int
+) -> None:
+    """Asking only for the verdict gives the same one and leaves no log.
+
+    Args:
+        precommit: Body of the ``[tool.forge.precommit]`` table.
+        code: Expected exit code, with and without the log.
+    """
+    root = _gated_repo(tmp_path, precommit)
+    log = code_health_dir(root) / "design_gate.log"
+
+    assert run(root, changed=False, log=False) == code
+    assert not log.exists()
+    assert run(root, changed=False) == code
+    assert log.exists()
+
+
 def test_opted_in_without_table_says_nothing_to_enforce(tmp_path: Path) -> None:
     """An enabled step with no table keeps its own distinct skip message."""
     root = _gated_repo(tmp_path, 'enable = ["design_gate"]')

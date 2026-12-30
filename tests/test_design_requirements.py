@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from forge.design_documents import (
+    LINE_LENGTH_CAP,
     DesignFinding,
     RequirementFile,
     parse_record,
@@ -234,6 +235,17 @@ def test_file_level_findings(file: RequirementFile, kind: str, subject: str) -> 
 def test_file_at_the_cap_passes() -> None:
     """150 lines is within the cap."""
     assert check_requirements([_file("prose\n" * 150)], []) == []
+
+
+def test_overlong_line_blocks() -> None:
+    """A line over the length cap blocks where it stands; one at the cap passes."""
+    at_cap = "x" * LINE_LENGTH_CAP
+
+    (finding,) = check_requirements([_file(f"{at_cap}\n{at_cap}x\n")], [])
+
+    assert (finding.kind, finding.subject) == ("entry", "docs/requirements/a.md:2")
+    assert finding.blocking
+    assert f"longer than {LINE_LENGTH_CAP} characters" in finding.detail
 
 
 def test_bad_source_line_blocks_its_entry() -> None:

@@ -108,6 +108,7 @@ from forge.config import (
     resolve_model_section,
 )
 from forge.continuation_state import write_state
+from forge.design_documents import DESIGNS_DIR, REQUIREMENTS_DIR
 from forge.emergency_state import active_state
 from forge.gen_common import CONFIG_DOC, CONFIG_DOC_START, HELP_UNAVAILABLE_MARKER
 from forge.git_utils import (
@@ -1394,7 +1395,7 @@ def step_design_requirements(repo_root: Path) -> StepResult:
         when the step is not enabled or ``docs/requirements/`` is absent.
     """
     name = "design_requirements"
-    skipped = _design_document_skip(repo_root, name, "docs/requirements")
+    skipped = _design_document_skip(repo_root, name, REQUIREMENTS_DIR)
     if skipped is not None:
         return skipped
     argv = [*forge_cli_argv("forge-design", caller="forge-precommit"), "requirements"]
@@ -1425,7 +1426,7 @@ def step_design_records(repo_root: Path) -> StepResult:
         when the step is not enabled or ``docs/designs/`` is absent.
     """
     name = "design_records"
-    skipped = _design_document_skip(repo_root, name, "docs/designs")
+    skipped = _design_document_skip(repo_root, name, DESIGNS_DIR)
     if skipped is not None:
         return skipped
     cfg = config.load_config(repo_root)

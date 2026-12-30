@@ -926,6 +926,9 @@ def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
     *ref* and was empty. The two are told apart by git's exit status, never
     by testing the content.
 
+    A *ref* starting with a dash is refused outright: git would read it as
+    an option (``--output=<path>`` writes a file wherever it points).
+
     Args:
         repo_root: Git repo root.
         ref: Any ref or revision expression.
@@ -935,6 +938,8 @@ def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
         The file content at *ref* (surrounding whitespace trimmed, as
         :func:`run_git` returns it), or ``None``.
     """
+    if ref.startswith("-"):
+        return None
     try:
         return run_git("show", f"{ref}:{relpath}", cwd=repo_root, log_errors=False)
     except (subprocess.CalledProcessError, OSError) as exc:

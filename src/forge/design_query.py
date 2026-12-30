@@ -29,12 +29,12 @@ import argparse
 import json
 import subprocess
 import sys
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 from forge import design_gate, design_records, design_requirements
-from forge.audit.common import under_module_prefix
+from forge.audit.common import sanitize_log_text, under_module_prefix
 from forge.config import (
     load_config,
     resolve_model_section,
@@ -71,7 +71,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
 
-_DEBT_PREFIX: Final[str] = "debt:"
 _GATE_STEP: Final[str] = "design_gate"
 _HEAD: Final[str] = "HEAD"
 
@@ -96,10 +95,128 @@ def _changed_set(raw: list[str] | None) -> frozenset[str] | None:
     return frozenset(path for path in raw if path)
 
 
-def _report(
-    root: Path, name: str, findings: Sequence[DesignFinding], notes: Sequence[str]
-) -> int:
-    """Print a check's verdict lines, write its log, and return its exit code.
+_CHECKED: Final[str] = "checked"
+_NOT_ENABLED: Final[str] = "not enabled — NOT CHECKED"
+_NOTHING: Final[str] = "nothing to check"
+
+
+def _say(line: str) -> None:
+    """Print one line of output, escaped.
+
+    Everything this command prints can carry text it did not write — a
+    file name, a docstring, a changed line of a document. A newline in it
+    would forge a second line (a ``verdict … pass`` among them) and an
+    escape sequence would reach the terminal, so no line leaves unescaped.
+
+    Args:
+        line: The line to print.
+    """
+    emit(sanitize_log_text(line))
+
+
+@dataclass(frozen=True)
+class CheckRun:
+    """What one document check found, before anything is printed or logged.
+
+    Attributes:
+        state: ``checked``, or why nothing was — the step is not enabled,
+            or the directory the check reads does not exist.
+        findings: Findings of the run.
+        notes: What the run did not check.
+    """
+
+    state: str
+    findings: Sequence[DesignFinding] = ()
+    notes: Sequence[str] = ()
+
+    @property
+    def blocked(self) -> bool:
+        """Whether a finding refuses."""
+        return has_blocking(self.findings)
+
+    def verdict(self) -> str:
+        """Name the outcome in one word or phrase.
+
+        Returns:
+            ``pass`` or ``BLOCKING`` for a check that ran; otherwise the
+            reason it did not, which is never worded as a pass.
+        """
+        if self.state != _CHECKED:
+            return self.state
+        return "BLOCKING" if self.blocked else "pass"
+
+
+def _unchecked(root: Path, step: str, directory: str) -> CheckRun | None:
+    """Return why a document check runs nothing here, or None when it runs.
+
+    Args:
+        root: Repository root.
+        step: Pre-commit step that arms the check.
+        directory: The document directory the check reads.
+
+    Returns:
+        A run that checked nothing, carrying the line that says so, or
+        None when the step is enabled and the directory exists.
+    """
+    present = (root / directory).is_dir()
+    if not step_opted_in(root, step):
+        found = f"{directory}/ found but " if present else ""
+        note = (
+            f"{step}: {found}{_NOT_ENABLED}. Add {step} to "
+            "[tool.forge.precommit].enable to adopt this check."
+        )
+        return CheckRun(_NOT_ENABLED, notes=(note,))
+    if not present:
+        return CheckRun(_NOTHING, notes=(f"{step}: no {directory}/ — {_NOTHING}",))
+    return None
+
+
+def check_requirements(root: Path) -> CheckRun:
+    """Run the requirement-file check without printing or logging.
+
+    Args:
+        root: Repository root.
+
+    Returns:
+        The run.
+    """
+    name = design_requirements.CHECK_NAME
+    return _unchecked(root, name, REQUIREMENTS_DIR) or CheckRun(
+        _CHECKED, findings=design_requirements.run(root)
+    )
+
+
+def check_records(
+    root: Path,
+    *,
+    context: design_records.Context,
+    changed: frozenset[str] | None,
+    base: str | None,
+) -> CheckRun:
+    """Run the design-record check without printing or logging.
+
+    Args:
+        root: Repository root.
+        context: When the check is asked.
+        changed: The changed set, or None when unknown.
+        base: Revision whose API digest signatures are compared against,
+            or None to skip the comparison.
+
+    Returns:
+        The run.
+    """
+    skipped = _unchecked(root, design_records.CHECK_NAME, DESIGNS_DIR)
+    if skipped is not None:
+        return skipped
+    base_digest = file_at_ref(root, base, DOC_RELPATH) if base else None
+    outcome = design_records.run(
+        root, context=context, changed=changed, base_digest=base_digest
+    )
+    return CheckRun(_CHECKED, findings=outcome.findings, notes=outcome.notes)
+
+
+def _report(root: Path, name: str, run: CheckRun) -> int:
+    """Print a check's lines, write its log, and return its exit code.
 
     The lines go to stdout because the pre-commit dispatcher records a
     step's stdout as that step's log; the log written here is what a direct
@@ -108,36 +225,15 @@ def _report(
     Args:
         root: Repository root.
         name: Check name; also its log's stem.
-        findings: Findings of the run.
-        notes: What the run did not check.
+        run: The run to report.
 
     Returns:
         1 when a finding blocks, else 0.
     """
-    for line in render_lines(findings, notes):
-        emit(line)
-    write_findings_log(root, name, findings, notes)
-    return 1 if has_blocking(findings) else 0
-
-
-def _not_enabled(root: Path, step: str, directory: str) -> str | None:
-    """Explain why a check runs nothing here, or None when it applies.
-
-    Args:
-        root: Repository root.
-        step: Pre-commit step that arms the check.
-        directory: The document directory the check reads.
-
-    Returns:
-        The line to report, or None when the step is enabled.
-    """
-    if step_opted_in(root, step):
-        return None
-    found = f"{directory}/ found but " if (root / directory).is_dir() else ""
-    return (
-        f"{step}: {found}not enabled — NOT CHECKED. Add {step} to "
-        "[tool.forge.precommit].enable to adopt this check."
-    )
+    for line in render_lines(run.findings, run.notes):
+        _say(line)
+    write_findings_log(root, name, run.findings, run.notes)
+    return 1 if run.blocked else 0
 
 
 def run_requirements(root: Path) -> int:
@@ -149,11 +245,7 @@ def run_requirements(root: Path) -> int:
     Returns:
         Process exit code.
     """
-    name = design_requirements.CHECK_NAME
-    skip = _not_enabled(root, name, REQUIREMENTS_DIR)
-    if skip is not None:
-        return _report(root, name, [], [skip])
-    return _report(root, name, design_requirements.run(root), [])
+    return _report(root, design_requirements.CHECK_NAME, check_requirements(root))
 
 
 def run_records(
@@ -175,15 +267,8 @@ def run_records(
     Returns:
         Process exit code.
     """
-    name = design_records.CHECK_NAME
-    skip = _not_enabled(root, name, DESIGNS_DIR)
-    if skip is not None:
-        return _report(root, name, [], [skip])
-    base_digest = file_at_ref(root, base, DOC_RELPATH) if base else None
-    outcome = design_records.run(
-        root, context=context, changed=changed, base_digest=base_digest
-    )
-    return _report(root, name, outcome.findings, outcome.notes)
+    run = check_records(root, context=context, changed=changed, base=base)
+    return _report(root, design_records.CHECK_NAME, run)
 
 
 # ---------------------------------------------------------------------------
@@ -197,19 +282,23 @@ class Placement:
 
     Attributes:
         module: Dotted module name.
-        exists: Whether the module is in the source tree; a name that does
-            not exist yet is still placed, which is how a new file is
+        exists: Whether that module is in the source tree; a module that
+            does not exist yet is still placed, which is how a new file is
             sited before it is written.
         component: Owning component.
         component_goal: The component's stated responsibility.
         container: Owning container.
         goal: First docstring line of the module, or of its nearest
-            existing package.
+            existing ancestor.
         may_depend_on: Containers a declared relationship allows.
         debt: Declared-debt relationships out of its container.
         composes: One line per composes rule owning the module, or one line
             saying why none is given.
         governed_by: Design records whose ``governs`` covers the module.
+        symbol: The dotted name that was asked about, when it names
+            something inside the module rather than the module itself.
+        goal_from: The ancestor the goal line was taken from, when the
+            module has no source of its own to take it from.
     """
 
     module: str
@@ -222,6 +311,8 @@ class Placement:
     debt: tuple[str, ...]
     composes: tuple[str, ...]
     governed_by: tuple[str, ...]
+    symbol: str = ""
+    goal_from: str = ""
 
     def lines(self) -> list[str]:
         """Render the placement, one fact per line.
@@ -231,13 +322,15 @@ class Placement:
             ``none``, never as a missing line.
         """
         others = ", ".join(self.may_depend_on) or "none"
+        goal_label = f"goal (from {self.goal_from})" if self.goal_from else "goal"
         return [
+            *([f"symbol: {self.symbol}"] if self.symbol else []),
             f"module: {self.module}",
             f"exists: {'yes' if self.exists else 'no (not in the source tree)'}",
             f"component: {self.component}"
             + (f" — {self.component_goal}" if self.component_goal else ""),
             f"container: {self.container}",
-            f"goal: {self.goal or '(no docstring)'}",
+            f"{goal_label}: {self.goal or '(no docstring)'}",
             (
                 f"may depend on: {others} (its own container always; every other "
                 "container is forbidden unless declared)"
@@ -248,8 +341,8 @@ class Placement:
         ]
 
 
-def _module_goal(root: Path, module: str, index: SourceIndex) -> str:
-    """Find the goal line of a module or of its nearest existing package.
+def _module_goal(root: Path, module: str, index: SourceIndex) -> tuple[str, str]:
+    """Find the goal line of a module, or of its nearest existing ancestor.
 
     Args:
         root: Repository root.
@@ -257,14 +350,38 @@ def _module_goal(root: Path, module: str, index: SourceIndex) -> str:
         index: The source index.
 
     Returns:
-        The goal line, or an empty string when no ancestor has one.
+        ``(goal, taken from)`` — the goal line of the nearest existing
+        module (empty when it has no docstring or none exists), and that
+        module's name when it is an ancestor rather than *module* itself.
     """
     parts = module.split(".")
     for depth in range(len(parts), 0, -1):
-        path = index.modules.get(".".join(parts[:depth]))
+        owner = ".".join(parts[:depth])
+        path = index.modules.get(owner)
         if path is not None:
-            return goal_line(read_text(root / path))
-    return ""
+            return goal_line(read_text(root / path)), "" if owner == module else owner
+    return "", ""
+
+
+def _owning_module(name: str, index: SourceIndex) -> str:
+    """Return the module a dotted name belongs to.
+
+    Args:
+        name: Dotted name — a module, or a symbol inside one.
+        index: The source index.
+
+    Returns:
+        *name* when it is a module or names nothing that exists (a planned
+        module); otherwise the longest module prefix of the symbol.
+    """
+    if name in index.modules or name not in index.symbols:
+        return name
+    parts = name.split(".")
+    for depth in range(len(parts) - 1, 0, -1):
+        owner = ".".join(parts[:depth])
+        if owner in index.modules:
+            return owner
+    return name
 
 
 def _composes_lines(root: Path, model: Mapping, module: str) -> tuple[str, ...]:
@@ -324,7 +441,7 @@ def _dependencies(
     for (source, destination), text in design_gate.declared_edges(model).items():
         if source not in (component, container):
             continue
-        if text.startswith(_DEBT_PREFIX):
+        if text.startswith(design_gate.DEBT_PREFIX):
             debt.add(f"{destination} ({text})")
         else:
             allowed.add(destination)
@@ -368,13 +485,15 @@ def place(
         module, design_gate.container_of(model)
     ) or (component.container or "")
     allowed, debt = _dependencies(model, name, container)
+    goal, goal_from = _module_goal(root, module, index)
     return Placement(
         module=module,
-        exists=index.exists(module),
+        exists=module in index.modules,
         component=name,
         component_goal=component.description,
         container=container,
-        goal=_module_goal(root, module, index),
+        goal=goal,
+        goal_from=goal_from,
         may_depend_on=allowed,
         debt=debt,
         composes=_composes_lines(root, model, module),
@@ -442,25 +561,26 @@ def run_where(root: Path, target: str, *, as_json: bool) -> int:
         as_json: Print the placement as one JSON object instead of lines.
 
     Returns:
-        0 with the placement printed, 1 with one ``refused:`` line.
+        0 with the placement printed, 1 with one ``refused:`` line. A
+        target naming a function, class or constant is answered for the
+        module that defines it, and labelled as a symbol.
     """
     try:
         components = _model_components(root)
-        placement = place(
-            root,
-            _module_argument(root, target),
-            components,
-            build_source_index(root),
-            read_records(root),
-        )
+        name = _module_argument(root, target)
+        index = build_source_index(root)
+        module = _owning_module(name, index)
+        placement = place(root, module, components, index, read_records(root))
     except RefusalError as exc:
-        emit(f"refused: {exc}")
+        _say(f"refused: {exc}")
         return 1
+    if module != name:
+        placement = replace(placement, symbol=name)
     if as_json:
         emit(json.dumps(asdict(placement), indent=2))
     else:
         for line in placement.lines():
-            emit(line)
+            _say(line)
     return 0
 
 
@@ -480,12 +600,16 @@ def _merge_base(root: Path, base: str | None) -> str:
         The merge base of that ref and the head.
 
     Raises:
-        RefusalError: When no base ref resolves or it shares no history
-            with the head — there is then nothing to compare.
+        RefusalError: When no base ref resolves, it starts with a dash
+            (git would read it as an option), or it shares no history with
+            the head — there is then nothing to compare.
     """
     ref = base or resolve_base_branch_ref(root, load_config(root).base_branch)
     if not ref:
         msg = "no base ref resolves; pass --base <ref>"
+        raise RefusalError(msg)
+    if ref.startswith("-"):
+        msg = f"'{ref}' is not a ref: a ref cannot start with a dash"
         raise RefusalError(msg)
     try:
         return run_git("merge-base", ref, _HEAD, cwd=root, log_errors=False)
@@ -521,11 +645,11 @@ def _emit_diff(root: Path, base: str | None) -> str | None:
     try:
         merge_base = _merge_base(root, base)
     except RefusalError as exc:
-        emit(f"refused: {exc}")
+        _say(f"refused: {exc}")
         return None
     facts = gather_diff_facts(root, merge_base)
     for line in render_diff(classify(facts), facts):
-        emit(line)
+        _say(line)
     return merge_base
 
 
@@ -534,33 +658,27 @@ def _emit_diff(root: Path, base: str | None) -> str | None:
 # ---------------------------------------------------------------------------
 
 
-def _gate_verdict(root: Path, changed: frozenset[str] | None) -> int | None:
-    """Run the design gate, or report that it is not enabled.
+def _gate_verdict(root: Path, changed: frozenset[str] | None) -> str:
+    """Run the design gate for its verdict alone.
+
+    The gate runs in process with its log switched off: its log describes
+    the commit-step run, and a review-time pass must not rewrite it.
 
     Args:
         root: Repository root.
         changed: The changed set, or None when unknown.
 
     Returns:
-        The gate's exit code, or None where the step is not enabled.
+        ``pass`` or ``BLOCKING`` where the gate ran; otherwise why it did
+        not — the step is not enabled, or the model has no gate table.
     """
     if not step_opted_in(root, _GATE_STEP):
-        return None
+        return _NOT_ENABLED
+    gate = (resolve_model_section(root) or {}).get("design_gate")
+    if not isinstance(gate, dict) or not gate:
+        return _NOTHING
     paths = None if changed is None else sorted(changed)
-    return design_gate.run(root, changed=changed is not None, paths=paths)
-
-
-def _verdict_word(code: int | None) -> str:
-    """Name a gate's outcome.
-
-    Args:
-        code: The gate's exit code, or None where it is not enabled.
-
-    Returns:
-        ``pass``, ``BLOCKING``, or the not-enabled statement.
-    """
-    if code is None:
-        return "not enabled — NOT CHECKED"
+    code = design_gate.run(root, changed=changed is not None, paths=paths, log=False)
     return "BLOCKING" if code else "pass"
 
 
@@ -573,6 +691,11 @@ def run_all(
 ) -> int:
     """Run ``diff``, then every gate, and give one verdict per gate.
 
+    Every gate runs whatever came before it. The records check compares
+    signatures against the merge base the classification used. Nothing is
+    written to ``code_health/``: the logs there are the commit-step runs',
+    and this run — usually in another context — only reports on stdout.
+
     Args:
         root: Repository root.
         context: When the record check is asked.
@@ -580,36 +703,27 @@ def run_all(
         base: Ref to compare against, or None for the configured base.
 
     Returns:
-        1 when any gate blocks or the comparison is refused for want of
-        a base, else 0. Every gate runs whatever came before it; the class
-        the comparison prints never decides the exit code.
-        The records check compares signatures against the same merge base
-        the classification used.
+        1 when any gate blocks or no base resolves, else 0; the printed
+        class never decides it, and neither does a gate that checked
+        nothing.
     """
     merge_base = _emit_diff(root, base)
-    verdicts: list[tuple[str, int | None]] = [
-        (_GATE_STEP, _gate_verdict(root, changed)),
-    ]
-    for step, directory, run in (
-        (
-            design_requirements.CHECK_NAME,
-            REQUIREMENTS_DIR,
-            lambda: run_requirements(root),
-        ),
+    runs = (
+        (design_requirements.CHECK_NAME, check_requirements(root)),
         (
             design_records.CHECK_NAME,
-            DESIGNS_DIR,
-            lambda: run_records(
-                root, context=context, changed=changed, base=merge_base
-            ),
+            check_records(root, context=context, changed=changed, base=merge_base),
         ),
-    ):
-        code = run()
-        enabled = _not_enabled(root, step, directory) is None
-        verdicts.append((step, code if enabled else None))
-    for step, code in verdicts:
-        emit(f"verdict {step}: {_verdict_word(code)}")
-    return 1 if merge_base is None or any(code for _, code in verdicts) else 0
+    )
+    verdicts = [(_GATE_STEP, _gate_verdict(root, changed))]
+    for name, run in runs:
+        for line in render_lines(run.findings, run.notes):
+            _say(line)
+        verdicts.append((name, run.verdict()))
+    for name, verdict in verdicts:
+        _say(f"verdict {name}: {verdict}")
+    blocked = any(verdict == "BLOCKING" for _, verdict in verdicts)
+    return 1 if merge_base is None or blocked else 0
 
 
 # ---------------------------------------------------------------------------

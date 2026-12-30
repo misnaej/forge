@@ -29,7 +29,9 @@ Each check is an opt-in pre-commit step. Add its name to
 
 A directory or table alone arms nothing. Run directly in a repository that
 has not enabled the step, a check prints `not enabled — NOT CHECKED` and
-exits 0: a skip is never a clean result.
+exits 0. An enabled check with nothing to read exits 0 too, and
+`forge-design all` words it `nothing to check`. Neither is reported as a
+pass: the exit code says nothing blocked, the wording says nothing ran.
 
 ## Requirement files
 
@@ -96,8 +98,15 @@ value that is not a list of strings blocks.
 | `invariants` | one-line claims | each names a test as `<path>.py::<test>`, and every named test exists; a test in a class is written `path::test_name` |
 | `unverified` | claims not yet verified | reported |
 
-**A record with no header is not checked at all**, the line cap included,
-so a repository adopts the format one record at a time.
+**The record check skips a record with no header**, the line cap
+included, so a repository adopts the format one record at a time. Such a
+record is still read for two things: the test references that hold a
+requirement (next paragraph), and the requirement IDs it cites, which the
+requirements check verifies.
+
+No line of a record or a requirement file may exceed 1000 characters. A
+longer line blocks (`records` in a record with a header, `entry` in a
+requirement file) and is not searched.
 
 A requirement is **held** when its ID and a test reference share one
 physical line anywhere in any record, headerless records included.
@@ -154,8 +163,11 @@ decision for the repository's own CI, which can run the same command.
 `forge-design where <module|path>` prints the module, whether it exists,
 its component and container, its goal line, the containers it may depend
 on, declared debt, the composes rule it falls under, and the records that
-govern it. A name that does not exist yet is still placed, which is how a
-new file is sited before it is written. `--json` prints one object.
+govern it. A module that does not exist yet is still placed, which is how
+a new file is sited before it is written; its goal line is then its
+nearest existing package's, printed as `goal (from <package>):`. Asked
+about a function, class or constant, it answers for the module that
+defines it and opens with a `symbol:` line. `--json` prints one object.
 
 It **refuses**, with one `refused:` line and exit 1, when no architecture
 model is configured, the model is invalid, or no component claims the
@@ -175,21 +187,41 @@ the merge base and `HEAD`. It prints at most 40 lines, the first being
   `CODEOWNERS` at any depth, or a path matching
   `[tool.forge.design].gate_files`); a package's goal line (the first line
   of its `__init__.py` docstring) was added, removed or reworded;
-  `[tool.forge.c4]` or `[tool.forge.precommit]` changed; a signature some
-  record anchors changed, even when the record changed with it; or
-  something could not be compared.
+  `[tool.forge.c4]`, `[tool.forge.precommit]`, `[tool.forge.design]` or
+  `[tool.forge.design_gate]` changed; a signature some record anchors
+  changed, even when the record changed with it; or one of the
+  comparisons named below could not be made.
 - **`design:visible`** — otherwise, a component import edge was added or
   removed, or an unanchored public signature changed.
 - **`design:neutral`** — everything else. Names only added or only removed
   stay neutral.
 
-Whatever cannot be compared counts as changing. Uncommitted and untracked
-paths are outside the comparison; the output counts them and names any
-that would raise the class.
+Three things that cannot be compared raise the class to
+`design:changing`: no `pyproject.toml` at the base, or one that does not
+parse on either side; an API digest present at the base and gone at the
+head; and no API digest at the base while a package `__init__.py` changed.
+A missing base digest on its own, and a missing diagram on either side,
+are stated as a note and do not raise the class.
+
+Gate-file patterns are taken from both the base and the head, so a change
+cannot drop a pattern and edit the file it covered in one go. Uncommitted
+and untracked paths are outside the comparison; the output counts them and
+names any that would raise the class.
 
 `forge-design all` prints the `diff`, runs every gate, and ends with one
-`verdict <gate>: pass | BLOCKING | not enabled — NOT CHECKED` line per
-gate. Every gate runs whatever the earlier ones found.
+line per gate:
+
+| Verdict | Meaning |
+|---|---|
+| `pass` | the gate ran and nothing blocks |
+| `BLOCKING` | the gate ran and a finding blocks, or the gate refused |
+| `not enabled — NOT CHECKED` | the step is not enabled here |
+| `nothing to check` | the step is enabled but has nothing to read: no `[design_gate]` table, or no document directory |
+
+Every gate runs whatever the earlier ones found. Only `BLOCKING`, or a
+base that cannot be resolved, makes the exit code 1. `all` writes nothing
+under `code_health/`: the logs there belong to the commit-step runs, and
+`all` reports on stdout only.
 
 ## What is not guaranteed
 
@@ -244,8 +276,13 @@ Each difference is listed so none is a surprise:
 11. An unparsable source file blocks only when at least one record has a
     header.
 12. A module name is a valid `symbols` or `planned` entry.
-13. `diff` adds two reasons of its own for what it cannot compare: no
-    `pyproject.toml` at the base, and no API digest on one side.
+13. `diff` adds reasons of its own for what it cannot compare: no
+    `pyproject.toml` at the base, an API digest removed at the head, and
+    no API digest at the base while a package `__init__.py` changed.
+14. `diff` also watches `[tool.forge.design]` and
+    `[tool.forge.design_gate]`, and reads gate-file patterns from both
+    revisions.
+15. A line longer than 1000 characters blocks.
 
 If your checker judges a change with the checker from the base revision,
 nothing more is needed: a repository's CI runs the forge it installed, not

@@ -98,6 +98,7 @@ _DESIGN_TITLE: Final[str] = "Design checks"
 # show. It prints one such line per gate, so their absence marks a crash.
 _DESIGN_RESULT_EXITS: Final[frozenset[int]] = frozenset({0, 1})
 _DESIGN_VERDICT_PREFIX: Final[str] = "verdict "
+_DESIGN_CLEAN_SUFFIX: Final[str] = ": pass"
 
 
 class _UnavailableError(ValueError):
@@ -472,20 +473,43 @@ def _design_lines(root: Path, base: str) -> list[str]:
         timeout=GATE_TIMEOUT_S,
     )
     output = proc.stdout.strip()
-    judged = any(
-        line.startswith(_DESIGN_VERDICT_PREFIX) for line in output.splitlines()
-    )
-    if proc.returncode not in _DESIGN_RESULT_EXITS or not judged:
+    verdicts = [
+        line for line in output.splitlines() if line.startswith(_DESIGN_VERDICT_PREFIX)
+    ]
+    if proc.returncode not in _DESIGN_RESULT_EXITS or not verdicts:
         detail = (proc.stderr or proc.stdout).strip().splitlines()
         msg = f"exited {proc.returncode}" + (f": {detail[-1]}" if detail else "")
         raise _UnavailableError(msg)
-    summary = (
-        "nothing blocks at review time."
-        if proc.returncode == 0
-        else "a design check blocks, or was refused, at review time — see the "
-        "output. Reported for the reviewer; this pack refuses nothing."
+    return [_design_summary(proc.returncode, verdicts), "", *_data(output)]
+
+
+def _design_summary(returncode: int, verdicts: Sequence[str]) -> str:
+    """Summarise a review-time design run in one line.
+
+    A gate that checked nothing is never folded into "nothing blocks":
+    the reader would take that as a check that ran and passed.
+
+    Args:
+        returncode: Exit code of ``forge-design all``.
+        verdicts: Its ``verdict <gate>: <outcome>`` lines.
+
+    Returns:
+        The summary line.
+    """
+    if returncode != 0:
+        return (
+            "a design check blocks, or was refused, at review time — see the "
+            "output. Reported for the reviewer; this pack refuses nothing."
+        )
+    passed = sum(line.endswith(_DESIGN_CLEAN_SUFFIX) for line in verdicts)
+    if passed == len(verdicts):
+        return "nothing blocks at review time."
+    if passed == 0:
+        return "no design check ran here — see the output for why."
+    return (
+        f"{passed} of {len(verdicts)} design checks ran and none blocks; the "
+        "rest checked nothing — see the output for why."
     )
-    return [summary, "", *_data(output)]
 
 
 def _design_section(root: Path, base: str) -> list[str]:

@@ -652,7 +652,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 > _Shared anchor model for the design-document checks: what the code says._
 
-- `digest_module_name(path: str) -> str` — Return the module name the API digest prints for a source path.
 - `digest_name_map(module_paths: Mapping[str, str]) -> dict[str, str]` — Map every digest module name to its import-graph module name.
 - `_digest_signature(line: str, opener: str) -> str | None` _(internal)_ — Extract the signature from one digest bullet, without its summary.
 - `_signature_name(signature: str) -> str | None` _(internal)_ — Return the bare symbol name a digest signature declares.
@@ -691,12 +690,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_rendered_size(blocks: Sequence[tuple[str, list[str]]], omitted: list[int]) -> int` _(internal)_ — Count the lines a diff report would print as it stands.
 - `render_diff(report: DiffReport, facts: DiffFacts, cap: int = _DIFF_CAP) -> list[str]` — Render a report in at most *cap* lines.
 - `_forge_tables(text: str | None) -> dict | None` _(internal)_ — Parse the ``[tool.forge]`` table out of ``pyproject.toml`` content.
+- `_gate_globs(pyprojects: Sequence[str | None]) -> tuple[str, ...]` _(internal)_ — Collect the configured gate-file patterns of both revisions.
 - `_tables_changed(old: str | None, new: str | None) -> dict[str, bool] | None` _(internal)_ — Compare the watched ``[tool.forge.*]`` tables of two ``pyproject.toml``.
 - `_diagram_edges(text: str | None) -> frozenset[tuple[str, str]] | None` _(internal)_ — Read the edges out of a generated architecture diagram.
 - `_records_at_head(root: Path) -> list[Record]` _(internal)_ — Read the design records as committed at the head.
 - `_patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]` _(internal)_ — Return the raw changed lines of one file between base and head.
 - `gather_diff_facts(root: Path, base: str) -> DiffFacts` — Collect from git everything the classification reads.
-- `_goal_or_none(source: str | None) -> str | None` _(internal)_ — Return a file's goal line, keeping "no file" apart from "no goal".
 
 ## `forge.design_documents`
 
@@ -709,6 +708,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `render_lines(findings: Sequence[DesignFinding], notes: Sequence[str]) -> list[str]` — Render a run as stdout lines: notes first, then one line per finding.
 - `write_findings_log(root: Path, name: str, findings: Sequence[DesignFinding], notes: Sequence[str]) -> Path` — Write a check's findings to ``code_health/<name>.log``.
 - `read_text(path: Path) -> str | None` — Read a UTF-8 text file, or None when it cannot be read.
+- `find_test_references(text: str) -> list[tuple[str, str]]` — Return the ``(path, test name)`` pairs one line of text cites.
+- `overlong_lines(lines: Sequence[str]) -> list[int]` — Return the 1-based numbers of lines over :data:`LINE_LENGTH_CAP`.
 - `cited_ids(text: str) -> list[str]` — Return every requirement-ID-shaped token in *text*, in order.
 - `_document_paths(root: Path, directory: str) -> list[Path]` _(internal)_ — List the markdown files directly inside a document directory.
 - `class Record` — One design record.
@@ -741,7 +742,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `resolve_model_path(root: Path) -> str` — Resolve the repo-relative path of the C4 model file.
 - `_validate_gate_table(gate: dict, model: dict, *, strict: bool, model_path: str = 'c4.toml') -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
 - `_skip_reason(root: Path) -> str | None` _(internal)_ — Explain why the gate checks nothing here, or None when it applies.
-- `run(root: Path, *, changed: bool, paths: list[str] | None = None) -> int` — Evaluate all design-gate rules over the module graph.
+- `run(root: Path, *, changed: bool, paths: list[str] | None = None, log: bool = True) -> int` — Evaluate all design-gate rules over the module graph.
+- `_write_gate_log(root: Path, findings: list[Finding], summary: str, *, changed: bool) -> None` _(internal)_ — Write ``design_gate.log`` for one gate run.
 - `_gate_strict(root: Path) -> bool` _(internal)_ — Read ``[tool.forge.design_gate].strict`` (default True).
 - `main() -> int` — CLI entry point for ``forge-design-gate``.
 
@@ -751,13 +753,20 @@ A compact index of this codebase's symbols — every top-level function and clas
 
 - `class RefusalError` — A question the command will not answer with a guess.
 - `_changed_set(raw: list[str] | None) -> frozenset[str] | None` _(internal)_ — Turn the ``--paths`` occurrences into the changed set.
-- `_report(root: Path, name: str, findings: Sequence[DesignFinding], notes: Sequence[str]) -> int` _(internal)_ — Print a check's verdict lines, write its log, and return its exit code.
-- `_not_enabled(root: Path, step: str, directory: str) -> str | None` _(internal)_ — Explain why a check runs nothing here, or None when it applies.
+- `_say(line: str) -> None` _(internal)_ — Print one line of output, escaped.
+- `class CheckRun` — What one document check found, before anything is printed or logged.
+  - `blocked(self) -> bool` — Whether a finding refuses.
+  - `verdict(self) -> str` — Name the outcome in one word or phrase.
+- `_unchecked(root: Path, step: str, directory: str) -> CheckRun | None` _(internal)_ — Return why a document check runs nothing here, or None when it runs.
+- `check_requirements(root: Path) -> CheckRun` — Run the requirement-file check without printing or logging.
+- `check_records(root: Path, *, context: design_records.Context, changed: frozenset[str] | None, base: str | None) -> CheckRun` — Run the design-record check without printing or logging.
+- `_report(root: Path, name: str, run: CheckRun) -> int` _(internal)_ — Print a check's lines, write its log, and return its exit code.
 - `run_requirements(root: Path) -> int` — Run the requirement-file check.
 - `run_records(root: Path, *, context: design_records.Context, changed: frozenset[str] | None, base: str | None) -> int` — Run the design-record check.
 - `class Placement` — Where a module sits in the design.
   - `lines(self) -> list[str]` — Render the placement, one fact per line.
-- `_module_goal(root: Path, module: str, index: SourceIndex) -> str` _(internal)_ — Find the goal line of a module or of its nearest existing package.
+- `_module_goal(root: Path, module: str, index: SourceIndex) -> tuple[str, str]` _(internal)_ — Find the goal line of a module, or of its nearest existing ancestor.
+- `_owning_module(name: str, index: SourceIndex) -> str` _(internal)_ — Return the module a dotted name belongs to.
 - `_composes_lines(root: Path, model: Mapping, module: str) -> tuple[str, ...]` _(internal)_ — Say which composes rules own a module, or why none is given.
 - `_dependencies(model: dict, component: str, container: str) -> tuple[tuple[str, ...], tuple[str, ...]]` _(internal)_ — Split the declared relationships out of a module's owners.
 - `place(root: Path, module: str, components: tuple[Component, ...], index: SourceIndex, records: Iterable[Record]) -> Placement` — Place one module in the design.
@@ -767,8 +776,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_merge_base(root: Path, base: str | None) -> str` _(internal)_ — Resolve the revision a change is compared against.
 - `run_diff(root: Path, base: str | None) -> int` — Classify the committed change since a base.
 - `_emit_diff(root: Path, base: str | None) -> str | None` _(internal)_ — Print the classification and return the revision it compared against.
-- `_gate_verdict(root: Path, changed: frozenset[str] | None) -> int | None` _(internal)_ — Run the design gate, or report that it is not enabled.
-- `_verdict_word(code: int | None) -> str` _(internal)_ — Name a gate's outcome.
+- `_gate_verdict(root: Path, changed: frozenset[str] | None) -> str` _(internal)_ — Run the design gate for its verdict alone.
 - `run_all(root: Path, *, context: design_records.Context, changed: frozenset[str] | None, base: str | None) -> int` — Run ``diff``, then every gate, and give one verdict per gate.
 - `_add_paths(parser: argparse.ArgumentParser) -> None` _(internal)_ — Add the repeatable ``--paths`` option.
 - `_add_base(parser: argparse.ArgumentParser, purpose: str) -> None` _(internal)_ — Add the ``--base`` option.
@@ -934,6 +942,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_is_dunder(name: str) -> bool` _(internal)_ — Return whether a symbol name is a dunder name.
 - `_class_methods(node: ast.ClassDef) -> tuple[tuple[str, str], ...]` _(internal)_ — Extract the public methods of a class.
 - `extract_symbols(tree: ast.Module) -> tuple[Symbol, ...]` — Extract top-level symbols from a parsed module.
+- `digest_module_name(relpath: str) -> str` — Return the dotted name the digest prints for a module file.
 - `_dotted_name(path: Path, root: Path) -> str` _(internal)_ — Render a module path as a dotted name relative to the repo root.
 - `build_digest(root: Path, roots: list[Path]) -> list[ModuleDigest]` — Build the per-module digest for every module under the roots.
 - `_render_symbol(symbol: Symbol) -> list[str]` _(internal)_ — Render one symbol (and any methods) as markdown lines.
@@ -1829,6 +1838,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_gate_steps(root: Path) -> list[str]` _(internal)_ — Return the ``forge-precommit`` steps that check the generated artifacts.
 - `_gate_lines(root: Path) -> tuple[list[str], bool]` _(internal)_ — Run the generated-artifact checks through ``forge-precommit --only``.
 - `_design_lines(root: Path, base: str) -> list[str]` _(internal)_ — Run the design checks in the review-time context and render the result.
+- `_design_summary(returncode: int, verdicts: Sequence[str]) -> str` _(internal)_ — Summarise a review-time design run in one line.
 - `_design_section(root: Path, base: str) -> list[str]` _(internal)_ — Render the design-checks section where the repo enabled a design step.
 - `_surface_lines(root: Path, base: str, *, digest_checked: bool) -> list[str]` _(internal)_ — Render the committed api-digest's changed lines over ``base...HEAD``.
 - `_fragment_line(root: Path, base: str) -> str` _(internal)_ — Describe the branch's changelog fragments, naming the base compared with.
