@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import json
+import shlex
+import sysconfig
 import tomllib
 from pathlib import Path
 
@@ -213,16 +215,21 @@ def test_unenforced_hooks_reported_never_silently_dropped(plugin_repo: Path) -> 
         "vibe-session-start",
         "vibe-continuation-state",
     }
-    # Extras run their script directly under Vibe's sh -c: commands are
-    # absolute, shell-quoted paths into the packaged hooks dir, and each
+    # Extras run their script directly under Vibe's sh -c: commands carry a
+    # PATH=<env bin>:$PATH prefix (the generating interpreter's sys.prefix/bin,
+    # so hook scripts find their CLIs even when the hook environment's PATH
+    # lacks it) ahead of the absolute, shell-quoted script path, and each
     # keeps match = "main" (the matcher, not the script, limits them to
     # the main session). The retired session_start plugin-version extra
     # leaves no session_start entries.
     hooks_base = shipped_path("vibe-hooks")
+    env_bin = sysconfig.get_path("scripts")
     for entry in post_agent:
         command = entry["command"]
-        assert command.startswith(("'", "/")), command
-        script = Path(command.strip("'")).name
+        prefix = f"PATH={shlex.quote(env_bin)}:$PATH"
+        assert command.startswith(prefix + " "), command
+        script_cmd = command[len(prefix) + 1 :]
+        script = Path(script_cmd.strip("'")).name
         assert (hooks_base / script).is_file(), command
         assert entry.get("match") == "main"
     assert not [e for e in _entries(toml_content) if e.get("event") == "session_start"]

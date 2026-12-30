@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 from datetime import UTC, date, datetime
@@ -488,3 +489,58 @@ def test_vibe_continuation_state_silent_without_note(
     assert result.returncode == 0
     assert result.stdout == ""
     assert not (tmp_path / ".fake-ran").exists()
+
+
+def test_vibe_continuation_state_finds_cli_via_generated_path_prefix(
+    tmp_path: Path, bin_with_fake_forge_continuation: Path
+) -> None:
+    """SCENARIO: hook environment PATH lacks the CLI's bin dir (#1299).
+
+    EXPECTED BEHAVIOR: run through the generated command form —
+    ``PATH=<env bin>:$PATH <absolute script>`` — with a base PATH that does
+    NOT contain the CLI, the script still finds forge-continuation via the
+    prefix and refreshes the panel. Without the prefix the same environment
+    silently no-ops (the reproduced bug).
+
+    Args:
+        tmp_path: Project dir used as ``CLAUDE_PROJECT_DIR``.
+        bin_with_fake_forge_continuation: Fake bin dir fixture, standing in
+            for the generating env's bin that the generator bakes in.
+    """
+    (tmp_path / ".plan").mkdir()
+    (tmp_path / ".plan" / "CONTINUATION.md").write_text(
+        _panel_note_with_stamp("2026-01-01T0000Z")
+    )
+    script = shipped_path("vibe-hooks") / "vibe_continuation_state.sh"
+    fake_bin = bin_with_fake_forge_continuation
+    # Exact generated form: PATH prefix + shlex-quoted absolute script path,
+    # executed via sh -c relying on the script's shebang and exec bit.
+    command = f"PATH={shlex.quote(str(fake_bin))}:$PATH {shlex.quote(str(script))}"
+    env = {
+        "PATH": "/usr/bin:/bin",
+        "CLAUDE_PROJECT_DIR": str(tmp_path),
+        "FAKE_CONTINUATION_MARKER": str(tmp_path / ".fake-ran"),
+    }
+    payload = json.dumps({"agent_name": "default", "session_id": "s1"})
+
+    without_prefix = subprocess.run(
+        ["bash", str(script)],
+        input=payload,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert without_prefix.returncode == 0
+    assert not (tmp_path / ".fake-ran").exists()  # the bug: silent no-op
+
+    with_prefix = subprocess.run(
+        ["sh", "-c", command],
+        input=payload,
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert with_prefix.returncode == 0
+    assert "ran state" in (tmp_path / ".fake-ran").read_text()
