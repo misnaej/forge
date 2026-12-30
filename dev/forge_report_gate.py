@@ -22,10 +22,13 @@ Exit codes: 0 no candidates, 1 candidates listed, 2 any read unknown.
 from __future__ import annotations
 
 import sys
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from forge.plan_staleness import WriterCheck
 from forge.plan_staleness_gh import GhSource
+
+if TYPE_CHECKING:
+    from forge.plan_staleness import GitHubSource
 
 #: Filing-marker prefix; owner: skills/report-to-forge/SKILL.md Step 6.
 MARKER_PREFIX: Final[str] = "<!-- forge:report-to-forge v"
@@ -34,7 +37,7 @@ MARKER_PREFIX: Final[str] = "<!-- forge:report-to-forge v"
 GATED_LABEL: Final[str] = "needs-forge-report"
 
 
-def main(source: GhSource | None = None) -> int:
+def main(source: GitHubSource | None = None) -> int:
     """List open issues the gate would label, and unreadable ones.
 
     Args:

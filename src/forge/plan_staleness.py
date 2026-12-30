@@ -991,10 +991,17 @@ def check_eligibility(source: GitHubSource, number: int) -> Report:
             "author unreadable"
         )
         return report
-    edited = source.last_edited_at(number)
-    if edited is None:
-        report.unknown(f"unknown: #{number} lastEditedAt could not be read")
-        return report
+    if lookup.plan is None:
+        # No endorsement comment: the verdict cannot depend on lastEditedAt,
+        # so do not read it — a failed read here would turn a determinate
+        # ineligible into an unknown (design review).
+        edited = ""
+    else:
+        last_edited = source.last_edited_at(number)
+        if last_edited is None:
+            report.unknown(f"unknown: #{number} lastEditedAt could not be read")
+            return report
+        edited = last_edited
     return _endorsement_verdict(report, number, lookup.plan, edited, issue.created_at)
 
 

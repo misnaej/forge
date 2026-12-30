@@ -763,38 +763,65 @@ def test_stale_candidates_activity_window(
     assert bi.stale_candidates(source, days=_STALE_DAYS, now=_STALE_NOW) == expected
 
 
-def test_stale_scan_prints_candidates_without_writes(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("candidates", "expected_code", "expected_lines"),
+    [([3, 1], 1, ["3", "1"]), ([], 0, [])],
+    ids=["candidates", "none"],
+)
+def test_stale_scan_listing_exit_codes_without_writes(
+    candidates: list[int],
+    expected_code: int,
+    expected_lines: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Behavior: `--stale-scan` prints one candidate per line and never writes."""
+    """Behavior: `--stale-scan` is print-only: 1 with candidates, 0 with none.
+
+    Args:
+        candidates: Candidate numbers returned by the injected scan fake.
+        expected_code: Expected CLI exit code.
+        expected_lines: Expected stdout lines.
+    """
     source = FakeBacklog(issues=[])
     writes = Writes()
     calls: list[FakeBacklog] = []
 
     def _candidates(gh: FakeBacklog) -> list[int]:
         calls.append(gh)
-        return [3, 1]
+        return candidates
 
     monkeypatch.setattr(bi, "stale_candidates", _candidates)
 
-    assert bi.main(["--stale-scan"], source=source, write=writes) == bi.EXIT_OK
-    assert capsys.readouterr().out.splitlines() == ["3", "1"]
+    assert bi.main(["--stale-scan"], source=source, write=writes) == expected_code
+    assert capsys.readouterr().out.splitlines() == expected_lines
     assert calls == [source]
     assert writes.calls == []
 
 
-def test_stale_scan_unreadable_listing_is_unknown(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize(
+    "issues",
+    [None, [_issue(1, created="not-a-timestamp")]],
+    ids=["unreadable-listing", "unparseable-timestamp"],
+)
+def test_stale_scan_read_failures_are_unknown(
+    issues: list[Issue] | None, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Behavior: an unreadable stale-scan listing prints unknown and exits 2."""
+    """Behavior: an unreadable listing or timestamp prints unknown and exits 2.
+
+    Args:
+        issues: Open-issue listing, or None when unreadable.
+    """
     writes = Writes()
 
     assert (
-        bi.main(["--stale-scan"], source=FakeBacklog(issues=None), write=writes)
+        bi.main(["--stale-scan"], source=FakeBacklog(issues=issues), write=writes)
         == bi.EXIT_UNREADABLE
     )
     assert capsys.readouterr().out.splitlines() == [
-        "unknown: the open-issue listing could not be read"
+        (
+            "unknown: the open-issue listing could not be read or a "
+            "timestamp was unparseable"
+        )
     ]
     assert writes.calls == []
 

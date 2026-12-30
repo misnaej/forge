@@ -298,8 +298,9 @@ options:
                         than H hours ago, so a caller on a frequent event
                         refreshes it at most that often.
   --stale-scan          Print stale-scan candidate issue numbers, one per line
-                        (print-only; writes nothing), and exit 0 — or 2 when
-                        the open-issue listing could not be read.
+                        (print-only; writes nothing); exit 0 none, 1
+                        candidates listed, 2 unreadable listing or unparseable
+                        timestamp.
 ```
 
 ## forge-changelog

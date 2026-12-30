@@ -450,6 +450,9 @@ def _eligibility_scenario(scenario: str) -> FakeGitHub:
         ),
         "comments-unreadable": _eligibility_source(comments=None),
         "no-endorsement": _eligibility_source(comments=[]),
+        "no-endorsement-last-edited-unreadable": _eligibility_source(
+            comments=[], last_edited=None
+        ),
         "stranger-only-endorsement": _eligibility_source(
             comments=[_endorsement(author="stranger")]
         ),
@@ -475,6 +478,7 @@ def _eligibility_scenario(scenario: str) -> FakeGitHub:
         ("author-permission-unreadable", ps.EXIT_UNKNOWN),
         ("comments-unreadable", ps.EXIT_UNKNOWN),
         ("no-endorsement", ps.EXIT_FINDING),
+        ("no-endorsement-last-edited-unreadable", ps.EXIT_FINDING),
         ("stranger-only-endorsement", ps.EXIT_FINDING),
         ("last-edited-unreadable", ps.EXIT_UNKNOWN),
         ("endorsement-after-edit", ps.EXIT_CLEAN),
@@ -483,6 +487,9 @@ def _eligibility_scenario(scenario: str) -> FakeGitHub:
 )
 def test_check_eligibility_exit_codes(scenario: str, expected: int) -> None:
     """Behavior: eligibility fails closed and only a current writer endorsement passes.
+
+    With no authenticated endorsement, lastEditedAt is not read: its
+    unreadability cannot turn the ineligible finding into an unknown.
 
     Args:
         scenario: Read/author/endorsement arrangement under test.

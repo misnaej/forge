@@ -802,8 +802,8 @@ def _build_parser() -> argparse.ArgumentParser:
         "--stale-scan",
         action="store_true",
         help="Print stale-scan candidate issue numbers, one per line "
-        "(print-only; writes nothing), and exit 0 — or 2 when the open-issue "
-        "listing could not be read.",
+        "(print-only; writes nothing); exit 0 none, 1 candidates listed, "
+        "2 unreadable listing or unparseable timestamp.",
     )
     return parser
 
@@ -821,8 +821,8 @@ def main(
         write: Index writer; defaults to :func:`gh_issue_edit`.
 
     Returns:
-        0 written (or 0 with the ``--stale-scan`` listing printed),
-        1 refused, 2 GitHub unreadable.
+        0 written (or 0/1 with the ``--stale-scan`` listing: 0 no
+        candidates, 1 candidates listed), 1 refused, 2 GitHub unreadable.
     """
     args = _build_parser().parse_args(argv)
     if source is None:
@@ -831,11 +831,16 @@ def main(
     if args.stale_scan:
         candidates = stale_candidates(source)
         if candidates is None:
-            emit("unknown: the open-issue listing could not be read")
+            emit(
+                "unknown: the open-issue listing could not be read or a "
+                "timestamp was unparseable"
+            )
             return 2
         for number in candidates:
             emit(str(number))
-        return 0
+        # 1 on candidates, matching the gate script and the plan-check
+        # 0/1/2 convention (design review): candidates are findings.
+        return 1 if candidates else 0
     options = RunOptions(
         inputs=IndexInputs(
             today=datetime.now(UTC).date().isoformat(),
