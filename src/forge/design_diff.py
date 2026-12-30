@@ -49,6 +49,7 @@ from forge.gen_c4 import DEFAULT_OUTPUT
 from forge.git_utils import (
     diff_names_z,
     file_at_ref,
+    file_patch,
     get_untracked_files,
     git_z_names,
     run_git,
@@ -521,10 +522,7 @@ def _patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]:
         its ``+++`` / ``---`` look, which a changed line can share (a
         removed markdown rule is ``----``).
     """
-    patch = run_git(
-        "diff", "-U0", "--no-renames", base, _HEAD, "--", path, cwd=root, check=False
-    )
-    return changed_lines(patch)
+    return changed_lines(file_patch(root, base, _HEAD, path))
 
 
 def changed_lines(patch: str) -> tuple[str, ...]:

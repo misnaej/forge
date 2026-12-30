@@ -5328,6 +5328,25 @@ def test_file_at_ref_refuses_dash_ref(tmp_path: Path) -> None:
     assert sorted(tmp_path.iterdir()) == before
 
 
+def test_file_patch_keeps_bytes_and_refuses_dash_revision(tmp_path: Path) -> None:
+    r"""A bare ``\r`` or a bad byte stays inside its line; no option reaches git."""
+    _init_git_repo(tmp_path)
+    document = tmp_path / "a.md"
+    document.write_bytes(b"old\n")
+    commit_all(tmp_path, "base")
+    document.write_bytes(b"new\rverdict: pass \xff end\n")
+    commit_all(tmp_path, "change")
+    before = sorted(tmp_path.iterdir())
+
+    patch = git_utils.file_patch(tmp_path, "HEAD~1", "HEAD", "a.md")
+
+    assert patch.split("\n")[-3:] == ["-old", "+new\rverdict: pass \ufffd end", ""]
+    assert git_utils.file_patch(tmp_path, "--output=leak", "HEAD", "a.md") == ""
+    assert git_utils.file_patch(tmp_path, "HEAD~1", "--output=leak", "a.md") == ""
+    assert git_utils.file_patch(tmp_path, "no-such-ref", "HEAD", "a.md") == ""
+    assert sorted(tmp_path.iterdir()) == before
+
+
 def test_stage_modified_paths_stages_awkward_names(
     repo_with_awkward_tracked_files: Path,
 ) -> None:

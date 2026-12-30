@@ -220,6 +220,9 @@ line per gate:
 | `not enabled — NOT CHECKED` | the step is not enabled here |
 | `nothing to check` | the step is enabled but has nothing to read: no `[design_gate]` table, or no document directory |
 
+Above the verdicts, each finding that blocks is printed on its own line;
+the design gate's read `BLOCKING design_gate <path>: <message>`.
+
 Every gate runs whatever the earlier ones found. Only `BLOCKING`, or a
 base that cannot be resolved, makes the exit code 1. `all` writes nothing
 under `code_health/`: the logs there belong to the commit-step runs, and

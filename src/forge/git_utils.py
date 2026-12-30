@@ -947,6 +947,38 @@ def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
         return None
 
 
+def file_patch(repo_root: Path, base: str, head: str, relpath: str) -> str:
+    """Return one file's zero-context diff between two revisions, bytes intact.
+
+    Read as bytes and decoded here, never through text mode: universal
+    newlines would turn a bare carriage return inside a changed line into a
+    line break, and whatever followed it would stop looking like part of
+    that line. Undecodable bytes are replaced, not dropped.
+
+    Args:
+        repo_root: Git repo root.
+        base: Revision to diff from.
+        head: Revision to diff to.
+        relpath: Repo-relative POSIX path.
+
+    Returns:
+        The patch text, line ends exactly as git wrote them, or
+        an empty string when git fails or a revision starts with a dash
+        (git would read it as an option).
+    """
+    if base.startswith("-") or head.startswith("-"):
+        return ""
+    result = subprocess.run(
+        ["git", "diff", "-U0", "--no-renames", base, head, "--", relpath],
+        capture_output=True,
+        cwd=repo_root,
+        check=False,
+    )
+    if result.returncode != 0:
+        return ""
+    return result.stdout.decode("utf-8", errors="replace")
+
+
 # The identity injected when a runner has none (fresh CI). Module-level
 # so tests can exercise the exact production flags against real git.
 _FALLBACK_IDENTITY = (

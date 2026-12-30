@@ -450,8 +450,8 @@ def _write(root: Path, contents: dict[str, str]) -> None:
 def test_gate_files_wrong_type_is_noted() -> None:
     """A ``gate_files`` that is not a list of strings is ignored, and said to be.
 
-    A number used to crash the comparison and a bare string was dropped in
-    silence; either way a pattern nobody applied must not look applied.
+    Covers a number and a bare string: a pattern nobody applied must not look
+    applied.
     """
     base = "[tool.forge.design]\ngate_files = 5\n"
     head = '[tool.forge.design]\ngate_files = "policy"\n'
@@ -479,6 +479,24 @@ def test_patch_lines_keep_text_after_unicode_separator() -> None:
     )
 
     assert changed_lines(patch) == ("-old", "+new\u2028hidden\rtail\x0bend")
+
+
+def test_patch_lines_keep_text_after_carriage_return(tmp_path: Path) -> None:
+    """A committed line holding a bare carriage return is reported whole.
+
+    Read in text mode, git's output would have the carriage return turned
+    into a line break, and ``hidden text`` would lose its ``+`` and vanish.
+    """
+    init_git_repo(tmp_path)
+    _write(tmp_path, {"docs/designs/note.md": "Title\n"})
+    commit_all(tmp_path, "base")
+    base = git_stdout(tmp_path, "rev-parse", "HEAD").strip()
+    (tmp_path / "docs/designs/note.md").write_bytes(b"Title\nshown\rhidden text\n")
+    commit_all(tmp_path, "add a line")
+
+    facts = gather_diff_facts(tmp_path, base)
+
+    assert facts.patches["docs/designs/note.md"] == ("+shown\rhidden text",)
 
 
 def test_gate_globs_union_base_and_head(tmp_path: Path) -> None:

@@ -1200,6 +1200,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_log_git_timeout(args: tuple[str, ...], timeout: float | None) -> None` _(internal)_ — Log the one-line ``git <verb> timed out`` notice, without a traceback.
 - `run_git(*args: str, cwd: Path | None = None, check: bool = True, log_errors: bool = True, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str` — Run ``git`` with *args* in *cwd* and return stripped stdout.
 - `file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None` — Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
+- `file_patch(repo_root: Path, base: str, head: str, relpath: str) -> str` — Return one file's zero-context diff between two revisions, bytes intact.
 - `_fallback_identity_args(repo_root: Path) -> list[str]` _(internal)_ — Return ``-c`` identity flags when git has no usable committer identity.
 - `create_annotated_tag(repo_root: Path, tag: str, *, commit: str = 'HEAD', force: bool = False) -> None` — Create annotated *tag* at *commit*, surviving identity-less runners.
 - `wrap_in_code_fence(text: str) -> str` — Return *text* inside a markdown code fence it cannot close.
