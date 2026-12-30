@@ -600,7 +600,7 @@ def build_module_graph(
         roots: Package-root directories to scan.
         include_type_checking: Count ``if TYPE_CHECKING:`` imports as
             edges. Off by default — runtime-facing consumers (deps
-            cycles, layering closures, C4 ``required`` relationships)
+            cycles, design-gate closures, C4 ``required`` relationships)
             must not see phantom edges, since an import erased at
             runtime cannot show that code is built on other code;
             design-time consumers (the drawn C4 diagram) opt in.

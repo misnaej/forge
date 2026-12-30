@@ -29,7 +29,7 @@ See [FOUNDATION §18](../FOUNDATION.md#18-cost-goals--test-economy-library-perfo
 1. **Read the reference.** Read `forge-docs/token-optimization.md` first. It owns the provider multipliers (Anthropic write 1.25×/2×, read 0.10×; Mistral cached = 10% of input, billable = prompt − cached) and the lever ranking.
 2. **Measure.** Run `forge-agent-profile --tokens` in the checkout (add `--json` when you need to aggregate yourself). It scans Claude transcripts and the Vibe unified store. If a cost view flag exists (`--pricing anthropic|mistral`), use it and say which multiplier set you applied; otherwise compute billed-equivalent yourself from the doc's multipliers and label it as computed.
 3. **Split fresh from cached.** Fresh = `input + cache_write` (full price). Cache_read = discounted. Report both per row, plus cache% — the harness gap (Vibe ≈ 47% vs Claude ≈ 98% on the same workload) is itself a finding.
-4. **Rank the drains.** Aggregate by agent type / skill / checkout: billed-equivalent input, fresh tokens, fixed-context-at-spawn, waste flags (single-call, fixed-context, large-result, long-report, repeated-read).
+4. **Rank the drains.** Aggregate by agent type / skill / checkout: billed-equivalent input, fresh tokens, fixed-context-at-spawn, waste flags (single-call, fixed-context, large-result, long-report-warn/-refuse, repeated-read).
 5. **Map to levers.** For each top drain, name the lever from the doc (context shrink, cache stability, per-spawn fixed context, output caps, delegation batching) and the concrete next action.
 6. **Report.** Table first, then recommendations. No repo changes.
 

@@ -1219,7 +1219,8 @@ _PLUGIN_ROSTER_HEADER = (
     "# and hooks without the checker calling them dangling (#375 class), and\n"
     "# by forge-metrics export to tell shipped agent types from local ones.\n"
     "# Regenerated + drift-checked by tests/test_verify_agent_doc.py against\n"
-    "# skills/*/SKILL.md, claude-hooks/*.sh and agents/*.md — edit those,\n"
+    "# skills/*/SKILL.md, claude-hooks/*.sh, data/vibe-hooks/*.sh and "
+    "agents/*.md — edit those,\n"
     "# never this file.\n"
     "\n"
 )
@@ -1243,19 +1244,26 @@ def _generate_plugin_roster_toml(root: Path) -> str:
     """Regenerate the plugin-roster TOML content from this repo's own surface.
 
     The drift-guard generator: skill names are `skills/*/SKILL.md` parent dir
-    names; hook names are `claude-hooks/*.sh` stems (every hook, not just
-    `block_*` — the shipped roster enriches all hook resolution, not just the
-    dangling-check's narrower `block_*` pattern). Kept as a tiny in-test
-    helper rather than a shipped CLI (#375) — this is a test-only contract.
+    names; hook names are the `claude-hooks/*.sh` stems plus the packaged
+    `src/forge/data/vibe-hooks/*.sh` stems (every hook, not just `block_*` —
+    the shipped roster enriches all hook resolution, not just the
+    dangling-check's narrower `block_*` pattern; the Vibe-only extras live in
+    their own packaged directory with no repo-root symlink). Kept as a tiny
+    in-test helper rather than a shipped CLI (#375) — this is a test-only
+    contract.
 
     Args:
-        root: Repository root containing `skills/` and `claude-hooks/`.
+        root: Repository root containing `skills/`, `claude-hooks/` and
+            `src/forge/data/vibe-hooks/`.
 
     Returns:
         The TOML text that `src/forge/data/plugin-roster.toml` must equal.
     """
     skill_names = sorted(p.parent.name for p in (root / "skills").glob("*/SKILL.md"))
-    hook_names = sorted(p.stem for p in (root / "claude-hooks").glob("*.sh"))
+    hook_names = sorted(
+        {p.stem for p in (root / "claude-hooks").glob("*.sh")}
+        | {p.stem for p in (root / "src/forge/data/vibe-hooks").glob("*.sh")}
+    )
     agent_names = sorted(
         p.stem for p in (root / "agents").glob("*.md") if not p.stem.startswith("_")
     )

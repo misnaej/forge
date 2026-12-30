@@ -87,7 +87,6 @@ from typing import TYPE_CHECKING, Final
 
 from forge import config, intake, pip_audit_json
 from forge.audit import agents as agents_audit
-from forge.audit.common import select_like_audit
 from forge.changelog import (
     changelog_version_findings,
     released_deleted_versions,
@@ -1299,59 +1298,14 @@ def step_c4(repo_root: Path) -> StepResult:
     )
 
 
-def _layering_configured(repo_root: Path) -> bool:
-    """Return whether ``[tool.forge.layering]`` gives the layering step work.
-
-    Args:
-        repo_root: Git repo root.
-
-    Returns:
-        ``True`` when layers or ``require_all_classified`` are configured;
-        otherwise :func:`step_layering` skips.
-    """
-    layering_cfg = config.read_tool_forge_section(repo_root, "layering")
-    return bool(layering_cfg.get("layer") or layering_cfg.get("require_all_classified"))
-
-
-def step_layering(repo_root: Path) -> StepResult:
-    """Run ``forge-audit-layering`` — layer-composition gate.
-
-    Enforces ``[tool.forge.layering]`` composes_all_of contracts. Exits
-    non-zero only for violations on added/moved modules (the diff is the
-    baseline — pre-existing violations report as LOW and never block).
-    Self-skips when neither layers nor ``require_all_classified`` are
-    configured — the flag without layers is a config error the CLI must
-    get the chance to report, not a silent skip.
-
-    Args:
-        repo_root: Git repo root.
-
-    Returns:
-        ``StepResult`` mirroring the CLI exit code, or a skipped result
-        when ``[tool.forge.layering]`` is absent.
-
-    Raises:
-        SystemExit: If ``forge-audit-layering`` is not on PATH.
-    """
-    if not _layering_configured(repo_root):
-        return StepResult(
-            name="layering",
-            passed=True,
-            output="(no [tool.forge.layering] layers — skipped)",
-            skipped=True,
-        )
-    require_cli("forge-audit-layering", caller="forge-precommit")
-    passed, output = _run(["forge-audit-layering", "--scope", "changed"], cwd=repo_root)
-    return StepResult(name="layering", passed=passed, output=output)
-
-
 def step_design_gate(repo_root: Path) -> StepResult:
     """Run ``forge-design-gate --changed`` — C4-model design-gate enforcement.
 
     Enforces the ``[design_gate]`` table of the C4 model (declared container
     edges, composes reach rules, component classification). Only findings in
-    commit-touched paths block. Self-skips when the model declares no
-    ``[design_gate]`` table.
+    commit-touched paths block. Self-skips when the repo has not enabled
+    the step (``--only`` bypasses step selection, so it is re-checked here)
+    or when the model declares no ``[design_gate]`` table.
 
     Args:
         repo_root: Git repo root.
@@ -1363,6 +1317,16 @@ def step_design_gate(repo_root: Path) -> StepResult:
     Raises:
         SystemExit: If ``forge-design-gate`` is not on PATH.
     """
+    if not config.step_opted_in(repo_root, "design_gate"):
+        return StepResult(
+            name="design_gate",
+            passed=True,
+            output=(
+                "(design_gate is not in [tool.forge.precommit].enable — "
+                "nothing checked)"
+            ),
+            skipped=True,
+        )
     model = resolve_model_section(repo_root)
     gate = model.get("design_gate") if model else None
     if not isinstance(gate, dict) or not gate:
@@ -1373,7 +1337,13 @@ def step_design_gate(repo_root: Path) -> StepResult:
             skipped=True,
         )
     require_cli("forge-design-gate", caller="forge-precommit")
-    passed, output = _run(["forge-design-gate", "--changed"], cwd=repo_root)
+    cfg = config.load_config(repo_root)
+    modified = get_modified_files(
+        repo_root=repo_root, base_branch=cfg.base_branch, include_unstaged=False
+    )
+    passed, output = _run(
+        ["forge-design-gate", "--changed", "--paths", *modified], cwd=repo_root
+    )
     return StepResult(name="design_gate", passed=passed, output=output)
 
 
@@ -3792,7 +3762,6 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
         step_foundation_md_check,
         default_on=False,
     ),
-    StepDef("layering", step_layering, default_on=False),
     StepDef("design_gate", step_design_gate, default_on=False),
     StepDef(
         "changelog_version",
@@ -3858,9 +3827,7 @@ def resolve_steps(
     Raises:
         ValueError: When any referenced name is not a registered step.
     """
-    precommit_cfg = _forge_step_config(repo_root, "precommit")
-    enable = _cfg_str_list(precommit_cfg, "enable", [])
-    disable = _cfg_str_list(precommit_cfg, "disable", [])
+    enable, disable = config.precommit_step_lists(repo_root)
     _validate_step_names([*enable, *disable, *skip, *only])
     base = set(only) if only else (_DEFAULT_ON | set(enable)) - set(disable)
     chosen = base - set(skip)
@@ -3872,16 +3839,15 @@ def resolve_steps(
 # scopes in which each is blind, and what an untracked file then is to
 # it. Left out because they do read untracked files: ruff and typecheck in
 # ``all`` scope (their roots go to a tool that walks the disk) and
-# repo_structure_check. ``layering`` always runs its changed-files
-# mode and ``changelog_updated`` always reads the diff, so both are blind
-# whatever the scope setting says; the fragment a changelog check skips is
-# still format-validated on disk, so it is "not counted", not unchecked.
+# repo_structure_check. ``changelog_updated`` always reads the diff, so
+# it is blind whatever the scope setting says; the fragment a changelog
+# check skips is still format-validated on disk, so it is "not counted",
+# not unchecked.
 _UNTRACKED_BLIND_SCOPES: dict[str, tuple[frozenset[str], str]] = {
     "ruff": (frozenset({SCOPE_DIFF}), "not checked"),
     "docstring_verification": (frozenset(VALID_SCOPES), "not checked"),
     "test_naming_check": (frozenset(VALID_SCOPES), "not checked"),
     "typecheck": (frozenset({SCOPE_DIFF}), "not checked"),
-    "layering": (frozenset(VALID_SCOPES), "not treated as changed"),
     "changelog_updated": (frozenset(VALID_SCOPES), "not counted"),
 }
 
@@ -3908,16 +3874,6 @@ def _untracked_in_reach(
     """
     if step == "changelog_updated":
         return config.filter_under_roots(untracked, [str(FRAGMENTS_DIR)])
-    if step == "layering":
-        # The layering audit weighs modules of the graph it walks from its
-        # own roots, with the audit pack's directory exclusions.
-        roots = config.resolve_tool_roots(repo_root, "layering")
-        return select_like_audit(
-            repo_root,
-            untracked,
-            suffix=".py",
-            roots=[(repo_root / r).resolve() for r in roots],
-        )
     py = [f for f in untracked if f.endswith(".py")]
     exclude = config.load_config(repo_root).exclude
     if step == "docstring_verification":
@@ -3965,8 +3921,6 @@ def _step_does_work(repo_root: Path, step: str) -> bool:
             _changelog_updated_skip_gate(repo_root, config.load_config(repo_root))
             is None
         )
-    if step == "layering":
-        return _layering_configured(repo_root)
     return True
 
 

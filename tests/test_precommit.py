@@ -38,7 +38,6 @@ from forge import (
     regen_docs,
     verify_test_naming,
 )
-from forge.audit import common as audit_common
 from forge.changelog_fragments import BULLET_REFUSAL_WORDS, BULLET_WORD_CEILING
 from forge.config import ConfigValueError
 from forge.pip_audit_json import AuditRun
@@ -3107,107 +3106,6 @@ def test_typecheck_diff_scope_applies_exclude_globs(
     )
     selection = precommit.resolve_typecheck_selection(tmp_path)
     assert selection.paths == ("src/a.py",)
-
-
-# ---------------------------------------------------------------------------
-# step_layering
-# ---------------------------------------------------------------------------
-
-
-def test_step_layering_no_config_skips_before_require_cli(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No `[tool.forge.layering]` layers skips cleanly without reaching `require_cli`.
-
-    MOCK SETUP: the CLI is absent from PATH — asserting no `SystemExit` is
-    raised proves the skip check runs before `require_cli`.
-    """
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
-    result = precommit.step_layering(tmp_path)
-    assert result.skipped
-    assert result.passed
-    assert "(no [tool.forge.layering] layers — skipped)" in result.output
-
-
-def test_step_layering_configured_clean_passes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A configured layer runs `forge-audit-layering --scope changed`."""
-    _write_pyproject(
-        tmp_path,
-        '[[tool.forge.layering.layer]]\nname = "domain"\npackage = "myproj.domain"\n',
-    )
-    _present(monkeypatch)
-    captured: dict[str, list[str]] = {}
-
-    def _run(cmd: list[str], **_kw: object) -> tuple[bool, str]:
-        captured["cmd"] = cmd
-        return True, "clean"
-
-    monkeypatch.setattr(precommit, "_run", _run)
-    result = precommit.step_layering(tmp_path)
-    assert captured["cmd"] == ["forge-audit-layering", "--scope", "changed"]
-    assert result.passed
-    assert not result.skipped
-    assert not result.non_blocking
-
-
-def test_step_layering_violation_fails_blocking(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A HIGH violation fails the step; layering has no non-blocking knob."""
-    _write_pyproject(
-        tmp_path,
-        '[[tool.forge.layering.layer]]\nname = "domain"\npackage = "myproj.domain"\n',
-    )
-    _present(monkeypatch)
-    monkeypatch.setattr(
-        precommit, "_run", lambda _cmd, **_kw: (False, "HIGH violation")
-    )
-    result = precommit.step_layering(tmp_path)
-    assert not result.passed
-    assert not result.non_blocking
-
-
-def test_step_layering_configured_missing_cli_exits(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An opted-in-but-absent `forge-audit-layering` binary fails loudly."""
-    _write_pyproject(
-        tmp_path,
-        '[[tool.forge.layering.layer]]\nname = "domain"\npackage = "myproj.domain"\n',
-    )
-    monkeypatch.setattr(shutil, "which", lambda _name: None)
-    monkeypatch.setattr(git_utils, "resolve_cli", lambda _name: None)
-    with pytest.raises(SystemExit):
-        precommit.step_layering(tmp_path)
-
-
-def test_step_layering_require_all_classified_without_layer_table_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """`require_all_classified = true` alone (no `[[layer]]` table) still runs the CLI.
-
-    The flag-without-layers case is a config error the CLI itself must
-    report — the step's skip check only fires when BOTH `layer` and
-    `require_all_classified` are absent.
-    """
-    _write_pyproject(
-        tmp_path,
-        "[tool.forge.layering]\nrequire_all_classified = true\n",
-    )
-    _present(monkeypatch)
-    captured: dict[str, list[str]] = {}
-
-    def _run(cmd: list[str], **_kw: object) -> tuple[bool, str]:
-        captured["cmd"] = cmd
-        return False, "require_all_classified = true needs at least one"
-
-    monkeypatch.setattr(precommit, "_run", _run)
-    result = precommit.step_layering(tmp_path)
-    assert not result.skipped
-    assert not result.passed
-    assert captured["cmd"] == ["forge-audit-layering", "--scope", "changed"]
 
 
 # ---------------------------------------------------------------------------
@@ -10222,16 +10120,6 @@ def _real_selection(repo: Path, step: str, scope: str) -> set[str]:
         # Derived from the step's own resolver, never re-implemented: a
         # hand-rolled recipe goes stale together with the note it checks.
         selected = list(precommit.resolve_typecheck_selection(repo).paths)
-    elif step == "layering":
-        # The audit weighs graph modules (walked from its roots) that the
-        # diff touches.
-        layering_roots = config.resolve_tool_roots(repo, "layering")
-        roots = [(repo / r).resolve() for r in layering_roots]
-        modules = {
-            p.relative_to(repo).as_posix()
-            for p in audit_common.iter_files(audit_common.Scope.FULL, roots)
-        }
-        selected = [f for f in config.select_diff_files(repo) if f in modules]
     else:  # changelog_updated: fragments in the commit view
         selected = git_utils.get_modified_files(
             suffix="",
@@ -10300,13 +10188,12 @@ def test_relevant_untracked_files_skips_steps_that_would_self_skip(
 ) -> None:
     """An enabled step that would skip is never named as passing a file over.
 
-    Layering without layers and the changelog check without a CHANGELOG
-    both skip before selecting anything, so naming them would claim a
-    selection neither made.
+    The changelog check without a CHANGELOG skips before selecting
+    anything, so naming it would claim a selection it never made.
     """
     with (untracked_repo / "pyproject.toml").open("a") as fh:
         fh.write(
-            '\n[tool.forge.precommit]\nenable = ["layering", "changelog_updated"]\n'
+            '\n[tool.forge.precommit]\nenable = ["changelog_updated"]\n'
             '\n[tool.forge.changelog]\nmode = "fragments"\n'
         )
     (untracked_repo / "src" / "pkg" / "new.py").write_text(_GOOD_MODULE)
@@ -10315,7 +10202,6 @@ def test_relevant_untracked_files_skips_steps_that_would_self_skip(
 
     listed = dict(precommit.relevant_untracked_files(untracked_repo))
 
-    assert "layering" not in listed["src/pkg/new.py"]
     assert "changelog.d/a.added.md" not in listed
 
 

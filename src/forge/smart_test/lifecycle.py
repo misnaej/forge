@@ -1,6 +1,6 @@
 """Test-lifecycle mechanics for forge-smart-test (FOUNDATION §8).
 
-Graph-independent support module (layering-exempt, like ``git_helpers``):
+Graph-independent support module (design-gate-exempt, like ``git_helpers``):
 owns the lifecycle artifacts the depth model consumes —
 
 - **classification**: a test file whose module level carries

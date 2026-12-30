@@ -3330,8 +3330,8 @@ def _check_required_relationships(built: BuiltModel) -> int:
     Reach is transitive and answered over the **runtime** import graph, with
     imports that exist only for type checkers left out: a contract claiming
     code is built on other code must not be satisfied by an import erased at
-    runtime. That is the same graph the layering audit answers
-    ``composes_all_of`` over, so the two agree.
+    runtime. That is the same graph `[design_gate]` composes rules answer
+    over, so the two agree.
 
     Args:
         built: The assembled model, for its relationships, module→component

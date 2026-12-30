@@ -337,24 +337,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `run(scope: Scope, roots: list[Path], config: DupConfig) -> int` — Execute the full duplicate-detection pipeline.
 - `main() -> int` — CLI entry point for ``forge-audit-dup``.
 
-## `forge.audit.layering`
-
-> _forge-audit-layering: enforce layer-composition contracts._
-
-- `class LayerSpec` — One configured layer contract.
-- `class LayeringConfig` — Tunable knobs for the layering audit.
-- `_parse_one_layer(entry: dict[str, object], index: int) -> LayerSpec | str` _(internal)_ — Parse one ``[[tool.forge.layering.layer]]`` table.
-- `parse_layers(raw: dict[str, object]) -> tuple[list[LayerSpec], list[str]]` — Parse ``[tool.forge.layering]`` into layer specs.
-- `_direct_children(layer: LayerSpec, modules: dict[str, ModuleNode]) -> dict[tuple[str, str], set[str]]` _(internal)_ — Group a layer's modules by direct child under each package prefix.
-- `_child_finding_anchor(mods: set[str], modules: dict[str, ModuleNode]) -> tuple[str, int]` _(internal)_ — Pick a stable file anchor for a child-level finding.
-- `evaluate(layers: list[LayerSpec], modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, escalate_paths: set[str]) -> list[Finding]` — Evaluate every layer contract over the module graph.
-- `_parse_coverage_config(raw: dict[str, object], *, has_layers: bool) -> tuple[bool, tuple[str, ...], list[str]]` _(internal)_ — Parse the coverage-gate keys of ``[tool.forge.layering]``.
-- `_top_level_packages(modules: dict[str, ModuleNode]) -> dict[str, set[str]]` _(internal)_ — Group modules by top-level package (first dotted segment).
-- `_coverage_findings(layers: list[LayerSpec], modules: dict[str, ModuleNode], *, allow: tuple[str, ...]) -> tuple[list[Finding], int]` _(internal)_ — Flag top-level packages no layer classifies (``require_all_classified``).
-- `_summary(n_layers: int, n_children: int, findings: list[Finding], *, n_config_errors: int = 0, n_unclassified: int = 0) -> str` _(internal)_ — Render the one-paragraph audit summary.
-- `run(scope: Scope, roots: list[Path], config: LayeringConfig) -> int` — Execute the layering audit.
-- `main() -> int` — CLI entry point for ``forge-audit-layering``.
-
 ## `forge.audit.orphans`
 
 > _forge-audit-orphans: dead-code detection via vulture._
@@ -587,6 +569,8 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `read_pytest_ignores(repo_root: Path) -> PytestIgnores` — Return the ignore rules from whichever config file pytest would use.
 - `is_fragments_mode(repo_root: Path) -> bool` — Return whether the repo runs changelog fragments mode.
 - `read_tool_forge_section(repo_root: Path, section: str = '') -> dict` — Return a ``[tool.forge.<section>]`` table, or ``{}`` when absent.
+- `precommit_step_lists(repo_root: Path) -> tuple[list[str], list[str]]` — Return the repo's ``[tool.forge.precommit]`` enable and disable lists.
+- `step_opted_in(repo_root: Path, step: str) -> bool` — Report whether the repo opted in to an opt-in pre-commit step.
 - `_read_toml_file(path: Path) -> dict | None` _(internal)_ — Parse a standalone TOML file, degrading to ``None`` on any failure.
 - `_deep_merge(base: dict, overlay: dict) -> dict` _(internal)_ — Overlay *overlay* onto *base*, merging nested tables key by key.
 - `_log_model_overrides(base: dict, overlay: dict, source: str) -> None` _(internal)_ — Log, at debug level, the keys where the inline table wins.
@@ -672,12 +656,18 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_model_design_gate(root: Path) -> dict | None` _(internal)_ — Return the model's ``[design_gate]`` table, or None when absent.
 - `_container_of(model: dict) -> dict[str, str]` _(internal)_ — Map every component module prefix to its container name.
 - `_module_container(module: str, prefixes: dict[str, str]) -> str | None` _(internal)_ — Return the container owning *module*, longest prefix wins.
+- `_claimed_prefixes(modules: dict[str, ModuleNode], prefixes: dict[str, str]) -> dict[str, str]` _(internal)_ — Filter component prefixes to those backed by a real package.
 - `_declared_edges(model: dict) -> dict[tuple[str, str], str]` _(internal)_ — Return declared container→container edges and their debt reason.
-- `edge_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str]) -> list[Finding]` — Find imports between containers no ``[[relationship]]`` declares.
+- `edge_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find imports between containers no ``[[relationship]]`` declares.
 - `_direct_children(package: str, modules: dict[str, ModuleNode]) -> dict[str, set[str]]` _(internal)_ — Group a package's modules by their direct child segment.
-- `composes_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str]) -> list[Finding]` — Enforce ``[[design_gate.composes]]`` reach rules.
-- `classified_findings(model: dict, modules: dict[str, ModuleNode]) -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
-- `run(root: Path, *, changed: bool) -> int` — Evaluate all design-gate rules over the module graph.
+- `_exempt_tables(rule: dict) -> dict[str, str]` _(internal)_ — Parse an ``exempt`` list of ``{child, reason}`` tables.
+- `composes_findings(model: dict, modules: dict[str, ModuleNode], graph: dict[str, set[str]], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Enforce ``[[design_gate.composes]]`` reach rules.
+- `classified_findings(model: dict, modules: dict[str, ModuleNode], *, changed_paths: set[str], model_path: str = 'c4.toml') -> list[Finding]` — Find top-level packages no ``[[component]]`` claims.
+- `_resolve_model_path(root: Path) -> str` _(internal)_ — Resolve the repo-relative path of the C4 model file.
+- `_validate_gate_table(gate: dict, model: dict, *, strict: bool) -> list[Finding]` _(internal)_ — Validate the ``[design_gate]`` table against the model.
+- `_skip_reason(root: Path) -> str | None` _(internal)_ — Explain why the gate checks nothing here, or None when it applies.
+- `run(root: Path, *, changed: bool, paths: list[str] | None = None) -> int` — Evaluate all design-gate rules over the module graph.
+- `_gate_strict(root: Path) -> bool` _(internal)_ — Read ``[tool.forge.design_gate].strict`` (default True).
 - `main() -> int` — CLI entry point for ``forge-design-gate``.
 
 ## `forge.doctor`
@@ -983,7 +973,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_translate_hooks_to_vibe(hooks: dict, plugin_root: Path, repo_root: Path) -> tuple[list[dict], list[str]]` _(internal)_ — Translate Claude Code hooks to Vibe hooks.toml entries.
 - `_group_hooks_by_event_and_match(hooks: list[dict]) -> dict[str, dict[str, list[dict]]]` _(internal)_ — Group hook entries by event and match for TOML structure.
 - `_generate_hooks_toml(grouped_hooks: dict[str, dict[str, list[dict]]]) -> str` _(internal)_ — Generate the TOML content for .vibe/hooks.toml.
-- `_load_extra_vibe_hooks() -> list[dict]` _(internal)_ — Load the shipped Vibe-only extra hooks table.
+- `_load_extra_vibe_hooks(hooks_base: Path) -> list[dict]` _(internal)_ — Load the shipped Vibe-only extra hooks table.
 - `generate_vibe_hooks(repo_root: Path | None = None) -> tuple[str, list[str], list[str]]` — Generate Vibe's hook config from forge's canonical hook wiring.
 - `write_vibe_hooks(repo_root: Path | None = None, *, check_mode: bool = False) -> int` — Generate and write .vibe/hooks.toml.
 - `verify_existing_hooks(repo_root: Path | None = None) -> int` — Verify an existing .vibe/hooks.toml has strict=true on blocking entries.
@@ -1146,7 +1136,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `script_names() -> frozenset[str]` — Return every script the canonical wiring references.
 - `required_scripts(source: Path, wired: frozenset[str]) -> frozenset[str]` — Return every script needed for the wired ones to run.
 - `_vibe_extra_script_names() -> frozenset[str]` _(internal)_ — Return the script names the Vibe-only hook extras run.
-- `validate_shipped_scripts(source: Path | None = None) -> frozenset[str]` — Return the full guard script set, failing closed if any is missing.
+- `validate_shipped_scripts(source: Path | None = None, *, include_vibe_extras: bool = True) -> frozenset[str]` — Return the full guard script set, failing closed if any is missing.
 
 ## `forge.import_graph`
 
@@ -1689,7 +1679,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_health_lines(root: Path) -> list[str]` _(internal)_ — Render each log's freshness beside the latest pre-commit step marker.
 - `_audit_result(root: Path, name: str, current: str | None) -> list[str]` _(internal)_ — Run one audit at changed scope and read its findings back.
 - `_reported_audit(root: Path, name: str, current: str | None) -> list[str]` _(internal)_ — Report an audit the pack does not run: its log's freshness and count.
-- `_audit_lines(root: Path, base: str, current: str | None) -> list[str]` _(internal)_ — Run dup and layering at changed scope; report every other audit log.
+- `_audit_lines(root: Path, base: str, current: str | None) -> list[str]` _(internal)_ — Run dup at changed scope; report every other audit log.
 - `_gate_steps(root: Path) -> list[str]` _(internal)_ — Return the ``forge-precommit`` steps that check the generated artifacts.
 - `_gate_lines(root: Path) -> tuple[list[str], bool]` _(internal)_ — Run the generated-artifact checks through ``forge-precommit --only``.
 - `_surface_lines(root: Path, base: str, *, digest_checked: bool) -> list[str]` _(internal)_ — Render the committed api-digest's changed lines over ``base...HEAD``.
@@ -2030,10 +2020,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_check_gh_auth(failures: list[str]) -> None` _(internal)_ — Append a failure when gh auth is not logged in.
 - `_check_pr_view(repo: str, pr: int, failures: list[str]) -> None` _(internal)_ — Parse one full gh pr view and append failures for missing signals.
 - `class PollOutcome` — One poll's alerts plus the state the loop decides from.
-- `_is_forge_comment(comment: dict[str, object]) -> bool` _(internal)_ — Return whether *comment* is one forge posted itself.
 - `_review_feedback(repo: str, pr: int) -> list[dict[str, object]]` _(internal)_ — Return inline review comments and review bodies, comment-shaped.
-- `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, extra: Sequence[dict[str, object]] = ()) -> list[str]` _(internal)_ — Return alerts for comments not seen on an earlier poll.
-- `_poll_once(repo: str, pr: int, seen_comments: set[str], *, first_poll: bool) -> PollOutcome` _(internal)_ — Run one poll cycle over all five signals.
+- `_all_comments(view: dict[str, object]) -> list[dict[str, object]]` _(internal)_ — Return the comment rows a view carries.
+- `_take_fresh(comments: Sequence[dict[str, object]], seen: set[str]) -> list[dict[str, object]]` _(internal)_ — Return the *comments* not in *seen*, and add all of them to it.
+- `_ignored_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return record-only lines for an ignored author's comments and approvals.
+- `_comment_alerts(pr: int, view: dict[str, object], seen: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> list[str]` _(internal)_ — Return alerts for comments and approvals not seen on an earlier poll.
+- `_poll_once(repo: str, pr: int, seen_comments: set[str], *, first_poll: bool, policy: CommentPolicy = _DEFAULT_POLICY) -> PollOutcome` _(internal)_ — Run one poll cycle over all five signals.
 - `_stack_parent(repo: str, base_ref: str) -> bool` _(internal)_ — Return whether *base_ref* is another open PR's head branch.
 - `_state_alerts(pr: int, view: dict[str, object], *, stack_child: bool = False) -> list[str]` _(internal)_ — Return alerts for the PR's state and mergeable fields.
 - `_one_line(text: str) -> str` _(internal)_ — Flatten a GitHub-supplied string to one printable line.
@@ -2044,11 +2036,12 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_acquire_watch_lock(lock_path: Path) -> bool` _(internal)_ — Take the single-instance lock for a PR wait, reclaiming a stale one.
 - `_release_watch_lock(lock_path: Path) -> None` _(internal)_ — Release the lock if this process still holds it.
 - `_nothing_happened(pr: int, seconds: float, polls: int, failed_polls: int, detail: str = '') -> str` _(internal)_ — Render the bound-expired line, telling a blind wait from a quiet one.
-- `await_events(repo: str, pr: int, window: tuple[int, int], log_path: Path, counters: dict[str, int] | None = None) -> tuple[int, list[str]]` — Poll until something happens that a session must hear, then stop.
+- `class WatchRun` — What one watch carries across its windows.
+- `await_events(repo: str, pr: int, window: tuple[int, int], log_path: Path, run: WatchRun | None = None) -> tuple[int, list[str]]` — Poll until something happens that a session must hear, then stop.
 - `_args_valid(args: argparse.Namespace) -> bool` _(internal)_ — Report whether the wait's own numbers can produce a wait at all.
 - `_resolve_target(args: argparse.Namespace) -> tuple[Path, str, int] | None` _(internal)_ — Resolve the checkout, repo slug and PR this wait is for.
 - `cmd_await(args: argparse.Namespace) -> int` — Wait for the first event on a PR worth telling a session about.
-- `_watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path) -> int` _(internal)_ — Wait in windows until something happens, or the total runs out.
+- `_watch_until(args: argparse.Namespace, repo: str, pr: int, log_path: Path, *, policy: CommentPolicy = _DEFAULT_POLICY) -> int` _(internal)_ — Wait in windows until something happens, or the total runs out.
 - `_deliver(lines: list[str]) -> None` _(internal)_ — Write the watch's result to stdout, as quoted data.
 - `cmd_digest(args: argparse.Namespace) -> int` — Report what past waits logged, including what never woke a session.
 - `_prune_settled_logs(root: Path, logs: list[Path]) -> None` _(internal)_ — Delete the log and cursor of every PR that has merged or closed.
@@ -2056,6 +2049,26 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `cmd_stack(args: argparse.Namespace) -> int` — List the open-PR stack in dependency order with per-PR state.
 - `_build_parser() -> argparse.ArgumentParser` _(internal)_ — The CLI surface.
 - `main(argv: Sequence[str] | None = None) -> int` — Entry point for ``forge-pr-watch``.
+
+## `forge.pr_watch_comments`
+
+> _Which PR comments may wake a wait, and how a waking one is described._
+
+- `normalise_login(login: str) -> str` — Fold a login so every spelling GitHub uses for one account is equal.
+- `comment_author(comment: dict[str, object]) -> str` — Return a comment's author login as GitHub spelled it.
+- `_forge_marker(comment: dict[str, object]) -> str | None` _(internal)_ — Find the forge marker a comment's body carries.
+- `_no_lookup(_login: str) -> bool | None` _(internal)_ — Answer "unknown", for a policy with no repository to ask.
+- `class CommentPolicy` — Decides which comments are nobody's review.
+  - `can_write(self, comment: dict[str, object]) -> bool | None` — Return whether the author can write to the repository.
+  - `is_forge(self, comment: dict[str, object]) -> bool` — Return whether *comment* is one forge posted itself.
+  - `is_ignored(self, comment: dict[str, object]) -> bool` — Return whether the consumer asked not to be woken by this author.
+- `_repo_runner(repo: str) -> Callable[..., str | None]` _(internal)_ — Return a ``gh api`` runner bound to *repo* instead of the checkout.
+- `load_policy(root: Path, repo: str) -> CommentPolicy` — Build the policy for one wait from the checkout's config.
+- `_who(comment: dict[str, object], note: str = '') -> str` _(internal)_ — Name a comment's author and their association, for an alert line.
+- `describe_comments(comments: Sequence[dict[str, object]]) -> str` — Name who wrote *comments*, for the line that ends a wait.
+- `is_approval(comment: dict[str, object]) -> bool` — Return whether *comment* is a review that approves the PR.
+- `describe_approval(approval: dict[str, object], *, can_write: bool | None, head: str) -> str` — Say who approved which commit, and whether that settles anything.
+- `_short(commit: str) -> str` _(internal)_ — Abbreviate a commit id for an alert line.
 
 ## `forge.pr_watch_log`
 
@@ -2176,8 +2189,6 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `step_config_doc_check(repo_root: Path) -> StepResult` — Run ``forge-gen-config-doc --check`` — config-doc key-table drift guard.
 - `_run_gen_check(repo_root: Path, doc: str) -> tuple[bool, str]` _(internal)_ — Run *doc*'s generator with ``--check`` from the running forge install.
 - `step_c4(repo_root: Path) -> StepResult` — Run ``forge-gen-c4 --check`` — C4 model + README-block drift guard.
-- `_layering_configured(repo_root: Path) -> bool` _(internal)_ — Return whether ``[tool.forge.layering]`` gives the layering step work.
-- `step_layering(repo_root: Path) -> StepResult` — Run ``forge-audit-layering`` — layer-composition gate.
 - `step_design_gate(repo_root: Path) -> StepResult` — Run ``forge-design-gate --changed`` — C4-model design-gate enforcement.
 - `step_api_digest_check(repo_root: Path) -> StepResult` — Run ``forge-gen-api-digest --check`` — api-digest drift guard (opt-in).
 - `step_cli_reference_check(repo_root: Path) -> StepResult` — Run ``forge-gen-cli-reference --check`` — cli-reference drift guard (opt-in).

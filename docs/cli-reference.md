@@ -101,7 +101,7 @@ options:
 
 ```text
 usage: forge-audit-all [-h] [--scope {full,changed}] [--roots [ROOTS ...]]
-                       [--only [{suppressions,agents,dup,deps,orphans,data,claims,layering} ...]]
+                       [--only [{suppressions,agents,dup,deps,orphans,data,claims} ...]]
                        [--output OUTPUT]
 
 Run every forge-audit-* script and aggregate results.
@@ -110,7 +110,7 @@ options:
   -h, --help            show this help message and exit
   --scope {full,changed}
   --roots [ROOTS ...]
-  --only [{suppressions,agents,dup,deps,orphans,data,claims,layering} ...]
+  --only [{suppressions,agents,dup,deps,orphans,data,claims} ...]
                         Run only these sub-audits (default: all).
   --output OUTPUT       Override summary log path (default: audit_summary.log
                         in the log directory — code_health/, or
@@ -229,31 +229,6 @@ options:
                         (default: 0.85).
   --shingle-size SHINGLE_SIZE
                         K-gram shingle window (default: 5).
-```
-
-## forge-audit-layering
-
-```text
-usage: forge-audit-layering [-h] [--scope {full,changed}]
-                            [--roots [ROOTS ...]] [--output OUTPUT]
-
-Enforce layer-composition contracts: every direct child of a configured layer
-must compose the layers named in its composes_all_of clause. Blocking only for
-added/moved modules.
-
-options:
-  -h, --help            show this help message and exit
-  --scope {full,changed}
-                        Audit scope. 'full' scans roots; 'changed' limits the
-                        report to tracked files modified vs the configured
-                        base branch (committed, staged or not); untracked
-                        files are never treated as changed, and the log
-                        summary names them.
-  --roots [ROOTS ...]   Source dirs to scan when --scope=full. Auto-detected
-                        if omitted.
-  --output OUTPUT       Override log path. Defaults to audit_<name>.log in the
-                        log directory (code_health/, or $FORGE_CODE_HEALTH_DIR
-                        when set).
 ```
 
 ## forge-audit-orphans
@@ -450,15 +425,19 @@ options:
 ## forge-design-gate
 
 ```text
-usage: forge-design-gate [-h] [--changed]
+usage: forge-design-gate [-h] [--changed] [--paths [PATH ...]]
 
 Enforce [design_gate] rules declared in the C4 model: declared container
 edges, composes reach rules, component classification. --changed limits
-blocking to commit-touched paths.
+blocking to commit-touched paths. Checks nothing unless design_gate is in
+[tool.forge.precommit].enable.
 
 options:
-  -h, --help  show this help message and exit
-  --changed   only findings in added/moved paths refuse; older ones are listed
+  -h, --help          show this help message and exit
+  --changed           only findings in added/moved paths refuse; older ones
+                      are listed
+  --paths [PATH ...]  explicit changed-path set (e.g. staged files); overrides
+                      the git-derived added/moved set
 ```
 
 ## forge-doctor
@@ -940,8 +919,8 @@ positional arguments:
   {await,digest,stack}
     await               Wait for the first event on a PR that a session must
                         hear (merge, close, CI failure, conflict, review
-                        comment), print it and exit. Run it as a background
-                        job: the exit is the delivery.
+                        comment, approval), print it and exit. Run it as a
+                        background job: the exit is the delivery.
     digest              Report what waiting already alerted on, including the
                         events that do not interrupt a session (the log's read
                         end).

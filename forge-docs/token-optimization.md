@@ -110,8 +110,9 @@ Vibe pays full price on most of its context. Findings:
    across sessions this variable block changes the prefix hash → full
    cache miss on each new session whenever the note changed. The Vibe twin
    does it right: `vibe_session_start.sh` injects only a "read the file
-   now" reminder; content enters via a tool read, i.e. the message layer
-   after the breakpoint. *Candidate remedy: make `load_continuation.sh`
+   now" reminder (plus the once-per-session terse line); content enters
+   via a tool read, i.e. the message layer after the breakpoint.
+   *Candidate remedy: make `load_continuation.sh`
    print a one-line pointer and let the agent Read the note on demand.*
 2. **Per-turn PostToolUse reminders** (`warn_stale_wrapup.sh`,
    `warn_pr_checks.sh`, `warn_merge_conflicts.sh`) print into the
@@ -132,7 +133,7 @@ Vibe pays full price on most of its context. Findings:
 `forge-agent-profile --tokens` scans this checkout's Claude transcripts and
 the Vibe unified session store; ranks runs/skills by prompt size with
 fixed-context share and waste flags (`single-call`, `fixed-context`,
-`large-result`, `long-report`, `repeated-read`). Read it as: **fresh =
+`large-result`, `long-report-warn`/`-refuse`, `repeated-read`). Read it as: **fresh =
 input + cache_write** (full price — the cost driver, compare week over
 week); **cache_read share** per harness (cache health); **fixed ctx** (what
 one spawn pays to load instructions). Per-harness cache% per row is a
@@ -153,8 +154,8 @@ planned addition so the Vibe gap stays visible.
    Batch delegations; prefer a CLI over an agent step for mechanical work
    (§7); keep agent files in the 400–800-word template budget.
 5. **Kill wasted delegations** — `single-call` runs are direct commands
-   wearing an agent's fixed context; cap `long-report` hand-backs at a
-   summary + pointer.
+   wearing an agent's fixed context; cap hand-backs at the 300-word
+   budget (summary + pointer; `long-report-warn`/`-refuse`).
 
 ## Harness notes
 

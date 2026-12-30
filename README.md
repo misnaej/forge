@@ -25,7 +25,7 @@ person at a terminal, in CI, and for an agent.
   a protected branch, bypass the pre-commit hook or install dependencies.
 - **Backlog on GitHub.** A label schema, triage, and a pipeline that
   turns an issue into a validated plan before anyone works on it.
-- **Audits.** Dead code, duplication, dependency layering, suppressions
+- **Audits.** Dead code, duplication, dependency graph, suppressions
   and claims that no longer match the code.
 
 Everything except the agent integration works without any AI tool.

@@ -47,3 +47,9 @@ CI" — so the re-arm decision is made against what is actually pending.
 Whether it should then keep waiting, hand off to the `digest` catch-up
 read at next task start, or wait on a longer window, is the judgment the
 rule currently settles one way for every case.
+
+## Partly addressed
+
+An approving review now ends the wait, so the event a review-gated PR is
+waiting for is one the wait can see. Still open: a wait that spends its
+bound does not say that only a person can move the PR.

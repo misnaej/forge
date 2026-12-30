@@ -46,6 +46,7 @@ FOUNDATION_RESOURCE = "data/FOUNDATION.md"
 #: copies, so the packaged ones are what they install from.
 SHIPPED_SOURCES: Final = {
     "claude-hooks": "data/claude-hooks",
+    "vibe-hooks": "data/vibe-hooks",
     "agents": "data/agents",
     "skills": "data/skills",
 }

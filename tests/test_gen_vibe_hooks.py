@@ -8,8 +8,10 @@
 from __future__ import annotations
 
 import json
+import shlex
+import sysconfig
 import tomllib
-from typing import TYPE_CHECKING
+from pathlib import Path
 
 import pytest
 
@@ -19,11 +21,7 @@ from forge.gen_vibe_hooks import (
     verify_existing_hooks,
     write_vibe_hooks,
 )
-from forge.instruction_files import generated_name
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
+from forge.instruction_files import generated_name, shipped_path
 
 
 _HOOKS_DIR = "${CLAUDE_PLUGIN_ROOT}/claude-hooks"
@@ -217,12 +215,24 @@ def test_unenforced_hooks_reported_never_silently_dropped(plugin_repo: Path) -> 
         "vibe-session-start",
         "vibe-continuation-state",
     }
-    # session_start is informational only (cannot block); its shipped extra
-    # prints the loaded plugin version and runs directly like post_agent.
-    session_start = [
-        e for e in _entries(toml_content) if e.get("event") == "session_start"
-    ]
-    assert {e["name"] for e in session_start} == {"vibe-session-start-plugin-version"}
+    # Extras run their script directly under Vibe's sh -c: commands carry a
+    # PATH=<env bin>:$PATH prefix (the generating interpreter's sys.prefix/bin,
+    # so hook scripts find their CLIs even when the hook environment's PATH
+    # lacks it) ahead of the absolute, shell-quoted script path, and each
+    # keeps match = "main" (the matcher, not the script, limits them to
+    # the main session). The retired session_start plugin-version extra
+    # leaves no session_start entries.
+    hooks_base = shipped_path("vibe-hooks")
+    env_bin = sysconfig.get_path("scripts")
+    for entry in post_agent:
+        command = entry["command"]
+        prefix = f"PATH={shlex.quote(env_bin)}:$PATH"
+        assert command.startswith(prefix + " "), command
+        script_cmd = command[len(prefix) + 1 :]
+        script = Path(script_cmd.strip("'")).name
+        assert (hooks_base / script).is_file(), command
+        assert entry.get("match") == "main"
+    assert not [e for e in _entries(toml_content) if e.get("event") == "session_start"]
 
 
 def test_every_entry_routes_through_forge_hook_dispatch_with_roster(
@@ -240,9 +250,10 @@ def test_every_entry_routes_through_forge_hook_dispatch_with_roster(
     for entry in entries:
         command = entry["command"]
         if entry.get("event") in ("post_agent", "session_start"):
-            # Non-blocking Vibe-only extras (post_agent replacements, the
-            # session_start informational line) cannot take strict and run
-            # their script directly — no dispatcher routing.
+            # Non-blocking Vibe-only extras (post_agent replacements) cannot
+            # take strict and run their script directly — no dispatcher
+            # routing. Commands are absolute paths into the packaged hooks
+            # dir, so they resolve in consumer repos too.
             assert not command.startswith("forge-hook-dispatch")
             assert entry.get("strict") in (None, False)
             continue

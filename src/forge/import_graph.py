@@ -54,7 +54,7 @@ def closest_known(target: str, modules: AbstractSet[str]) -> str | None:
 def transitive_closure(graph: dict[str, set[str]], start: set[str]) -> set[str]:
     """Return the transitive import closure of *start* (inclusive).
 
-    The shared reachability primitive: the layering audit answers
+    The shared reachability primitive: the design gate answers
     ``composes_all_of`` with it, and ``forge-gen-c4`` answers a ``required``
     relationship with it, so both speak one definition of "reaches".
 

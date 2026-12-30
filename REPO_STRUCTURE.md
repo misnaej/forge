@@ -26,14 +26,15 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - pr_delta.py: the finalization-path classification primitives — every threshold, glob, and predicate (delta, docs-only, regen-only, light-code) consumed by `forge-pr-plan`, the pr-manager agent, and the wrap-up publish hook — plus the closing-keyword finder and fence stripper the wrap-up CLIs share
    - pr_plan.py: `forge-pr-plan` — deterministic finalization-path classifier for the `/forge-pr` skill; composes the pr_delta primitives over the real diff and emits the JSON plan (mode/reporters/precommit_scope/reasons); `--freshness --pr N` is the read-only wrap-up-staleness verdict the FOUNDATION §6 monitor polls (and forge-emergency's repayment check reuses), with `--repo` and a structured `cause` field; `--evidence` also writes the review evidence pack
    - pr_ready.py: `forge-pr-ready` — refuses `gh pr ready` unless the PR's wrap-up comment names the current HEAD and its squash-merge comment is posted (exit 2 on refusal)
-   - pr_watch.py: `forge-pr-watch` — `await --pr N` polls after an arming check (five signals parseable) and exits on the first event a session must hear, so the exit delivers it; `digest` reads the alert logs; `stack` lists open PRs in dependency order; `await` self-skips in CI
+   - pr_watch.py: `forge-pr-watch` — `await --pr N` polls after an arming check (five signals parseable) and exits on the first event a session must hear (merge, close, CI failure, conflict, review comment, approval), so the exit delivers it; `digest` reads the alert logs; `stack` lists open PRs in dependency order; `await` self-skips in CI
+   - pr_watch_comments.py: which PR comments and approvals may end a `forge-pr-watch` wait — forge's own, `[tool.forge.pr].watch_ignore_authors`, and how the exit line describes a comment or approval
    - pr_watch_log.py: the alert log and comment cursor behind `forge-pr-watch` — alert prefix and stamp, flattening, the per-PR monitor log path, append and read, and the seen-comment cursor load and save
    - plan_staleness.py: the single-plan checks behind `forge-plan-check` — mechanical premise and prerequisite checks for validated plans (FOUNDATION §14): `prerequisites` (every `Requires:` entry's work merged), `drift` (base-branch merges touching the plan's files since approval), `overlap` (open issues naming a merged PR's files); exit 0 clean / 1 finding / 2 unknown
    - plan_tracks.py: the set checks behind `forge-plan-check` — `tracks` (open issues sharing files with each other and with open PRs, existing `track:*` labels, per-file sharing), `current` (each issue's drift since filing, base history listed once), `claimed` (open issues whose taken-up marker is still in execution, same trust rule as `claim`), `merge-order` (`git merge-tree` probes of open PRs against the base and each other, capped, with a suggested order and refresh-after notes)
    - plan_check_cli.py: `forge-plan-check` — the thin argparse dispatcher over plan_staleness and plan_tracks (the only module importing both)
    - backlog_index.py: `forge-backlog-index` — renders the pinned 📋 Backlog Index body from live GitHub state (tiers, status lanes, trimming to the body limit) and writes it only when every guard passes; `--dry-run` prints the body and writes nothing
    - plan_staleness_gh.py: GitHub reads for `forge-plan-check` — the issue / comment / prerequisite-status / merged-PR / open-PR records and `GhSource`, the fail-closed `gh api` adapter behind plan_staleness's `GitHubSource` Protocol
-   - pr_evidence.py: the review evidence pack `forge-pr-plan --evidence` writes to `code_health/pr_evidence.log` — PR identity and diff, log freshness and pre-commit step markers, dup/layering findings at changed scope plus other audit logs' freshness, generated-artifact checks, api-digest changes, closing keywords and fragment presence; each item rendered `unavailable` on failure, the audits and generated-artifact checks under a timeout
+   - pr_evidence.py: the review evidence pack `forge-pr-plan --evidence` writes to `code_health/pr_evidence.log` — PR identity and diff, log freshness and pre-commit step markers, dup findings at changed scope plus other audit logs' freshness, generated-artifact checks, api-digest changes, closing keywords and fragment presence; each item rendered `unavailable` on failure, the audits and generated-artifact checks under a timeout
    - slow_tests_report.py: `forge-slow-tests-report` — parses pytest `--durations` sections from a log (or stdin), merges across batches, prints the slowest tests; `--baseline`/`--update-baseline` compare against the committed `.forge-test-durations.json` (WARN-shaped, never gates; absent or malformed baseline = one skip line, not a wall of new-slow); `--coverage-json` ranks test functions by unique covered statements per second from a `coverage json --show-contexts` export; wired via the `/forge-perf` skill
    - telemetry.py: `forge-telemetry` — process-tree RSS + host CPU sampler around a wrapped command; per-run log/plot artifacts, append-only `code_health/telemetry_history.log`, `--history` trend reader
    - agent_profile.py: `forge-agent-profile` — where agent and subagent time goes: pairs the `log_agent_timing` hook ledger (`code_health/agent_timing.jsonl`) with the subagent transcripts it names into per-agent-type wall/active time, slowest runs, per-tool cost, loop suspects, and `forge-precommit-fixer` cap breaches; also ingests Vibe session journals via `vibe_sessions.py` (`--vibe-sessions`, keyed `vibe:<session_id>`) since Vibe has no `log_agent_timing` hook; append-only `code_health/agent_profile_history.log` and `code_health/agent_transcript_digest.jsonl` (per-run transcript signals that outlive Claude Code's transcript sweep); wired via `/forge-perf` and `/forge-report-to-forge`
@@ -112,7 +113,6 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - data.py: `forge-audit-data` — data file audit
    - deps.py: `forge-audit-deps` — dependency audit
    - dup.py: `forge-audit-dup` — duplicate code detection
-   - layering.py: `forge-audit-layering` — positive layer-composition contracts (`[[tool.forge.layering.layer]]` `composes_all_of`, per direct child over the transitive import closure); blocking only on added/moved modules; backs the opt-in `layering` pre-commit step
    - orphans.py: `forge-audit-orphans` — dead code detection
    - suppressions.py: `forge-audit-suppressions` — noqa/ignore audit
 
@@ -130,7 +130,7 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - CHANGELOG.md: shipped copy of the changelog (symlink) — read by `forge-upgrade` to surface consumer-action upgrade notes
    - mermaid.min.js: vendored Mermaid UMD bundle (MIT, pinned) — copied next to `forge-gen-c4 --format html` output so the diagram renders offline
    - mermaid-layout-elk.iife.min.js: vendored Mermaid v11 ELK layout loader, re-bundled to a classic-script IIFE (esbuild, chunks inlined) so it loads from `file://` where the upstream ESM build can't; the HTML registers it for clean cross-cluster layout with a dagre fallback (MIT, pinned)
-   - vibe-extra-hooks.toml: shipped Vibe-only extra hooks (post_agent replacements) merged into .vibe/hooks.toml at generation
+   - vibe-hooks/: shipped Vibe-only hook scripts and their wiring (extra-hooks.toml) — post_agent replacements merged into .vibe/hooks.toml at generation; no repo-root symlink, commands resolve to absolute packaged paths
    - hooks.toml: the canonical, harness-neutral hook wiring — which guard runs on which event behind which matcher, naming scripts rather than paths so each converter builds the path its harness needs; read through `hook_registry` by the Claude and Vibe installers and generators
    - plugin-roster.toml: shipped roster of forge's plugin skills, hooks and agents, read through `plugin_roster` by `verify-forge-agent-doc` (consumer agent docs can name them), the Vibe installer and generators (namespace mapping) and `forge-metrics` (shipped agent types); regenerated and drift-checked by `tests/test_verify_agent_doc.py`
    - bench/: `forge-metrics bench` data — `sample/` (the `tally` sample project; `.py` files ship as `.py.tmpl`, `dot-<name>` as `.<name>`, so forge's own tools skip them), `tasks/*.toml` (five task specs: prompt + outcome checks), `files/` (task setup files and hidden check tests), `workflow.md` (the shared workflow rules appended to every prompt)
@@ -170,6 +170,14 @@ ownership model) — see [FOUNDATION §11](FOUNDATION.md#11-agent-boundary-proto
 These files live under the package data so a source distribution carries them; the repo-root `agents/`, `skills/` and `claude-hooks/` paths are symlinks here, kept because every doc and tool refers to them by those names.
 
 - lib: CLI utilities for the shell guards
+
+## Vibe Hooks Directory (`src/forge/data/vibe-hooks/`)
+
+Vibe-only hook scripts and their wiring. No repo-root symlink: generated commands resolve to absolute packaged paths, so consumer repos need no root directory.
+
+- vibe_session_start.sh: Vibe post_agent replacement for SessionStart continuation load (once per session, deny-inject; match = "main" enforces main-session-only)
+- vibe_continuation_state.sh: Vibe post_agent replacement for PreCompact state write (every main turn)
+- extra-hooks.toml: the Vibe-only extra hook wiring (post_agent entries), merged into .vibe/hooks.toml at generation; commands name scripts resolved to absolute packaged paths
 
 ## Skills Directory (`src/forge/data/skills/`)
 
@@ -231,9 +239,6 @@ harness's config by its converter:
 - block_raw_wrapup_post.sh: block a raw `gh pr comment`/`gh api` post of `code_health/pr_wrapup.md` — the wrap-up is posted only through `forge-pr-wrapup post` (validation, supersede-collapse, squash-last)
 - block_unverified_pr_create.sh: refuse a raw create outright and name `forge-pr-create`, which publishes; the verification it used to attempt here now lives in that command, which runs in the checkout it publishes rather than inferring the branch from command text (FOUNDATION §6)
 - block_raw_ruff.sh: hard-block raw `ruff check` / `ruff format` from agents (no bypass — agents use forge-precommit)
-- print_loaded_plugin_version.sh: SessionStart line printing the loaded plugin release from the hook's own slot (Claude SessionStart hook + Vibe session_start extra); fail-open
-- vibe_session_start.sh: Vibe post_agent replacement for SessionStart continuation load (once per session, deny-inject)
-- vibe_continuation_state.sh: Vibe post_agent replacement for PreCompact state write (every main turn)
 - block_vibe_config.sh: block agent edits to the generated Vibe guard config under .vibe/ (hooks.toml, forge-roster.json, agents/, prompts/) — regeneration is a CLI job (`install-forge-vibe`), never an agent edit; the Bash branch is path-based via the lib's command-positions views: read-only mentions (`cat .vibe/hooks.toml && ls`) pass, mutations (destructive verb with a protected argument, protected redirect target, indirected forms) block
 - caveman_mode.sh: SessionStart + SubagentStart — add the caveman-full instruction for agent traffic (text people read stays plain English) as `additionalContext`; `[tool.forge.hooks].caveman = false` turns it off; delivers only, never enforces
 - keep_continuation_state.sh: PreCompact — run `forge-continuation state --with-pr` so the status panel is current before Claude Code summarises; warn-only (missing CLI fails loudly, non-blocking)
@@ -360,6 +365,7 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_pr_create.py: tests for pr_create (publishing a PR from the branch it verifies, and the CVE-scan freshness refusal, against real ephemeral git repos and real sidecars)
    - test_pr_plan.py: tests for pr_plan (the `/forge-pr` finalization-path classifier, `--freshness` and `--evidence`)
    - test_pr_watch.py: tests for pr_watch (arming check, await, digest, stack)
+   - test_pr_watch_comments.py: tests for pr_watch_comments (forge and ignored-author classification, policy loading, approvals, alert descriptions)
    - test_pr_watch_log.py: tests for pr_watch_log (alert append and read, flattening, comment cursor load and save)
    - test_pr_skill_text.py: pins the shipped `/pr` skill text for the pr-escapes fixes
    - test_backlog_index.py: tests for backlog_index (tier rendering, trimming to the body limit, title neutralising, write guards)
@@ -388,7 +394,6 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_data.py: tests for audit.data
    - test_deps.py: tests for audit.deps
    - test_dup.py: tests for audit.dup
-   - test_layering.py: tests for audit.layering (layer-composition enforcement)
    - test_orphans.py: tests for audit.orphans
    - test_suppressions.py: tests for audit.suppressions
 

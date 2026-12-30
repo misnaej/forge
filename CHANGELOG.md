@@ -20,6 +20,99 @@ fragment type (**Features / Changes / Fixes / Removed / Docs**).
 Follows [Keep a Changelog](https://keepachangelog.com/) in spirit;
 versions follow forge's rolling-next convention.
 
+## v26.0.0 — 2026-12-23
+
+### ⚠️ Upgrade notes
+- `forge-design-gate` checks nothing unless `design_gate` is in `[tool.forge.precommit].enable`
+- if you relied on the `[design_gate]` table alone, add `design_gate` there
+- a table without that opt-in is reported as not checked
+- remove any `design_gate = false` override you added to decline the gate
+
+## v25.0.3 — 2026-12-23
+
+### Changes
+- Move Vibe-only hook scripts and wiring into packaged vibe-hooks directory
+- Claude installer copies base guards only; Vibe scripts no longer shipped to Claude
+
+## v25.0.2 — 2026-12-23
+
+### Fixes
+- Fix inert Vibe hooks: drop agent_name check, rely on match
+- Resolve Vibe extra hook commands to absolute packaged paths
+- Retire dead plugin-version line (plugin.json removed in #1032)
+
+## v25.0.1 — 2026-12-23
+
+### Fixes
+- `[tool.forge.pr].watch_ignore_authors`: listed accounts' PR comments no longer end `forge-pr-watch await` (#1291)
+- forge's own comments recognised by the author's repo permission, `authorAssociation` only as fallback
+- the watch's exit line names each comment's author, association and forge marker
+- `/forge-pr-comments` also reads conversation comments and review text, not only inline comments
+- an approving review ends the wait, naming commit, currency and reviewer's write access
+
+## v25.0.0 — 2026-12-22
+
+### ⚠️ Upgrade notes
+- [design_gate] `exempt` entries migrate from a plain string list to `[[design_gate.composes.exempt]]` tables with `child` and `reason`; stale exemptions naming removed children are reported until deleted
+- `forge-design-gate` validates the `[design_gate]` table (unknown keys, undeclared container names in `reaches`, empty packages); strictness configurable via `[tool.forge.design_gate].strict` (default true = blocking)
+- `classified_findings` now takes `changed_paths` and emits HIGH when an unclassified package's path is touched
+- bare namespace roots in component `modules` no longer claim dotted children
+- `forge-design-gate` gains `--paths` to accept a caller-supplied changed-path set; the pre-commit step passes staged+modified files so modify-only commits are covered
+- design-gate findings anchor at the resolved C4 model path instead of a hardcoded `c4.toml`
+
+## v24.0.0 — 2026-12-21
+
+### ⚠️ Upgrade notes
+- remove forge-audit-layering, the layering pre-commit step, and [tool.forge.layering]; the composes contract lives on the C4 model as [design_gate] rules via forge-design-gate
+- the shipped design-checker agent runs `forge-design-gate` on any `[design_gate]` table, yours included
+- to decline: `design_gate = false` under `[tool.forge.c4]`, until a later release makes it opt-in
+
+## v23.13.0 — 2026-12-21
+
+### Changes
+- Cap subagent hand-back reports at 300 words (summary + pointer)
+- Auto-inject the terse instruction once per Vibe session; `/stop terse` off
+
+## v23.12.2 — 2026-12-17
+
+### Changes
+- dogfood the design_gate pre-commit step in forge itself: the two retired layering contracts (forge.audit composes forge.audit.common; forge.smart_test composes forge.import_graph with 5 visible exemptions) now live as [design_gate] composes rules in c4.toml
+- continuation protocol: the note holds only what resumes ongoing work — finished projects and task data never persist, landed references are removed rather than stubbed
+
+## v23.12.1 — 2026-12-16
+
+### Fixes
+- `is_ci()` ignores ambient `CI=true` inside an agent session (`VIBE_SESSION`), so `forge-pr-watch await` waits
+- a CI self-skip now records its reason in `code_health/pr_watch_<N>.log` instead of leaving a 0-byte log
+- `/pr` Step 7 requires proof of life from an armed watch (process alive, first log line present)
+
+## v23.12.0 — 2026-12-16
+
+### Features
+- `install-forge-vibe` emits `enabled_tools` in generated subagent TOML from the md `tools:` frontmatter; unmapped tool names fail closed (#1084)
+- `design-checker` Pre-Write briefing reads `code_health/` logs with the Read tool, not `cat` (#1084)
+
+## v23.11.0 — 2026-12-16
+
+### Features
+- add `forge-design-gate` CLI and opt-in `design_gate` pre-commit step enforcing `[design_gate]` C4-model rules
+
+## v23.10.2 — 2026-12-16
+
+### Changes
+- deactivate the layering pre-commit step in forge itself; the step and CLI remain shipped for consumers until the design-gate machinery replaces them (#1274)
+
+## v23.10.1 — 2026-12-16
+
+### Fixes
+- `forge-pr-squash-comment` refuses to post with no wrap-up comment on the PR (#1154)
+- `forge-pr-create` refuses a body closing an issue the branch never mentions (#1078)
+- `/pr` readies any draft via `forge-pr-ready` once verified, unless draft re-confirmed this run (#846)
+- `forge-pr-watch await` reports failed-poll counts and takes a per-PR pid lock (#1080)
+- `forge-pr-squash-comment` bullet floor is advisory, like the ceiling (#1156)
+- `/pr` Step 3 syncs `docs/intake/` so intake records ride the PR (#1162)
+- `forge-pr-plan --freshness` reports unpushed local commits on the PR branch (#1160)
+
 ## v23.10.0 — 2026-12-15
 
 ### Features

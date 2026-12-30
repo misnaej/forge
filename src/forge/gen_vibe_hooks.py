@@ -30,7 +30,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shlex
 import sys
+import sysconfig
 import tomllib
 from dataclasses import dataclass
 from importlib import resources
@@ -38,7 +40,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from forge.agent_harness import UNENFORCED_VIBE_HOOKS, resolve_hooks_base
-from forge.hook_registry import rendered_hooks
+from forge.hook_registry import VIBE_EXTRA_RESOURCE, VIBE_HOOKS_DIR, rendered_hooks
+from forge.instruction_files import shipped_path
 
 
 if TYPE_CHECKING:
@@ -388,22 +391,41 @@ def _generate_hooks_toml(grouped_hooks: dict[str, dict[str, list[dict]]]) -> str
     return "\n".join(lines)
 
 
-def _load_extra_vibe_hooks() -> list[dict]:
+def _load_extra_vibe_hooks(hooks_base: Path) -> list[dict]:
     """Load the shipped Vibe-only extra hooks table.
+
+    Args:
+        hooks_base: Packaged directory the extra scripts live in; each
+            command is resolved against it so the generated command is an
+            absolute path that resolves in consumer repos too.
 
     Returns:
         Hook entry dicts in Vibe-native shape (type/match/command/timeout),
-        emitted verbatim — no strict key (forbidden on post_agent).
+        no strict key (forbidden on post_agent). Commands are absolute and
+        shell-quoted with shlex.quote: Vibe runs them via `sh -c`. Each
+        command is prefixed with ``PATH=<env bin>:$PATH`` where the env bin
+        is the generating interpreter's scripts dir (``sysconfig``), so the
+        scripts find their CLIs (forge-continuation, jq) even when the hook
+        environment's PATH lacks that dir — without the prefix a missing
+        CLI lookup exits 0 silently and the hook no-ops. The roster
+        sidecar's guard commands, by contrast, are exec'd as bare argv by
+        forge-hook-dispatch and must stay unquoted — extras never enter the
+        sidecar. The prefix bakes the generating env, same staleness class
+        as the absolute script paths: regenerated on every install/upgrade.
     """
-    data = resources.files("forge").joinpath("data/vibe-extra-hooks.toml")
+    data = resources.files("forge").joinpath(VIBE_EXTRA_RESOURCE)
     entries = tomllib.loads(data.read_text(encoding="utf-8")).get("hooks", [])
+    # sysconfig's scripts dir covers venv, user-base and platform layouts;
+    # sys.prefix/bin alone would miss user-base installs (~/.local/bin).
+    env_bin = sysconfig.get_path("scripts")
+    path_prefix = f"PATH={shlex.quote(env_bin)}:$PATH"
     return [
         {
             "name": e["name"],
             "type": e["type"],
             "event": e["type"],
             "match": e.get("match"),
-            "command": e["command"],
+            "command": f"{path_prefix} {shlex.quote(str(hooks_base / e['command']))}",
             "timeout": e.get("timeout", 10),
             "strict": False,
         }
@@ -448,8 +470,9 @@ def generate_vibe_hooks(
     # Merge Vibe-only extra hooks (post_agent replacements for events Vibe
     # lacks). They are already in Vibe-native shape and run directly —
     # post_agent cannot block, so strict is forbidden and no dispatcher
-    # routing is needed.
-    vibe_hooks.extend(_load_extra_vibe_hooks())
+    # routing is needed. Their scripts live in their own packaged directory
+    # (VIBE_HOOKS_DIR), separate from the shared base.
+    vibe_hooks.extend(_load_extra_vibe_hooks(shipped_path(VIBE_HOOKS_DIR)))
 
     # Group for TOML structure
     grouped = _group_hooks_by_event_and_match(vibe_hooks)

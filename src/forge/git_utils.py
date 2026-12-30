@@ -2675,7 +2675,7 @@ def added_or_moved_files(
 
     The narrow companion to :func:`get_modified_files` for gates that fire
     on *placement decisions* rather than edits (a new or moved module is
-    where layering is decided — ``forge-audit-layering`` escalates on
+    where the design gate is decided — ``forge-design-gate`` escalates on
     exactly this set). Compares the working tree against the ref from
     :func:`resolve_base_branch_ref`, so committed and staged additions are
     seen; untracked files are not (they appear once staged, i.e. by

@@ -24,8 +24,9 @@ from forge.agent_profile_tokens import (
     FEW_TOOL_CALLS,
     FIXED_SHARE_THRESHOLD,
     LARGE_RESULT_CHARS,
-    LONG_REPORT_CHARS,
     NO_SKILL,
+    REPORT_CHARS_PER_WORD,
+    REPORT_WORD_CEILING,
     SessionTokens,
     TokenUsage,
     parse_session,
@@ -626,12 +627,27 @@ def test_waste_flags(
 @pytest.mark.parametrize(
     ("handback", "expected"),
     [
-        pytest.param(LONG_REPORT_CHARS, ["long-report"], id="report-at-limit"),
-        pytest.param(LONG_REPORT_CHARS - 1, [], id="report-below-limit"),
+        pytest.param(
+            REPORT_WORD_CEILING * REPORT_CHARS_PER_WORD, [], id="report-at-ceiling"
+        ),
+        pytest.param(
+            (REPORT_WORD_CEILING + 1) * REPORT_CHARS_PER_WORD,
+            ["long-report-warn"],
+            id="report-over-ceiling",
+        ),
+        pytest.param(
+            361 * REPORT_CHARS_PER_WORD,
+            ["long-report-refuse"],
+            id="report-past-refusal",
+        ),
     ],
 )
 def test_waste_flags_long_report(handback: int, expected: list[str]) -> None:
-    """Behavior: the long-report flag fires exactly at ``LONG_REPORT_CHARS``.
+    """Behavior: the hand-back budget warns over 300 words, refuses past 360.
+
+    360 words is the refusal threshold of the 300-word ceiling at
+    text_budget.REFUSAL_PERCENT = 20; characters are estimated at
+    REPORT_CHARS_PER_WORD per word.
 
     Args:
         handback: Characters in the run's report back to the caller.

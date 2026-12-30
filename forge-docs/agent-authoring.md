@@ -58,7 +58,11 @@ Write terse: answer first, no ceremony, no recap. Drop articles (a/an/the)
 when the sentence still reads; never drop not/never/no/only. Code,
 commands, paths, numbers, errors stay verbatim. One idea per sentence.
 Full rules: `/terse` (FOUNDATION §8). Reports re-enter the parent's
-context — every word costs twice.
+context — every word costs twice. **Cap a hand-back report at 300
+words**: a terse summary plus a pointer to a `code_health/` artifact
+holding the full text. `forge-agent-profile` judges the report against
+this budget (`long-report-warn` over 300 words, `long-report-refuse`
+past the refusal threshold).
 
 ## Length ceiling
 

@@ -180,7 +180,7 @@ def test_both_graph_builders_give_the_same_repo_relative_module_path(
 ) -> None:
     """``ModuleNode.path`` is identical across builders and never absolute.
 
-    Consumers such as the layering audit compare ``.path`` against
+    Consumers such as the design gate compare ``.path`` against
     repo-relative changed-file sets; an absolute path in either builder
     matches nothing, silently.
     """

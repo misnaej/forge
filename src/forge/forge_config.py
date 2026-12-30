@@ -155,7 +155,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         ("tool", "forge", "agent_doc", "extra_hooks"),
         "unset (no extra known hooks)",
         "Extra hook stems the agent doc may reference beyond claude-hooks/, "
-        ".claude/hooks/, and the shipped plugin roster (resolution only).",
+        ".claude/hooks/, and the shipped plugin roster (resolution only; the "
+        "Vibe-only stems resolve through the roster, not a scanned directory).",
     ),
     ConfigKey(
         ("tool", "forge", "agent_doc", "extra_skills"),
@@ -397,6 +398,14 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "review-skip to every non-blast-radius path.",
     ),
     ConfigKey(
+        ("tool", "forge", "pr", "watch_ignore_authors"),
+        default=[],
+        description="GitHub logins whose PR comments and approvals "
+        "forge-pr-watch await logs but never exits on, e.g. the CI account. "
+        "`name` and `name[bot]` are the same author. Every comment by that "
+        "account is muted, a review bot sharing it included.",
+    ),
+    ConfigKey(
         ("tool", "forge", "plan_check", "hub_paths"),
         default=[],
         description="Extra fnmatch globs (matched against the full path "
@@ -444,36 +453,6 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "changelog.d/<slug>.<type>.md files, level-only bump front-matter, "
         "assembled into CHANGELOG.md once at release by forge-changelog — "
         "zero merge conflicts by construction).",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "paths"),
-        "unset (source_dirs → auto-detect)",
-        "Directories added to forge-audit-layering's scan roots (source-only "
-        "resolution; test dirs are never scanned unless named via --roots).",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "layer"),
-        "unset (audit + step skipped)",
-        "Array of layer tables (name, package OR packages, composes_all_of, "
-        "exempt) for forge-audit-layering: every direct child of a layer's "
-        "package(s) must reach each composes_all_of layer in its import "
-        "closure. Blocking only for added/moved modules.",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "require_all_classified"),
-        default=False,
-        description="Coverage gate: every top-level source package must be "
-        "classified (reached by some layer's package prefix) or listed in "
-        "unclassified_allow — an unclassified package is a blocking HIGH "
-        "finding. Guards package-dissolve refactors where a promoted "
-        "package silently drops out of the layering gate.",
-    ),
-    ConfigKey(
-        ("tool", "forge", "layering", "unclassified_allow"),
-        default=[],
-        description="Top-level packages deliberately exempt from "
-        "require_all_classified — visible REVIEW findings, never silent; "
-        "stale entries (matching no package) are flagged.",
     ),
     ConfigKey(
         ("tool", "forge", "smart_test", "paths"),
@@ -640,7 +619,8 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "unset (no gate)",
         "The [design_gate] table of the C4 model: declared container edges "
         "(relationships), composes reach rules and their exemptions, enforced "
-        "by forge-design-gate and the opt-in design_gate pre-commit step.",
+        "by forge-design-gate only when design_gate is in "
+        "[tool.forge.precommit].enable; the table alone arms nothing.",
     ),
     ConfigKey(
         ("tool", "forge", "design_gate", "paths"),
@@ -648,6 +628,13 @@ CONFIG_KEYS: tuple[ConfigKey, ...] = (
         "Directories added to the roots forge-design-gate builds the import "
         "graph from, on top of the repo-wide [tool.forge].source_dirs "
         "(source only, no tests).",
+    ),
+    ConfigKey(
+        ("tool", "forge", "design_gate", "strict"),
+        "true",
+        "When true, [design_gate] table validation failures (unknown keys, "
+        "undeclared container names in reaches, empty packages) are HIGH "
+        "(blocking). When false, they are REVIEW (warning only).",
     ),
     ConfigKey(
         ("tool", "forge", "c4", "paths"),

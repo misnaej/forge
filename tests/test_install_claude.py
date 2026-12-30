@@ -561,8 +561,8 @@ def test_gitignore_hides_generated_files_and_not_consumer_ones(
     init_git_repo(root)
     _, error = install_claude(root)
     assert error is None
-    agent = next((root / ".claude/agents").glob("*.md"))
-    skill = next((root / ".claude/skills").glob("*/SKILL.md"))
+    agent = next((root / ".claude/agents").glob("forge-*.md"))
+    skill = next((root / ".claude/skills").glob("forge-*/SKILL.md"))
     paths = [
         agent.relative_to(root),
         skill.relative_to(root),

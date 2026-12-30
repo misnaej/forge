@@ -142,7 +142,7 @@ SQUASH_MARKER: Final[str] = "<!-- forge:squash-merge-message -->"
 #: job is posting them.
 FORGE_COMMENT_MARKERS: Final[tuple[str, ...]] = (WRAPUP_MARKER, SQUASH_MARKER)
 
-_CITABLE_PREFIXES: Final[tuple[str, ...]] = (".claude", "claude-hooks")
+_CITABLE_PREFIXES: Final[tuple[str, ...]] = (".claude", "claude-hooks", "vibe-hooks")
 
 _CITABLE_EXTENSIONS: Final[frozenset[str]] = frozenset(
     {"md", "py", "sh", "yml", "yaml", "toml", "json", "txt", "rst"}

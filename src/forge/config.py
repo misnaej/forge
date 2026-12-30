@@ -509,6 +509,44 @@ def read_tool_forge_section(repo_root: Path, section: str = "") -> dict:
     return sub if isinstance(sub, dict) else {}
 
 
+def precommit_step_lists(repo_root: Path) -> tuple[list[str], list[str]]:
+    """Return the repo's ``[tool.forge.precommit]`` enable and disable lists.
+
+    The one reader of the pair, so step selection and a CLI asking whether
+    its own step was adopted cannot disagree. A non-list value degrades to
+    empty rather than being iterated character by character.
+
+    Args:
+        repo_root: Git repo root containing ``pyproject.toml``.
+
+    Returns:
+        ``(enable, disable)`` step names, each empty when unset.
+    """
+    section = read_tool_forge_section(repo_root, "precommit")
+    enable, disable = (
+        [str(name) for name in value] if isinstance(value, list) else []
+        for value in (section.get("enable"), section.get("disable"))
+    )
+    return enable, disable
+
+
+def step_opted_in(repo_root: Path, step: str) -> bool:
+    """Report whether the repo opted in to an opt-in pre-commit step.
+
+    For a step reachable outside ``forge-precommit`` (a shipped agent runs
+    its CLI directly), where step selection alone would not hold it back.
+
+    Args:
+        repo_root: Git repo root containing ``pyproject.toml``.
+        step: Pre-commit step name.
+
+    Returns:
+        True when *step* is enabled and not disabled; ``disable`` wins.
+    """
+    enable, disable = precommit_step_lists(repo_root)
+    return step in enable and step not in disable
+
+
 DEFAULT_C4_MODEL_FILE = "c4.toml"
 
 
@@ -705,7 +743,7 @@ class ConfigValueError(ValueError):
 def str_list(section: dict, key: str, *, where: str) -> list[str]:
     """Read *key* from *section* as a list of strings, refusing other shapes.
 
-    The one place a configured path list is read, so the bare-string footgun
+    The one place a configured string list is read, so the bare-string footgun
     (``source_dirs = "src"``, brackets forgotten) is caught the same way
     wherever it appears instead of each caller degrading it differently.
 
@@ -728,16 +766,16 @@ def str_list(section: dict, key: str, *, where: str) -> list[str]:
     if isinstance(raw, str) or not isinstance(raw, list):
         shown = raw if isinstance(raw, str) else type(raw).__name__
         msg = (
-            f"[{where}].{key} must be a list of paths, not {shown!r}. "
+            f"[{where}].{key} must be a list of strings, not {shown!r}. "
             f"Write {key} = [{raw!r}] rather than {key} = {raw!r}."
             if isinstance(raw, str)
-            else f"[{where}].{key} must be a list of paths, not {shown}."
+            else f"[{where}].{key} must be a list of strings, not {shown}."
         )
         raise ConfigValueError(msg)
     bad = [entry for entry in raw if not isinstance(entry, str)]
     if bad:
         msg = (
-            f"[{where}].{key} must hold paths as strings; found "
+            f"[{where}].{key} must hold only strings; found "
             f"{', '.join(repr(entry) for entry in bad)}."
         )
         raise ConfigValueError(msg)

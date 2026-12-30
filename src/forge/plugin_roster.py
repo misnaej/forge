@@ -2,8 +2,9 @@
 
 ``data/plugin-roster.toml`` ships with the pip package, so a consumer repo
 resolves the same names without a forge checkout. A forge-repo test
-regenerates it from ``agents/*.md``, ``skills/*/SKILL.md`` and
-``claude-hooks/*.sh`` and diffs, so it cannot go stale.
+regenerates it from ``agents/*.md``, ``skills/*/SKILL.md``,
+``claude-hooks/*.sh`` and the packaged ``data/vibe-hooks/*.sh``, and diffs,
+so it cannot go stale.
 
 One reader, because the two that existed before disagreed: the agent-doc
 verifier let a roster of the wrong shape escape as an exception and kept
