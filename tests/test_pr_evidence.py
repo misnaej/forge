@@ -40,6 +40,7 @@ from tests.conftest import (
     PRODUCED_AT_RE,
     FakeProc,
     commit_all,
+    git_stdout,
     init_git_repo,
     timing_log,
 )
@@ -639,6 +640,176 @@ def test_gate_lines_reports_unavailable_on_a_gate_exception(
         "",
     ]
     assert digest_checked is False
+
+
+# ---------------------------------------------------------------------------
+# _design_section
+# ---------------------------------------------------------------------------
+
+
+def _enable_design_step(repo: Path, step: str) -> None:
+    """Enable one design step in *repo*, committed on the branch.
+
+    Args:
+        repo: Repo root, on its feature branch.
+        step: Pre-commit step name.
+    """
+    (repo / "pyproject.toml").write_text(
+        '[tool.forge]\nbase_branch = "main"\n\n'
+        f'[tool.forge.precommit]\nenable = ["{step}"]\n',
+        encoding="utf-8",
+    )
+    commit_all(repo, "enable a design step")
+
+
+def test_design_section_reports_blocking_without_failing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A blocking design verdict is shown and the pack is built all the same.
+
+    SCENARIO: the repo enables a design step and its review-time run blocks.
+    MOCK SETUP: ``_run_tool`` returns exit 1 with a verdict line for
+    ``forge-design`` and records its argv; ``forge-precommit`` passes.
+    EXPECTED BEHAVIOR: the section carries the verdict between the other
+    sections, and the run was asked in the review-time context with the
+    branch's changed paths.
+    """
+    repo = _repo(tmp_path)
+    _enable_design_step(repo, "design_records")
+    design_calls: list[list[str]] = []
+
+    def _fake_run_tool(argv: list[str], *, cwd: object, timeout: object) -> FakeProc:
+        if "forge.design_query" in argv:
+            design_calls.append(argv)
+            return FakeProc(returncode=1, stdout="verdict design_records: BLOCKING\n")
+        return _fake_run_tool_precommit_passes(argv, cwd=cwd, timeout=timeout)
+
+    monkeypatch.setattr(pr_evidence, "_run_tool", _fake_run_tool)
+
+    pack = pr_evidence.build_pack(repo, _inputs())
+
+    section = pack.partition("## Design checks\n")[2].partition("\n## ")[0]
+    assert "a design check blocks, or was refused" in section
+    assert "verdict design_records: BLOCKING" in section
+    assert "## Wiring" in pack
+    (argv,) = design_calls
+    assert argv[argv.index("--context") + 1] == "ready"
+    merge_base = git_stdout(repo, "merge-base", "main", "HEAD").strip()
+    assert argv[argv.index("--base") + 1] == merge_base
+    assert argv[-2:] == ["--paths", "--paths=pyproject.toml"]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "outcomes", "summary"),
+    [
+        (1, ("pass", "BLOCKING"), "a design check blocks, or was refused"),
+        (0, ("pass", "pass"), "nothing blocks at review time."),
+        (
+            0,
+            ("not enabled — NOT CHECKED", "nothing to check"),
+            "no design check ran here",
+        ),
+        (0, ("nothing to check", "pass"), "1 of 2 design checks ran and none blocks"),
+    ],
+    ids=["blocking", "nothing-blocks", "nothing-to-check", "partly-checked"],
+)
+def test_design_summary_wording(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    outcomes: tuple[str, str],
+    summary: str,
+) -> None:
+    """A gate that checked nothing is never summed up as one that passed.
+
+    SCENARIO: only ``design_requirements`` is enabled, which alone brings
+    the section.
+    MOCK SETUP: ``_run_tool`` returns fixed verdict lines and exit code.
+    EXPECTED BEHAVIOR: the summary fits the verdicts, which are shown too.
+
+    Args:
+        returncode: Exit code of the run.
+        outcomes: Verdicts of the design gate and the requirements check.
+        summary: Opening of the expected summary line.
+    """
+    repo = _repo(tmp_path)
+    _enable_design_step(repo, "design_requirements")
+    verdicts = [
+        f"verdict {gate}: {outcome}"
+        for gate, outcome in zip(
+            ("design_gate", "design_requirements"), outcomes, strict=True
+        )
+    ]
+    proc = FakeProc(returncode=returncode, stdout="\n".join(verdicts))
+    monkeypatch.setattr(pr_evidence, "_run_tool", lambda *_a, **_kw: proc)
+
+    lines = pr_evidence._design_section(repo, "main")
+
+    assert lines[:2] == ["## Design checks", ""]
+    assert lines[2].startswith(summary)
+    assert set(verdicts) <= set(lines)
+
+
+@pytest.mark.parametrize(
+    ("proc", "reason"),
+    [
+        (None, "forge-design is not declared by the running forge install"),
+        (FakeProc(returncode=2, stderr="usage\nbad option"), "exited 2: bad option"),
+        (FakeProc(returncode=1, stderr="Traceback\nBoom"), "exited 1: Boom"),
+    ],
+    ids=["missing-cli", "usage-error", "crash-without-verdict"],
+)
+def test_design_section_unavailable_is_never_a_result(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    proc: FakeProc | None,
+    reason: str,
+) -> None:
+    """A run that gave no verdict reads ``unavailable``, with its reason.
+
+    SCENARIO: ``forge-design`` is absent, refuses its arguments, or crashes
+    with the same exit code a blocking verdict has.
+    MOCK SETUP: ``forge_cli_argv`` exits as it does for an undeclared CLI,
+    or ``_run_tool`` returns *proc*.
+    EXPECTED BEHAVIOR: one ``unavailable:`` line and nothing else.
+
+    Args:
+        proc: Result of the run, or None when the CLI is missing.
+        reason: Expected reason.
+    """
+    repo = _repo(tmp_path)
+    _enable_design_step(repo, "design_records")
+
+    def _argv(_name: str, **_kwargs: object) -> list[str]:
+        if proc is None:
+            raise SystemExit(2)
+        return ["forge-design"]
+
+    monkeypatch.setattr(pr_evidence, "forge_cli_argv", _argv)
+    monkeypatch.setattr(pr_evidence, "_run_tool", lambda *_a, **_kw: proc)
+
+    assert pr_evidence._design_section(repo, "main") == [
+        "## Design checks",
+        "",
+        f"unavailable: {reason}",
+        "",
+    ]
+
+
+def test_design_section_absent_when_no_step_is_enabled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same-named directories alone get no section, and nothing is run."""
+    repo = _repo(tmp_path)
+    for directory in ("docs/requirements", "docs/designs"):
+        (repo / directory).mkdir(parents=True)
+
+    def _never(*_args: object, **_kwargs: object) -> FakeProc:
+        pytest.fail("the design checks ran in a repo that did not enable them")
+
+    monkeypatch.setattr(pr_evidence, "_run_tool", _never)
+
+    assert pr_evidence._design_section(repo, "main") == []
 
 
 # ---------------------------------------------------------------------------

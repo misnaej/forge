@@ -91,8 +91,8 @@ tags = ["component"]
 name = "Audit suite"
 container = "Commit gate"
 technology = "Python (AST)"
-description = "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks, C4 design gate"
-modules = ["forge.audit", "forge.design_gate"]
+description = "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks, C4 design gate, requirement and design-record checks, design queries"
+modules = ["forge.audit", "forge.design_gate", "forge.design_anchors", "forge.design_documents", "forge.design_requirements", "forge.design_records", "forge.design_query", "forge.design_diff"]
 
 [[component]]
 tags = ["component"]
@@ -280,6 +280,18 @@ description = "PR modules import config, repo plumbing, run context"
 source = "PR & release"
 destination = "Backlog & planning"
 description = "PR modules read intake, continuation and write-access state"
+
+[[relationship]]
+source = "PR & release"
+destination = "Audit seam"
+description = "evidence pack reads audit log headers"
+
+# Known debt, reported by the design gate and never refused; the entry is
+# deleted once no import exercises it.
+[[relationship]]
+source = "PR & release"
+destination = "Commit gate"
+description = "debt: PR modules import dispatcher freshness/timing readers, SUB_AUDITS and regen_docs; move shared readers down"
 
 # Design gate — what the code must do to stay consistent with the model
 # above. Hosted here so forge dogfoods its own opt-in design_gate step; the

@@ -5302,6 +5302,60 @@ def test_added_or_moved_files_and_unmerged_paths_see_awkward_names(
     assert git_utils.unmerged_paths(repo) == []
 
 
+def test_file_at_ref_tells_missing_from_empty(tmp_path: Path) -> None:
+    """An empty file is ``""``; a missing file or ref is ``None``."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "full.txt").write_text("committed\n")
+    (tmp_path / "empty.txt").write_text("")
+    commit_all(tmp_path, "seed")
+    (tmp_path / "full.txt").write_text("working copy\n")
+
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "full.txt") == "committed"
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "empty.txt") == ""
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "missing.txt") is None
+    assert git_utils.file_at_ref(tmp_path, "no-such-ref", "full.txt") is None
+
+
+def test_file_at_ref_returns_none_for_undecodable_file(tmp_path: Path) -> None:
+    """A committed file that is not UTF-8 text is ``None``, never a crash."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "binary.md").write_bytes(b"Title\n\xff\xfe\n")
+    commit_all(tmp_path, "seed")
+
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "binary.md") is None
+
+
+def test_file_at_ref_refuses_dash_ref(tmp_path: Path) -> None:
+    """A ref git would read as an option is refused, so no file is written."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "full.txt").write_text("committed\n")
+    commit_all(tmp_path, "seed")
+    before = sorted(tmp_path.iterdir())
+
+    assert git_utils.file_at_ref(tmp_path, "--output=leak", "full.txt") is None
+
+    assert sorted(tmp_path.iterdir()) == before
+
+
+def test_file_patch_keeps_bytes_and_refuses_dash_revision(tmp_path: Path) -> None:
+    r"""A bare ``\r`` or a bad byte stays inside its line; no option reaches git."""
+    _init_git_repo(tmp_path)
+    document = tmp_path / "a.md"
+    document.write_bytes(b"old\n")
+    commit_all(tmp_path, "base")
+    document.write_bytes(b"new\rverdict: pass \xff end\n")
+    commit_all(tmp_path, "change")
+    before = sorted(tmp_path.iterdir())
+
+    patch = git_utils.file_patch(tmp_path, "HEAD~1", "HEAD", "a.md")
+
+    assert patch.split("\n")[-3:] == ["-old", "+new\rverdict: pass \ufffd end", ""]
+    assert git_utils.file_patch(tmp_path, "--output=leak", "HEAD", "a.md") == ""
+    assert git_utils.file_patch(tmp_path, "HEAD~1", "--output=leak", "a.md") == ""
+    assert git_utils.file_patch(tmp_path, "no-such-ref", "HEAD", "a.md") == ""
+    assert sorted(tmp_path.iterdir()) == before
+
+
 def test_stage_modified_paths_stages_awkward_names(
     repo_with_awkward_tracked_files: Path,
 ) -> None:

@@ -50,7 +50,7 @@ import ast
 import logging
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, NamedTuple
 
 from forge.config import resolve_tool_roots, tracked_files_under_roots
@@ -420,21 +420,25 @@ def extract_symbols(tree: ast.Module) -> tuple[Symbol, ...]:
     return tuple(symbols)
 
 
-def _dotted_name(path: Path, root: Path) -> str:
-    """Render a module path as a dotted name relative to the repo root.
+def digest_module_name(relpath: str) -> str:
+    """Return the dotted name the digest prints for a module file.
+
+    The one rule for naming a module in the digest, shared with every
+    reader that must map a file back to its digest entry: a second copy
+    drifting from this one would silently stop anchors from matching.
 
     A leading ``src`` segment is dropped so ``src/forge/doctor.py``
-    becomes ``forge.doctor``.
+    becomes ``forge.doctor``; any other top-level directory is kept, so
+    ``lib/pkg/mod.py`` is ``lib.pkg.mod`` — which is not the name the
+    import graph gives it (``pkg.mod``).
 
     Args:
-        path: Absolute path to the module file.
-        root: Repository root directory.
+        relpath: Repo-relative POSIX path of the module file.
 
     Returns:
         The dotted module name.
     """
-    rel = path.resolve().relative_to(root.resolve())
-    parts = list(rel.with_suffix("").parts)
+    parts = list(PurePosixPath(relpath).with_suffix("").parts)
     # Only a leading `src` segment is stripped: it is a packaging layout
     # prefix, not part of the importable dotted name. Other top-level
     # directories (e.g. a package name) are kept as-is.
@@ -443,6 +447,20 @@ def _dotted_name(path: Path, root: Path) -> str:
     if parts and parts[-1] == "__init__":
         parts = parts[:-1]
     return ".".join(parts)
+
+
+def _dotted_name(path: Path, root: Path) -> str:
+    """Render a module path as a dotted name relative to the repo root.
+
+    Args:
+        path: Absolute path to the module file.
+        root: Repository root directory.
+
+    Returns:
+        The dotted module name (see :func:`digest_module_name`).
+    """
+    rel = path.resolve().relative_to(root.resolve())
+    return digest_module_name(rel.as_posix())
 
 
 def build_digest(root: Path, roots: list[Path]) -> list[ModuleDigest]:

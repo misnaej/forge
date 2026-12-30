@@ -108,6 +108,7 @@ from forge.config import (
     resolve_model_section,
 )
 from forge.continuation_state import write_state
+from forge.design_documents import DESIGNS_DIR, REQUIREMENTS_DIR
 from forge.emergency_state import active_state
 from forge.gen_common import CONFIG_DOC, CONFIG_DOC_START, HELP_UNAVAILABLE_MARKER
 from forge.git_utils import (
@@ -1345,6 +1346,108 @@ def step_design_gate(repo_root: Path) -> StepResult:
         ["forge-design-gate", "--changed", "--paths", *modified], cwd=repo_root
     )
     return StepResult(name="design_gate", passed=passed, output=output)
+
+
+def _design_document_skip(
+    repo_root: Path, name: str, directory: str
+) -> StepResult | None:
+    """Return the skipped result of a design-document step, if it skips.
+
+    Args:
+        repo_root: Git repo root.
+        name: Step name, as listed in ``[tool.forge.precommit].enable``.
+        directory: Repo-relative document directory the check reads.
+
+    Returns:
+        A skipped result when the step is not enabled (``--only`` bypasses
+        step selection, so it is re-checked here) or the directory does not
+        exist; None when the check should run.
+    """
+    if not config.step_opted_in(repo_root, name):
+        return StepResult(
+            name=name,
+            passed=True,
+            output=(
+                f"({name} is not in [tool.forge.precommit].enable — nothing checked)"
+            ),
+            skipped=True,
+        )
+    if not (repo_root / directory).is_dir():
+        return StepResult(
+            name=name,
+            passed=True,
+            output=f"(no {directory}/ — skipped)",
+            skipped=True,
+        )
+    return None
+
+
+def step_design_requirements(repo_root: Path) -> StepResult:
+    """Run ``forge-design requirements`` — requirement-file form check (opt-in).
+
+    Takes no changed set: form does not depend on what the commit touches.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` mirroring the CLI exit code, or a skipped result
+        when the step is not enabled or ``docs/requirements/`` is absent.
+    """
+    name = "design_requirements"
+    skipped = _design_document_skip(repo_root, name, REQUIREMENTS_DIR)
+    if skipped is not None:
+        return skipped
+    argv = [*forge_cli_argv("forge-design", caller="forge-precommit"), "requirements"]
+    passed, output = _run(argv, cwd=repo_root)
+    return StepResult(name=name, passed=passed, output=output)
+
+
+def step_design_records(repo_root: Path) -> StepResult:
+    """Run ``forge-design records --context commit`` — record check (opt-in).
+
+    The changed set is every path of the branch plus the index, whatever
+    its suffix and whether or not it still exists: the check asks "did this
+    change touch that record", and a deleted or renamed record was touched.
+    That is why this does not go through ``select_diff_files``, which picks
+    files to hand to a tool and so drops deletions and reads the working
+    tree. Each path is passed as ``--paths=<path>`` so one that starts with
+    a dash cannot be read as an option.
+
+    Signatures are compared against ``HEAD``: at commit time the question
+    is what this commit moves, and the staged API digest is the one the
+    earlier ``regen_docs`` step just wrote.
+
+    Args:
+        repo_root: Git repo root.
+
+    Returns:
+        ``StepResult`` mirroring the CLI exit code, or a skipped result
+        when the step is not enabled or ``docs/designs/`` is absent.
+    """
+    name = "design_records"
+    skipped = _design_document_skip(repo_root, name, DESIGNS_DIR)
+    if skipped is not None:
+        return skipped
+    cfg = config.load_config(repo_root)
+    modified = get_modified_files(
+        suffix="",
+        repo_root=repo_root,
+        base_branch=cfg.base_branch,
+        include_unstaged=False,
+    )
+    argv = [
+        *forge_cli_argv("forge-design", caller="forge-precommit"),
+        "records",
+        "--context",
+        "commit",
+        "--base",
+        "HEAD",
+        "--paths",
+        *(f"--paths={path}" for path in modified),
+    ]
+    passed, output = _run(argv, cwd=repo_root)
+    return StepResult(name=name, passed=passed, output=output)
 
 
 def step_api_digest_check(repo_root: Path) -> StepResult:
@@ -3763,6 +3866,13 @@ _STEP_REGISTRY: tuple[StepDef, ...] = (
         default_on=False,
     ),
     StepDef("design_gate", step_design_gate, default_on=False),
+    StepDef("design_requirements", step_design_requirements, default_on=False),
+    StepDef(
+        "design_records",
+        step_design_records,
+        default_on=False,
+        reads_index=True,
+    ),
     StepDef(
         "changelog_version",
         step_changelog_version,

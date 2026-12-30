@@ -121,6 +121,8 @@ labels, releases`"]]
     commit_gate -->|"dispatcher and steps import<br/>backlog/intake state"| backlog_planning
     pr_release -->|"PR modules import config, repo<br/>plumbing, run context"| setup_foundation
     pr_release -->|"PR modules read intake,<br/>continuation and write-access<br/>state"| backlog_planning
+    pr_release -->|"evidence pack reads audit log<br/>headers"| audit_seam
+    pr_release -->|"debt: PR modules import<br/>dispatcher freshness/timing<br/>readers, SUB_AUDITS and<br/>regen_docs; move shared<br/>readers down"| commit_gate
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
     classDef external fill:#f3e8ff,stroke:#9333ea,color:#581c87
@@ -152,7 +154,9 @@ code_health/&lt;step&gt;.log`"]
 Deeper code-health audits:
 dependency graph, duplication,
 dead code, doc-claim checks,
-C4 design gate`"]
+C4 design gate, requirement
+and design-record checks,
+design queries`"]
         verifiers["`**Verifiers**
 [Python (AST)]
 Single-responsibility
@@ -185,6 +189,7 @@ pytest batches`"]
     pre_commit_dispatcher -->|"runs each verifier via<br/>subprocess"| verifiers
     pre_commit_dispatcher -->|"runs audit steps via<br/>subprocess"| audit_suite
     pre_commit_dispatcher -->|"runs --check drift steps"| doc_generators
+    audit_suite -->|"imports"| doc_generators
     doc_generators -->|"imports"| audit_suite
     classDef component fill:#e0f2fe,stroke:#0369a1,color:#0c4a6e
     classDef container fill:#dbeafe,stroke:#2563eb,color:#1e3a8a

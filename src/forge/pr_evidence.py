@@ -35,11 +35,13 @@ from typing import TYPE_CHECKING, Final
 from forge.audit.all import SUB_AUDITS
 from forge.audit.common import read_finding_count, read_scope, sanitize_log_text
 from forge.changelog_fragments import branch_added_fragments
-from forge.config import is_fragments_mode, load_config
+from forge.config import is_fragments_mode, load_config, step_opted_in
 from forge.git_utils import (
     EVIDENCE_OUTPUT_CAP,
     EVIDENCE_TRUNCATED_SUFFIX,
     code_health_dir,
+    diff_names_z,
+    forge_cli_argv,
     log_freshness,
     resolve_base_branch_ref,
     resolve_pr_base_ref,
@@ -87,6 +89,16 @@ _API_DIGEST: Final[str] = "docs/api-digest.md"
 _API_DIGEST_GATE: Final[str] = "api_digest_check"
 
 _FINDINGS_HEADING: Final[str] = "\n## Findings\n"
+
+# The opt-in design-document steps. Where a repo enables either, the pack
+# runs the checks once more in the review-time context.
+_DESIGN_STEPS: Final[tuple[str, ...]] = ("design_requirements", "design_records")
+_DESIGN_TITLE: Final[str] = "Design checks"
+# `forge-design all` exits 1 when a check blocks or refuses — a result to
+# show. It prints one such line per gate, so their absence marks a crash.
+_DESIGN_RESULT_EXITS: Final[frozenset[int]] = frozenset({0, 1})
+_DESIGN_VERDICT_PREFIX: Final[str] = "verdict "
+_DESIGN_CLEAN_SUFFIX: Final[str] = ": pass"
 
 
 class _UnavailableError(ValueError):
@@ -420,6 +432,102 @@ def _gate_lines(root: Path) -> tuple[list[str], bool]:
     )
 
 
+def _design_lines(root: Path, base: str) -> list[str]:
+    """Run the design checks in the review-time context and render the result.
+
+    Commit time lets a moved anchor or an open plan through with a report;
+    the branch being offered for review is where they are judged. The pack
+    shows that judgment and stops there: it informs whoever reviews, and
+    refuses nothing itself.
+
+    Args:
+        root: Repo root.
+        base: The classified base ref.
+
+    Returns:
+        One summary line, then the command's fenced output.
+
+    Raises:
+        _UnavailableError: When ``forge-design`` is missing, crashed, or
+            printed no verdict — never rendered as if it were a result.
+    """
+    try:
+        argv = forge_cli_argv("forge-design", caller="forge-pr-plan")
+    except SystemExit as exc:
+        msg = "forge-design is not declared by the running forge install"
+        raise _UnavailableError(msg) from exc
+    merge_base = run_git("merge-base", base, "HEAD", cwd=root)
+    changed = diff_names_z(root, "--no-renames", merge_base, "HEAD", check=True)
+    proc = _run_tool(
+        [
+            *argv,
+            "all",
+            "--context",
+            "ready",
+            "--base",
+            merge_base,
+            "--paths",
+            *(f"--paths={path}" for path in changed),
+        ],
+        cwd=root,
+        timeout=GATE_TIMEOUT_S,
+    )
+    output = proc.stdout.strip()
+    verdicts = [
+        line for line in output.splitlines() if line.startswith(_DESIGN_VERDICT_PREFIX)
+    ]
+    if proc.returncode not in _DESIGN_RESULT_EXITS or not verdicts:
+        detail = (proc.stderr or proc.stdout).strip().splitlines()
+        msg = f"exited {proc.returncode}" + (f": {detail[-1]}" if detail else "")
+        raise _UnavailableError(msg)
+    return [_design_summary(proc.returncode, verdicts), "", *_data(output)]
+
+
+def _design_summary(returncode: int, verdicts: Sequence[str]) -> str:
+    """Summarise a review-time design run in one line.
+
+    A gate that checked nothing is never folded into "nothing blocks":
+    the reader would take that as a check that ran and passed.
+
+    Args:
+        returncode: Exit code of ``forge-design all``.
+        verdicts: Its ``verdict <gate>: <outcome>`` lines.
+
+    Returns:
+        The summary line.
+    """
+    if returncode != 0:
+        return (
+            "a design check blocks, or was refused, at review time — see the "
+            "output. Reported for the reviewer; this pack refuses nothing."
+        )
+    passed = sum(line.endswith(_DESIGN_CLEAN_SUFFIX) for line in verdicts)
+    if passed == len(verdicts):
+        return "nothing blocks at review time."
+    if passed == 0:
+        return "no design check ran here — see the output for why."
+    return (
+        f"{passed} of {len(verdicts)} design checks ran and none blocks; the "
+        "rest checked nothing — see the output for why."
+    )
+
+
+def _design_section(root: Path, base: str) -> list[str]:
+    """Render the design-checks section where the repo enabled a design step.
+
+    Args:
+        root: Repo root.
+        base: The classified base ref.
+
+    Returns:
+        The section's lines, or nothing when neither step is enabled — a
+        repo that never adopted the checks gets no section about them.
+    """
+    if not any(step_opted_in(root, step) for step in _DESIGN_STEPS):
+        return []
+    return _section(_DESIGN_TITLE, lambda: _design_lines(root, base))
+
+
 def _surface_lines(root: Path, base: str, *, digest_checked: bool) -> list[str]:
     """Render the committed api-digest's changed lines over ``base...HEAD``.
 
@@ -540,6 +648,7 @@ def build_pack(root: Path, inputs: PackInputs) -> str:
     audits = _section("Audits", lambda: _audit_lines(root, base, current))
     health = _section("Code health", lambda: _health_lines(root))
     gates, digest_checked = _gate_lines(root)
+    design = _design_section(root, base)
     surface = _section(
         "Public surface",
         lambda: _surface_lines(root, base, digest_checked=digest_checked),
@@ -557,6 +666,7 @@ def build_pack(root: Path, inputs: PackInputs) -> str:
             *health,
             *audits,
             *gates,
+            *design,
             *surface,
             *wiring,
         ]

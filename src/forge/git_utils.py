@@ -916,6 +916,70 @@ def run_git(
     return proc.stdout.strip()
 
 
+def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
+    """Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
+
+    ``None`` covers a path that did not exist at *ref* (a new file), an
+    unknown ref, a git failure and a file that is not UTF-8 text alike: all
+    mean "no version to compare against", which callers treat as unknown — never as
+    "unchanged". An empty string is a different fact: the file existed at
+    *ref* and was empty. The two are told apart by git's exit status, never
+    by testing the content.
+
+    A *ref* starting with a dash is refused outright: git would read it as
+    an option (``--output=<path>`` writes a file wherever it points).
+
+    Args:
+        repo_root: Git repo root.
+        ref: Any ref or revision expression.
+        relpath: Repo-relative POSIX path.
+
+    Returns:
+        The file content at *ref* (surrounding whitespace trimmed, as
+        :func:`run_git` returns it), or ``None`` when the file is missing
+        at the ref or is not UTF-8 text.
+    """
+    if ref.startswith("-"):
+        return None
+    try:
+        return run_git("show", f"{ref}:{relpath}", cwd=repo_root, log_errors=False)
+    except (subprocess.CalledProcessError, OSError, UnicodeDecodeError) as exc:
+        logger.debug("git show %s:%s failed (%s)", ref, relpath, exc)
+        return None
+
+
+def file_patch(repo_root: Path, base: str, head: str, relpath: str) -> str:
+    """Return one file's zero-context diff between two revisions, line ends intact.
+
+    Read as bytes and decoded here, never through text mode: universal
+    newlines would turn a bare carriage return inside a changed line into a
+    line break, and whatever followed it would stop looking like part of
+    that line. Undecodable bytes are replaced, not dropped.
+
+    Args:
+        repo_root: Git repo root.
+        base: Revision to diff from.
+        head: Revision to diff to.
+        relpath: Repo-relative POSIX path.
+
+    Returns:
+        The patch text, line ends exactly as git wrote them, or
+        an empty string when git fails or a revision starts with a dash
+        (git would read it as an option).
+    """
+    if base.startswith("-") or head.startswith("-"):
+        return ""
+    result = subprocess.run(
+        ["git", "diff", "-U0", "--no-renames", base, head, "--", relpath],
+        capture_output=True,
+        cwd=repo_root,
+        check=False,
+    )
+    if result.returncode != 0:
+        return ""
+    return result.stdout.decode("utf-8", errors="replace")
+
+
 # The identity injected when a runner has none (fresh CI). Module-level
 # so tests can exercise the exact production flags against real git.
 _FALLBACK_IDENTITY = (

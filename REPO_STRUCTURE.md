@@ -104,6 +104,12 @@ Checked on every commit by `verify-forge-repo-structure`: every listed file and 
    - scratch_repo.py: `forge-scratch-repo` — isolated scratch copies for agent experiments (FOUNDATION §11 "Probing"): `snapshot [--ref REF | --worktree]` copies the checkout into a fresh one-commit repo, `build --spec` makes a repo from a JSON spec of commits; writes the `forge.scratchRepo` marker into each scratch repo's local config so the git guards can verify the carve-out; reads the source checkout only, refuses a non-ignored target inside a work tree
    - ci_tree_gate.py: `forge-tree-verified` — CI tree-identity gate: answers whether HEAD's tree already passed its suite in the merged pull request, so a push run can skip a redundant execution; always exits 0, prints one verdict line, and fails closed to "run the suite" on every unknown
    - design_gate.py: `forge-design-gate` — enforces `[design_gate]` rules declared in the C4 model (declared container edges, composes reach rules, component classification); `--changed` limits blocking to commit-touched paths
+   - design_query.py: `forge-design` — `where` (the component and container owning a module, what it may depend on, the records governing it), `diff` (design class of a committed change), `requirements` / `records` (the two document checks), `all` (diff, then every gate with its own verdict)
+   - design_documents.py: design-document formats — the one reader of requirement files and design records, plus the findings and verdict lines both checks share
+   - design_anchors.py: anchor model for the design-document checks — symbol and test existence from an AST walk, signature changes from the committed API digest
+   - design_requirements.py: requirement-file check — one well-formed, attributed sentence per entry; backs the opt-in `design_requirements` pre-commit step
+   - design_records.py: design-record check — governed prefixes, anchored and planned symbols, invariants' tests; backs the opt-in `design_records` pre-commit step
+   - design_diff.py: classifies a committed change as `design:neutral`, `design:visible` or `design:changing`; git gathering kept separate from the pure rules
 
 2. **Audit Subpackage (`src/forge/audit/`)**
    - common.py: shared helpers (scope enum, file iteration)
@@ -289,6 +295,13 @@ Pytest suite mirroring the `src/forge/` layout:
    - test_gen_api_digest.py: tests for gen_api_digest
    - test_gen_c4.py: tests for gen_c4 (C4 / Structurizr DSL generator)
    - test_design_gate.py: tests for design_gate (edge, composes and classified findings; `--changed` severity split)
+   - test_design_query.py: tests for design_query (the `forge-design` subcommands: placement, refusals, exit codes and logs)
+   - test_design_documents.py: tests for design_documents (requirement-file and record parsing, findings)
+   - test_design_anchors.py: tests for design_anchors (symbol and test indexing, signature changes)
+   - test_design_requirements.py: tests for design_requirements (the requirement-file check)
+   - test_design_records.py: tests for design_records (the design-record check)
+   - test_design_diff.py: tests for design_diff (change classification)
+   - test_precommit_design_documents.py: tests for the opt-in `design_requirements` and `design_records` pre-commit steps (skips, `forge-design` argv, verdict from the exit code)
    - test_gen_cli_reference.py: tests for gen_cli_reference
    - test_gen_commit_types.py: tests for gen_commit_types
    - test_gen_common.py: tests for gen_common shared helpers
@@ -436,6 +449,9 @@ repos by `install-forge-claude-md` (guarded there by a README notice + the
 - api-digest.md: generated public-symbol index (`forge-gen-api-digest`)
 - audit-pack.md: audit suite documentation
 - architecture.md: forge's own generated C4 component diagram (incl. the harness-compatibility section: adapter-over-guards today, neutral base contract as target) (`forge-gen-c4` splices it; `c4.toml` `readme`) + a pointer to the agent architecture
+- design-check.md: the design checks (design gate, requirement files, design records) — what each guarantees, what it does not, how to enable it
+- requirements/: forge's own requirement files, checked by `forge-design requirements`
+- designs/: forge's own design records, checked by `forge-design records`
 - c4-architecture.md: design & rationale for forge-gen-c4 + the /forge-c4 skill (the implemented C4 generator)
 - agent-architecture.md: hand-maintained agent × skill × hook × CLI interaction subviews by workflow phase + a FOUNDATION-enforcers view; gated by the `agent_doc` step, tracked for full drift-check by #163
 - ci-access.md: how a consumer's CI runner pulls forge

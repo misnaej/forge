@@ -6,7 +6,7 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         forge = softwareSystem "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + pre-commit hook + optional Claude Code plugin" {
             commit_gate = container "Commit gate" "What runs at commit time: the dispatcher and every check it shells out to" "Python, run by git hooks" {
                 pre_commit_dispatcher = component "Pre-commit dispatcher" "The single quality gate — runs each step by shelling out, reading back exit code + code_health/<step>.log" "Python"
-                audit_suite = component "Audit suite" "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks, C4 design gate" "Python (AST)"
+                audit_suite = component "Audit suite" "Deeper code-health audits: dependency graph, duplication, dead code, doc-claim checks, C4 design gate, requirement and design-record checks, design queries" "Python (AST)"
                 verifiers = component "Verifiers" "Single-responsibility pre-commit checks: docstrings, naming, repo structure, wiring, CVE usage" "Python (AST)"
                 doc_generators = component "Doc generators" "Generate drift-checked docs: API digest, CLI reference, config tables, this C4 model; verify the agent-architecture doc" "Python"
                 git_hook_entrypoints = component "Git-hook entrypoints" "Managed post-merge / post-checkout hooks: foundation drift check + backgrounded self-refresh" "Python"
@@ -52,9 +52,12 @@ workspace "Forge" "Python CI/CD & code-quality foundation: deterministic CLIs + 
         commit_gate -> backlog_planning "dispatcher and steps import backlog/intake state"
         pr_release -> setup_foundation "PR modules import config, repo plumbing, run context"
         pr_release -> backlog_planning "PR modules read intake, continuation and write-access state"
+        pr_release -> audit_seam "evidence pack reads audit log headers"
+        pr_release -> commit_gate "debt: PR modules import dispatcher freshness/timing readers, SUB_AUDITS and regen_docs; move shared readers down"
         audit_common -> config_shared "imports"
         audit_suite -> audit_common "imports"
         audit_suite -> config_shared "imports"
+        audit_suite -> doc_generators "imports"
         audit_suite -> harness_integration "imports"
         audit_suite -> import_graph "imports"
         backlog_planning_2 -> config_shared "imports"

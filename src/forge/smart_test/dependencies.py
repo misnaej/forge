@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from forge.config import read_pytest_ignores, resolve_tool_roots
+from forge.git_utils import file_at_ref
 from forge.import_graph import (
     ancestor_edges,
     closest_known,
@@ -28,7 +29,7 @@ from forge.import_graph import (
     resolve_module_name,
     resolve_package_module_name,
 )
-from forge.smart_test.git_helpers import file_at_ref, visible_paths
+from forge.smart_test.git_helpers import visible_paths
 
 
 if TYPE_CHECKING:

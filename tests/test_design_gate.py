@@ -14,8 +14,10 @@ from forge.design_gate import (
     classified_findings,
     composes_findings,
     edge_findings,
+    evaluate,
     run,
 )
+from forge.git_utils import code_health_dir
 from forge.precommit import step_design_gate
 
 
@@ -222,6 +224,21 @@ def test_validate_gate_table_clean_passes() -> None:
     assert not findings
 
 
+def test_validation_findings_name_the_configured_model() -> None:
+    """Every validation finding points at the model file actually read."""
+    gate = {"typo": 1, "composes": [{"package": "ghost", "reaches": ["nowhere"]}]}
+
+    findings = _validate_gate_table(
+        gate, _model(), strict=True, model_path="docs/model.toml"
+    )
+
+    fragments = ("key 'typo'", "undeclared container 'nowhere'", "package 'ghost'")
+    assert len(findings) == len(fragments)
+    for finding, fragment in zip(findings, fragments, strict=True):
+        assert fragment in finding.message
+        assert finding.path == "docs/model.toml"
+
+
 def test_repo_c4_toml_design_gate_contract_is_pinned() -> None:
     """Pin forge's own c4.toml [design_gate] so the dogfooded contract can't drift."""
     c4_path = Path(__file__).resolve().parents[1] / "c4.toml"
@@ -286,7 +303,6 @@ def _gated_repo(tmp_path: Path, precommit: str) -> Path:
     """
     (tmp_path / "src" / "app").mkdir(parents=True)
     (tmp_path / "src" / "app" / "__init__.py").write_text("")
-    (tmp_path / "code_health").mkdir()
     (tmp_path / "c4.toml").write_text(_GATED_MODEL)
     (tmp_path / "pyproject.toml").write_text(
         f'[tool.forge]\nsource_dirs = ["src"]\n[tool.forge.precommit]\n{precommit}\n'
@@ -310,7 +326,7 @@ def test_table_without_opt_in_is_reported_unchecked(
     root = _gated_repo(tmp_path, precommit)
 
     assert run(root, changed=False) == 0
-    log = (root / "code_health" / "design_gate.log").read_text()
+    log = (code_health_dir(root) / "design_gate.log").read_text()
     assert "table found but NOT CHECKED" in log
     step = step_design_gate(root)
     assert step.skipped
@@ -322,8 +338,34 @@ def test_opted_in_table_is_enforced(tmp_path: Path) -> None:
     root = _gated_repo(tmp_path, 'enable = ["design_gate"]')
 
     assert run(root, changed=False) == 1
-    log = (root / "code_health" / "design_gate.log").read_text()
+    log = (code_health_dir(root) / "design_gate.log").read_text()
     assert "unknown [design_gate] key 'typo'" in log
+
+
+def test_gate_evaluate_writes_no_log(tmp_path: Path) -> None:
+    """Evaluating gives the findings ``run`` judges by, and leaves no log.
+
+    The review-time run asks for the findings alone; the log must keep
+    describing the commit-step run, so only ``run`` writes it.
+    """
+    root = _gated_repo(tmp_path, 'enable = ["design_gate"]')
+    log = code_health_dir(root) / "design_gate.log"
+
+    findings = evaluate(root, changed=False)
+
+    assert any(f.severity is Severity.HIGH for f in findings)
+    assert not log.exists()
+    assert run(root, changed=False) == 1
+    assert log.exists()
+
+
+def test_gate_run_skipped_still_logs_the_reason(tmp_path: Path) -> None:
+    """A gate that is not enabled exits 0 and says why in its log."""
+    root = _gated_repo(tmp_path, "")
+    log = code_health_dir(root) / "design_gate.log"
+
+    assert run(root, changed=False) == 0
+    assert "NOT CHECKED" in log.read_text()
 
 
 def test_opted_in_without_table_says_nothing_to_enforce(tmp_path: Path) -> None:
@@ -332,5 +374,5 @@ def test_opted_in_without_table_says_nothing_to_enforce(tmp_path: Path) -> None:
     (root / "c4.toml").write_text(_GATED_MODEL.split("[design_gate]", maxsplit=1)[0])
 
     assert run(root, changed=False) == 0
-    log = (root / "code_health" / "design_gate.log").read_text()
+    log = (code_health_dir(root) / "design_gate.log").read_text()
     assert "No [design_gate] table" in log

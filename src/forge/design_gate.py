@@ -51,7 +51,12 @@ from forge.config import (
     resolve_tool_roots,
     step_opted_in,
 )
-from forge.git_utils import added_or_moved_files, configure_cli_logging, repo_root
+from forge.git_utils import (
+    added_or_moved_files,
+    code_health_dir,
+    configure_cli_logging,
+    repo_root,
+)
 from forge.import_graph import transitive_closure
 
 
@@ -63,10 +68,10 @@ logger = logging.getLogger(__name__)
 
 _GATE_TABLE = "design_gate"
 _STEP_NAME = "design_gate"
-_DEBT_PREFIX = "debt:"
+DEBT_PREFIX = "debt:"
 
 
-def _model_design_gate(root: Path) -> dict | None:
+def model_design_gate(root: Path) -> dict | None:
     """Return the model's ``[design_gate]`` table, or None when absent.
 
     Args:
@@ -83,7 +88,7 @@ def _model_design_gate(root: Path) -> dict | None:
     return gate if isinstance(gate, dict) and gate else None
 
 
-def _container_of(model: dict) -> dict[str, str]:
+def container_of(model: dict) -> dict[str, str]:
     """Map every component module prefix to its container name.
 
     Args:
@@ -102,7 +107,7 @@ def _container_of(model: dict) -> dict[str, str]:
     return mapping
 
 
-def _module_container(module: str, prefixes: dict[str, str]) -> str | None:
+def module_container(module: str, prefixes: dict[str, str]) -> str | None:
     """Return the container owning *module*, longest prefix wins.
 
     Args:
@@ -140,7 +145,7 @@ def _claimed_prefixes(
     return {p: c for p, c in prefixes.items() if p in modules}
 
 
-def _declared_edges(model: dict) -> dict[tuple[str, str], str]:
+def declared_edges(model: dict) -> dict[tuple[str, str], str]:
     """Return declared container→container edges and their debt reason.
 
     Args:
@@ -179,16 +184,16 @@ def edge_findings(
     Returns:
         Edge findings plus one LOW finding per stale ``debt:`` entry.
     """
-    prefixes = _container_of(model)
-    declared = _declared_edges(model)
+    prefixes = container_of(model)
+    declared = declared_edges(model)
     findings: list[Finding] = []
     seen_debt: set[tuple[str, str]] = set()
     for src, targets in sorted(graph.items()):
-        src_container = _module_container(src, prefixes)
+        src_container = module_container(src, prefixes)
         if src_container is None:
             continue
         for dst in sorted(targets):
-            dst_container = _module_container(dst, prefixes)
+            dst_container = module_container(dst, prefixes)
             if dst_container is None or dst_container == src_container:
                 continue
             pair = (src_container, dst_container)
@@ -209,10 +214,10 @@ def edge_findings(
                         ),
                     )
                 )
-            elif description.startswith(_DEBT_PREFIX):
+            elif description.startswith(DEBT_PREFIX):
                 seen_debt.add(pair)
     for pair, description in sorted(declared.items()):
-        if description.startswith(_DEBT_PREFIX) and pair not in seen_debt:
+        if description.startswith(DEBT_PREFIX) and pair not in seen_debt:
             findings.append(
                 Finding(
                     audit="design_gate",
@@ -295,7 +300,7 @@ def composes_findings(
         exemptions naming children that no longer exist.
     """
     gate = model.get(_GATE_TABLE, {})
-    prefixes = _container_of(model)
+    prefixes = container_of(model)
     findings: list[Finding] = []
     for rule in gate.get("composes", []):
         package = str(rule.get("package", ""))
@@ -323,7 +328,7 @@ def composes_findings(
             missing = [
                 r
                 for r in reaches
-                if not any(_module_container(m, prefixes) == r for m in closure)
+                if not any(module_container(m, prefixes) == r for m in closure)
             ]
             if missing:
                 touched = str(anchor) in changed_paths or any(
@@ -379,7 +384,7 @@ def classified_findings(
         One finding per unclassified top-level package — HIGH when its
         path is in *changed_paths*, LOW otherwise.
     """
-    prefixes = _claimed_prefixes(modules, _container_of(model))
+    prefixes = _claimed_prefixes(modules, container_of(model))
     top = {m.split(".", 1)[0] for m in modules}
     findings: list[Finding] = []
     for pkg in sorted(top):
@@ -404,7 +409,7 @@ def classified_findings(
     return findings
 
 
-def _resolve_model_path(root: Path) -> str:
+def resolve_model_path(root: Path) -> str:
     """Resolve the repo-relative path of the C4 model file.
 
     Args:
@@ -431,6 +436,7 @@ def _validate_gate_table(
     model: dict,
     *,
     strict: bool,
+    model_path: str = "c4.toml",
 ) -> list[Finding]:
     """Validate the ``[design_gate]`` table against the model.
 
@@ -443,6 +449,7 @@ def _validate_gate_table(
         gate: The ``[design_gate]`` table.
         model: Full parsed C4 model.
         strict: When True, validation failures are HIGH; otherwise REVIEW.
+        model_path: Resolved path of the C4 model file, for finding anchors.
 
     Returns:
         Validation findings.
@@ -455,7 +462,7 @@ def _validate_gate_table(
         Finding(
             audit="design_gate",
             severity=severity,
-            path="c4.toml",
+            path=model_path,
             line=0,
             message=f"unknown [design_gate] key '{key}'",
         )
@@ -468,7 +475,7 @@ def _validate_gate_table(
             Finding(
                 audit="design_gate",
                 severity=severity,
-                path="c4.toml",
+                path=model_path,
                 line=0,
                 message=f"composes reaches names undeclared container '{r}'",
             )
@@ -476,31 +483,24 @@ def _validate_gate_table(
             if r not in known_containers
         )
         package = str(rule.get("package", ""))
-        if package and not any(
-            m == package or m.startswith(f"{package}.")
-            for m in model.get("_modules", [])
-        ):
-            # The module list isn't in the model dict; check via components.
-            has_modules = any(
-                any(
-                    str(mod) == package or str(mod).startswith(f"{package}.")
-                    for mod in c.get("modules", [])
+        has_modules = any(
+            str(mod) == package or str(mod).startswith(f"{package}.")
+            for c in model.get("component", [])
+            for mod in c.get("modules", [])
+        )
+        if package and not has_modules:
+            findings.append(
+                Finding(
+                    audit="design_gate",
+                    severity=severity,
+                    path=model_path,
+                    line=0,
+                    message=(
+                        f"composes package '{package}' has no modules in any "
+                        "[[component]]"
+                    ),
                 )
-                for c in model.get("component", [])
             )
-            if not has_modules:
-                findings.append(
-                    Finding(
-                        audit="design_gate",
-                        severity=severity,
-                        path="c4.toml",
-                        line=0,
-                        message=(
-                            f"composes package '{package}' has no modules in any "
-                            "[[component]]"
-                        ),
-                    )
-                )
     return findings
 
 
@@ -516,7 +516,7 @@ def _skip_reason(root: Path) -> str | None:
     Returns:
         The reason to report, or None when the gate should run.
     """
-    has_table = _model_design_gate(root) is not None
+    has_table = model_design_gate(root) is not None
     if not step_opted_in(root, _STEP_NAME):
         found = "[design_gate] table found but NOT CHECKED" if has_table else "Skipped"
         return (
@@ -528,13 +528,67 @@ def _skip_reason(root: Path) -> str | None:
     return None
 
 
+def evaluate(
+    root: Path,
+    *,
+    changed: bool,
+    paths: list[str] | None = None,
+) -> list[Finding]:
+    """Evaluate every design-gate rule and return the findings.
+
+    Writes nothing and decides nothing: a caller that wants the findings in
+    another context (the review-time run) gets them without touching the
+    log, which keeps describing the commit-step run it is read as. The
+    caller has established that the gate applies — the step is enabled and
+    the model declares a ``[design_gate]`` table.
+
+    Args:
+        root: Repository root.
+        changed: When True, only findings in commit-touched paths block.
+        paths: Caller-supplied changed-path set (e.g. staged files from a
+            pre-commit hook). When given, overrides the git-derived set.
+
+    Returns:
+        Every finding, sorted; the blocking ones are ``Severity.HIGH``.
+    """
+    model = resolve_model_section(root) or {}
+    gate = model[_GATE_TABLE]
+    model_path = resolve_model_path(root)
+    roots = [(root / r).resolve() for r in resolve_tool_roots(root, "design_gate")]
+    modules, graph = build_module_graph(Scope.FULL, roots)
+    if paths is not None:
+        changed_paths = set(paths)
+    elif changed:
+        changed_paths = set(
+            added_or_moved_files(
+                repo_root=root, base_branch=load_config(root).base_branch
+            )
+        )
+    else:
+        changed_paths = set()
+    strict = _gate_strict(root)
+    validation = _validate_gate_table(gate, model, strict=strict, model_path=model_path)
+    findings = edge_findings(
+        model, modules, graph, changed_paths=changed_paths, model_path=model_path
+    )
+    findings += composes_findings(
+        model, modules, graph, changed_paths=changed_paths, model_path=model_path
+    )
+    findings += classified_findings(
+        model, modules, changed_paths=changed_paths, model_path=model_path
+    )
+    findings += validation
+    findings.sort(key=lambda f: (f.path, f.message))
+    return findings
+
+
 def run(
     root: Path,
     *,
     changed: bool,
     paths: list[str] | None = None,
 ) -> int:
-    """Evaluate all design-gate rules over the module graph.
+    """Run the design gate: evaluate, write its log, give the exit code.
 
     Args:
         root: Repository root.
@@ -549,51 +603,33 @@ def run(
     skip = _skip_reason(root)
     if skip is not None:
         logger.info(skip)
-        write_log(
-            "design_gate",
-            [],
-            skip,
-            output=root / "code_health" / "design_gate.log",
-            scope=Scope.CHANGED if changed else Scope.FULL,
-        )
+        _write_gate_log(root, [], skip, changed=changed)
         return 0
-    model = resolve_model_section(root) or {}
-    gate = model[_GATE_TABLE]
-    model_path = _resolve_model_path(root)
-    roots = [(root / r).resolve() for r in resolve_tool_roots(root, "design_gate")]
-    modules, graph = build_module_graph(Scope.FULL, roots)
-    if paths is not None:
-        changed_paths = set(paths)
-    elif changed:
-        changed_paths = set(
-            added_or_moved_files(
-                repo_root=root, base_branch=load_config(root).base_branch
-            )
-        )
-    else:
-        changed_paths = set()
-    strict = _gate_strict(root)
-    validation = _validate_gate_table(gate, model, strict=strict)
-    findings = edge_findings(
-        model, modules, graph, changed_paths=changed_paths, model_path=model_path
-    )
-    findings += composes_findings(
-        model, modules, graph, changed_paths=changed_paths, model_path=model_path
-    )
-    findings += classified_findings(
-        model, modules, changed_paths=changed_paths, model_path=model_path
-    )
-    findings += validation
-    findings.sort(key=lambda f: (f.path, f.message))
+    findings = evaluate(root, changed=changed, paths=paths)
     blocking = [f for f in findings if f.severity is Severity.HIGH]
+    summary = f"{len(blocking)} blocking, {len(findings) - len(blocking)} listed"
+    _write_gate_log(root, findings, summary, changed=changed)
+    return 1 if blocking else 0
+
+
+def _write_gate_log(
+    root: Path, findings: list[Finding], summary: str, *, changed: bool
+) -> None:
+    """Write ``design_gate.log`` for one gate run.
+
+    Args:
+        root: Repository root.
+        findings: Findings of the run.
+        summary: Wrap-up line, or the reason nothing was checked.
+        changed: Whether the run was scoped to commit-touched paths.
+    """
     write_log(
         "design_gate",
         findings,
-        f"{len(blocking)} blocking, {len(findings) - len(blocking)} listed",
-        output=root / "code_health" / "design_gate.log",
+        summary,
+        output=code_health_dir(root) / "design_gate.log",
         scope=Scope.CHANGED if changed else Scope.FULL,
     )
-    return 1 if blocking else 0
 
 
 def _gate_strict(root: Path) -> bool:
