@@ -920,8 +920,8 @@ def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
     """Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
 
     ``None`` covers a path that did not exist at *ref* (a new file), an
-    unknown ref and a git failure alike: all mean "no old version to
-    compare against", which callers treat as unknown — never as
+    unknown ref, a git failure and a file that is not UTF-8 text alike: all
+    mean "no version to compare against", which callers treat as unknown — never as
     "unchanged". An empty string is a different fact: the file existed at
     *ref* and was empty. The two are told apart by git's exit status, never
     by testing the content.

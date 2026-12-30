@@ -202,8 +202,9 @@ Three things that cannot be compared raise the class to
 `design:changing`: no `pyproject.toml` at the base, or one that does not
 parse on either side; an API digest present at the base and gone at the
 head; and no API digest at the base while a package `__init__.py` changed.
-A missing base digest on its own, and a missing diagram on either side,
-are stated as a note and do not raise the class.
+A missing base digest on its own, a missing diagram on either side, and a
+design record that is not UTF-8 text at the head are stated as a note and
+do not raise the class.
 
 Gate-file patterns are taken from both the base and the head, so a change
 cannot drop a pattern and edit the file it covered in one go. Uncommitted
