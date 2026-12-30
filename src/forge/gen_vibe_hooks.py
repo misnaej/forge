@@ -32,6 +32,7 @@ import json
 import logging
 import shlex
 import sys
+import sysconfig
 import tomllib
 from dataclasses import dataclass
 from importlib import resources
@@ -403,18 +404,20 @@ def _load_extra_vibe_hooks(hooks_base: Path) -> list[dict]:
         no strict key (forbidden on post_agent). Commands are absolute and
         shell-quoted with shlex.quote: Vibe runs them via `sh -c`. Each
         command is prefixed with ``PATH=<env bin>:$PATH`` where the env bin
-        is the generating interpreter's ``sys.prefix/bin``: hook scripts
-        look up their CLIs (forge-continuation, jq) via PATH, and a hook
-        environment whose PATH lacks the env bin would otherwise silently
-        no-op them (exit 0, fail-open). The roster sidecar's guard commands,
-        by contrast, are exec'd as bare argv by forge-hook-dispatch and must
-        stay unquoted — extras never enter the sidecar. The prefix bakes the
-        generating env, same staleness class as the absolute script paths:
-        regenerated on every install/upgrade.
+        is the generating interpreter's scripts dir (``sysconfig``), so the
+        scripts find their CLIs (forge-continuation, jq) even when the hook
+        environment's PATH lacks that dir — without the prefix a missing
+        CLI lookup exits 0 silently and the hook no-ops. The roster
+        sidecar's guard commands, by contrast, are exec'd as bare argv by
+        forge-hook-dispatch and must stay unquoted — extras never enter the
+        sidecar. The prefix bakes the generating env, same staleness class
+        as the absolute script paths: regenerated on every install/upgrade.
     """
     data = resources.files("forge").joinpath(VIBE_EXTRA_RESOURCE)
     entries = tomllib.loads(data.read_text(encoding="utf-8")).get("hooks", [])
-    env_bin = str(Path(sys.prefix) / "bin")
+    # sysconfig's scripts dir covers venv, user-base and platform layouts;
+    # sys.prefix/bin alone would miss user-base installs (~/.local/bin).
+    env_bin = sysconfig.get_path("scripts")
     path_prefix = f"PATH={shlex.quote(env_bin)}:$PATH"
     return [
         {

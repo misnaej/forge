@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import shlex
-import sys
+import sysconfig
 import tomllib
 from pathlib import Path
 
@@ -223,11 +223,12 @@ def test_unenforced_hooks_reported_never_silently_dropped(plugin_repo: Path) -> 
     # the main session). The retired session_start plugin-version extra
     # leaves no session_start entries.
     hooks_base = shipped_path("vibe-hooks")
-    env_bin = str(Path(sys.prefix) / "bin")
+    env_bin = sysconfig.get_path("scripts")
     for entry in post_agent:
         command = entry["command"]
-        prefix, _, script_cmd = command.partition(" ")
-        assert prefix == f"PATH={shlex.quote(env_bin)}:$PATH", command
+        prefix = f"PATH={shlex.quote(env_bin)}:$PATH"
+        assert command.startswith(prefix + " "), command
+        script_cmd = command[len(prefix) + 1 :]
         script = Path(script_cmd.strip("'")).name
         assert (hooks_base / script).is_file(), command
         assert entry.get("match") == "main"

@@ -7,13 +7,14 @@
 # Format: [[hooks]] with Vibe-native fields: type, match (agent matcher for
 # post_agent), command, timeout. Commands name a script in the packaged
 # vibe-hooks directory; the generator resolves each to an absolute,
-# shell-quoted path (shlex.quote) prefixed with PATH="<env bin>:$PATH" (the
-# generating interpreter's sys.prefix/bin) so the command resolves in
-# consumer repos too and the scripts find their CLIs (forge-continuation,
-# jq) even when the hook environment's own PATH lacks the env bin — without
-# the prefix a missing CLI lookup exits 0 silently and the hook no-ops.
-# Main-session-only is enforced by match = "main" (Vibe's matcher), never
-# by an in-script agent_name check.
+# shell-quoted path (shlex.quote) prefixed with PATH=<env bin>:$PATH (only
+# the env bin is quoted; $PATH stays unquoted for expansion; the generating
+# interpreter's scripts dir per sysconfig). The prefix lets the scripts find
+# their CLIs (forge-continuation, jq) even when the hook environment's own
+# PATH lacks the env bin — without it a missing CLI lookup exits 0 silently
+# and the hook no-ops (#1299). Commands resolve in consumer repos too, where
+# no repo-root hooks directory exists. Main-session-only is enforced by
+# match = "main" (Vibe's matcher), never by an in-script agent_name check.
 
 [[hooks]]
 name = "vibe-session-start"

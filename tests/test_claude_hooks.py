@@ -513,7 +513,9 @@ def test_vibe_continuation_state_finds_cli_via_generated_path_prefix(
     )
     script = shipped_path("vibe-hooks") / "vibe_continuation_state.sh"
     fake_bin = bin_with_fake_forge_continuation
-    command = f"PATH={shlex.quote(str(fake_bin))}:$PATH bash {shlex.quote(str(script))}"
+    # Exact generated form: PATH prefix + shlex-quoted absolute script path,
+    # executed via sh -c relying on the script's shebang and exec bit.
+    command = f"PATH={shlex.quote(str(fake_bin))}:$PATH {shlex.quote(str(script))}"
     env = {
         "PATH": "/usr/bin:/bin",
         "CLAUDE_PROJECT_DIR": str(tmp_path),
