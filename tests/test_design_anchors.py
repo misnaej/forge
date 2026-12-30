@@ -184,6 +184,25 @@ def test_module_symbols_is_none_for_a_syntax_error() -> None:
     assert module_symbols("m", "def broken(:\n") is None
 
 
+@pytest.mark.parametrize(
+    "source",
+    [f"x = a{'.b' * 20_000}\n", f"x = {'-' * 10_000}1\n"],
+    ids=["recursion-error", "memory-error"],
+)
+def test_source_nested_too_deeply_is_unparsable(source: str) -> None:
+    """Source too deep for the parser reads as unparsable, never as a crash.
+
+    CPython gives up on depth with either exception, depending on which of
+    its stages runs out first.
+
+    Args:
+        source: Valid syntax nested beyond what ``ast.parse`` handles.
+    """
+    assert module_symbols("m", source) is None
+    assert defined_tests(source) is None
+    assert goal_line(source) == ""
+
+
 def test_build_source_index_lists_unparsable(tmp_path: Path) -> None:
     """A broken module is listed, by a path relative to the given root.
 

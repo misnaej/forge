@@ -145,8 +145,9 @@ def test_bad_header_key_is_reported_and_good_keys_survive(
     [
         ('```toml\ngoverns = ["app"]\n', "never closed"),
         ("```toml\ngoverns = [\n```\n", "not valid TOML"),
+        (f"```toml\ngoverns = {'[' * 500}\n{']' * 500}\n```\n", "nested too deeply"),
     ],
-    ids=["unclosed", "invalid-toml"],
+    ids=["unclosed", "invalid-toml", "too-deep"],
 )
 def test_unusable_header_is_a_problem_not_a_missing_header(
     text: str, fragment: str

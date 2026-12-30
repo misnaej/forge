@@ -382,13 +382,14 @@ _WATCHED = ("c4", "precommit", "design", "design_gate")
     [
         (None, "", None),
         ("[tool.forge.c4]\n", "not = = toml", dict.fromkeys(_WATCHED, True)),
+        ("", f"x = {'[' * 500}{']' * 500}", dict.fromkeys(_WATCHED, True)),
         (
             '[tool.forge]\nbase_branch = "main"\n',
             '[tool.forge]\nbase_branch = "dev"\n',
             dict.fromkeys(_WATCHED, False),
         ),
     ],
-    ids=["no-base-file", "unparsable-side", "unrelated-key"],
+    ids=["no-base-file", "unparsable-side", "too-deep-side", "unrelated-key"],
 )
 def test_tables_changed(
     old: str | None, new: str, expected: dict[str, bool] | None
@@ -497,6 +498,29 @@ def test_patch_lines_keep_text_after_carriage_return(tmp_path: Path) -> None:
     facts = gather_diff_facts(tmp_path, base)
 
     assert facts.patches["docs/designs/note.md"] == ("+shown\rhidden text",)
+
+
+def test_undecodable_record_at_head_is_noted(tmp_path: Path) -> None:
+    """A committed record that is not UTF-8 text is named, and nothing crashes.
+
+    Skipped in silence, it would anchor nothing and the report would read as
+    if no record had anything to say about the change.
+    """
+    init_git_repo(tmp_path)
+    _write(tmp_path, {"docs/designs/good.md": "Title\n"})
+    commit_all(tmp_path, "base")
+    base = git_stdout(tmp_path, "rev-parse", "HEAD").strip()
+    (tmp_path / "docs/designs/bad.md").write_bytes(b"Title\n\xff\n")
+    commit_all(tmp_path, "add a record that is not text")
+
+    facts = gather_diff_facts(tmp_path, base)
+    report = classify(facts)
+
+    assert [record.path for record in facts.records] == ["docs/designs/good.md"]
+    assert (
+        "record not read: docs/designs/bad.md is not UTF-8 text at the head"
+        in report.notes
+    )
 
 
 def test_gate_globs_union_base_and_head(tmp_path: Path) -> None:

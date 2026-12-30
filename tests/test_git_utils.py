@@ -5316,6 +5316,15 @@ def test_file_at_ref_tells_missing_from_empty(tmp_path: Path) -> None:
     assert git_utils.file_at_ref(tmp_path, "no-such-ref", "full.txt") is None
 
 
+def test_file_at_ref_returns_none_for_undecodable_file(tmp_path: Path) -> None:
+    """A committed file that is not UTF-8 text is ``None``, never a crash."""
+    _init_git_repo(tmp_path)
+    (tmp_path / "binary.md").write_bytes(b"Title\n\xff\xfe\n")
+    commit_all(tmp_path, "seed")
+
+    assert git_utils.file_at_ref(tmp_path, "HEAD", "binary.md") is None
+
+
 def test_file_at_ref_refuses_dash_ref(tmp_path: Path) -> None:
     """A ref git would read as an option is refused, so no file is written."""
     _init_git_repo(tmp_path)

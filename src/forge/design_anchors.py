@@ -323,9 +323,9 @@ def module_symbols(module: str, source: str) -> set[str] | None:
     """
     try:
         tree = ast.parse(source)
-    except (SyntaxError, ValueError):
+        return set(_defined_names(tree.body, module))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
-    return set(_defined_names(tree.body, module))
 
 
 def index_sources(root: Path, module_paths: Mapping[str, str]) -> SourceIndex:
@@ -395,7 +395,7 @@ def defined_tests(source: str) -> set[str] | None:
     """
     try:
         tree = ast.parse(source)
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return None
     functions = (ast.FunctionDef, ast.AsyncFunctionDef)
     names: set[str] = set()
@@ -421,7 +421,7 @@ def goal_line(source: str | None) -> str:
         return ""
     try:
         docstring = ast.get_docstring(ast.parse(source))
-    except (SyntaxError, ValueError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return ""
     return docstring.strip().splitlines()[0] if docstring and docstring.strip() else ""
 

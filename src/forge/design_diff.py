@@ -100,6 +100,8 @@ class DiffFacts:
         patches: Changed declared document → its raw ``+``/``-`` lines.
         setting_notes: Settings that were ignored for having the wrong
             type, one line each.
+        unreadable: Design records listed at the head that could not be
+            read as UTF-8 text.
     """
 
     head: str
@@ -118,6 +120,7 @@ class DiffFacts:
     diagram: str
     patches: Mapping[str, tuple[str, ...]]
     setting_notes: tuple[str, ...] = ()
+    unreadable: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -299,6 +302,10 @@ def _notes(facts: DiffFacts, klass: str) -> list[str]:
         because the printed class is then about to be wrong.
     """
     notes: list[str] = list(facts.setting_notes)
+    notes += [
+        f"record not read: {path} is not UTF-8 text at the head"
+        for path in facts.unreadable
+    ]
     if facts.before is None:
         notes.append(f"signatures not compared: no {DOC_RELPATH} at the base")
     if facts.edges_before is None or facts.edges_after is None:
@@ -412,11 +419,11 @@ def _forge_tables(text: str | None) -> dict | None:
 
     Returns:
         The table (empty for an absent file), or None when the content is
-        not valid TOML.
+        not valid TOML — nested too deeply for the parser included.
     """
     try:
         return tomllib.loads(text or "").get("tool", {}).get("forge", {})
-    except tomllib.TOMLDecodeError:
+    except (tomllib.TOMLDecodeError, RecursionError):
         return None
 
 
@@ -489,23 +496,30 @@ def _diagram_edges(text: str | None) -> frozenset[tuple[str, str]] | None:
     return frozenset((m.group(1), m.group(2)) for m in matches if m)
 
 
-def _records_at_head(root: Path) -> list[Record]:
+def _records_at_head(root: Path) -> tuple[list[Record], tuple[str, ...]]:
     """Read the design records as committed at the head.
 
     Args:
         root: Repository root.
 
     Returns:
-        Records in path order; the working tree is not consulted, since
-        the comparison is of committed state.
+        ``(records, unreadable)`` — records in path order, and the paths
+        that are listed at the head but could not be read as UTF-8 text.
+        Those are named in the report: a record that was not read anchors
+        nothing, and that must not pass for "no record anchors this". The
+        working tree is not consulted, since the comparison is of
+        committed state.
     """
     listed = git_z_names(root, "ls-tree", "--name-only", "-z", _HEAD, f"{DESIGNS_DIR}/")
     records: list[Record] = []
+    unreadable: list[str] = []
     for path in sorted(p for p in listed if p.endswith(".md")):
         text = file_at_ref(root, _HEAD, path)
-        if text is not None:
+        if text is None:
+            unreadable.append(path)
+        else:
             records.append(parse_record(path, text))
-    return records
+    return records, tuple(unreadable)
 
 
 def _patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]:
@@ -566,6 +580,7 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
     diagram = str((resolve_model_section(root) or {}).get("output", DEFAULT_OUTPUT))
     pyprojects = [file_at_ref(root, ref, _PYPROJECT) for ref in (base, _HEAD)]
     gate_globs, setting_notes = _gate_globs(pyprojects)
+    records, unreadable = _records_at_head(root)
     dirty = set(diff_names_z(root, _HEAD)) | set(
         get_untracked_files(suffix="", repo_root=root)
     )
@@ -588,7 +603,8 @@ def gather_diff_facts(root: Path, base: str) -> DiffFacts:
         tables=_tables_changed(*pyprojects),
         before=before,
         after=after,
-        records=_records_at_head(root),
+        records=records,
+        unreadable=unreadable,
         edges_before=_diagram_edges(file_at_ref(root, base, diagram)),
         edges_after=_diagram_edges(file_at_ref(root, _HEAD, diagram)),
         diagram=diagram,

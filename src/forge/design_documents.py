@@ -326,6 +326,8 @@ def _header_fields(body: str) -> tuple[dict[str, tuple[str, ...]], list[str]]:
         table = tomllib.loads(body)
     except tomllib.TOMLDecodeError as exc:
         return {}, [f"header is not valid TOML ({exc})"]
+    except RecursionError:
+        return {}, ["header is not valid TOML (nested too deeply to parse)"]
     fields: dict[str, tuple[str, ...]] = {}
     problems: list[str] = []
     for key, value in table.items():

@@ -936,19 +936,20 @@ def file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None:
 
     Returns:
         The file content at *ref* (surrounding whitespace trimmed, as
-        :func:`run_git` returns it), or ``None``.
+        :func:`run_git` returns it), or ``None`` when the file is missing
+        at the ref or is not UTF-8 text.
     """
     if ref.startswith("-"):
         return None
     try:
         return run_git("show", f"{ref}:{relpath}", cwd=repo_root, log_errors=False)
-    except (subprocess.CalledProcessError, OSError) as exc:
+    except (subprocess.CalledProcessError, OSError, UnicodeDecodeError) as exc:
         logger.debug("git show %s:%s failed (%s)", ref, relpath, exc)
         return None
 
 
 def file_patch(repo_root: Path, base: str, head: str, relpath: str) -> str:
-    """Return one file's zero-context diff between two revisions, bytes intact.
+    """Return one file's zero-context diff between two revisions, line ends intact.
 
     Read as bytes and decoded here, never through text mode: universal
     newlines would turn a bare carriage return inside a changed line into a

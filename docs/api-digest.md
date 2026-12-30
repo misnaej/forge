@@ -693,7 +693,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_gate_globs(pyprojects: Sequence[str | None]) -> tuple[tuple[str, ...], tuple[str, ...]]` _(internal)_ — Collect the configured gate-file patterns of both revisions.
 - `_tables_changed(old: str | None, new: str | None) -> dict[str, bool] | None` _(internal)_ — Compare the watched ``[tool.forge.*]`` tables of two ``pyproject.toml``.
 - `_diagram_edges(text: str | None) -> frozenset[tuple[str, str]] | None` _(internal)_ — Read the edges out of a generated architecture diagram.
-- `_records_at_head(root: Path) -> list[Record]` _(internal)_ — Read the design records as committed at the head.
+- `_records_at_head(root: Path) -> tuple[list[Record], tuple[str, ...]]` _(internal)_ — Read the design records as committed at the head.
 - `_patch_lines(root: Path, base: str, path: str) -> tuple[str, ...]` _(internal)_ — Return the raw changed lines of one file between base and head.
 - `changed_lines(patch: str) -> tuple[str, ...]` — Pick the changed lines out of a zero-context unified diff.
 - `gather_diff_facts(root: Path, base: str) -> DiffFacts` — Collect from git everything the classification reads.
@@ -1200,7 +1200,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_log_git_timeout(args: tuple[str, ...], timeout: float | None) -> None` _(internal)_ — Log the one-line ``git <verb> timed out`` notice, without a traceback.
 - `run_git(*args: str, cwd: Path | None = None, check: bool = True, log_errors: bool = True, env: Mapping[str, str] | None = None, timeout: float | None = None) -> str` — Run ``git`` with *args* in *cwd* and return stripped stdout.
 - `file_at_ref(repo_root: Path, ref: str, relpath: str) -> str | None` — Return *relpath*'s content at *ref*, or ``None`` when git cannot answer.
-- `file_patch(repo_root: Path, base: str, head: str, relpath: str) -> str` — Return one file's zero-context diff between two revisions, bytes intact.
+- `file_patch(repo_root: Path, base: str, head: str, relpath: str) -> str` — Return one file's zero-context diff between two revisions, line ends intact.
 - `_fallback_identity_args(repo_root: Path) -> list[str]` _(internal)_ — Return ``-c`` identity flags when git has no usable committer identity.
 - `create_annotated_tag(repo_root: Path, tag: str, *, commit: str = 'HEAD', force: bool = False) -> None` — Create annotated *tag* at *commit*, surviving identity-less runners.
 - `wrap_in_code_fence(text: str) -> str` — Return *text* inside a markdown code fence it cannot close.
