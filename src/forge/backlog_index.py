@@ -43,7 +43,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Final, Protocol
 from urllib.parse import quote_plus
 
@@ -60,6 +60,7 @@ from forge.plan_staleness import (
     WriterCheck,
     authenticated_plan,
     parse_requires,
+    parse_timestamp,
 )
 from forge.plan_staleness_gh import GhSource
 
@@ -561,6 +562,71 @@ def _is_fresh(index: Issue, within_hours: int) -> bool:
     return 0 <= age_hours < within_hours
 
 
+#: Comment opener marking a triage action (#986: staleness keys on the
+#: last such action, not on any historical comment).
+TRIAGE_PREFIX: Final[str] = "[forge-issue-triage]"
+
+#: The stale-scan window, matching the prose selector it replaces.
+STALE_DAYS: Final[int] = 180
+
+
+def stale_candidates(
+    source: BacklogSource, *, days: int = STALE_DAYS, now: datetime | None = None
+) -> list[int] | None:
+    """Return open issues due for the stale label, in listing order.
+
+    #986: the prose selector (``updated:<cutoff``) let any triage comment
+    reset the clock, so a genuinely stale issue could never re-acquire
+    the label. Keying on the last triage *action* instead means a triage
+    comment neither hides the issue nor re-fires it early: an issue is a
+    candidate when its last human activity (creation or a non-triage
+    comment) and its last triage action are both older than *days*.
+    ``waiting-upstream`` issues are skipped, as the prose selector did.
+
+    Body edits and label changes bump ``updatedAt`` invisibly to this
+    listing — the same blind spot the prose selector had, in reverse;
+    the listing is advisory and the triage agent keeps the judgment.
+    One unparseable timestamp fails the whole scan closed (None), never
+    a partial listing.
+
+    Args:
+        source: GitHub reads.
+        days: Staleness window.
+        now: Reference time (tests inject it).
+
+    Returns:
+        Candidate issue numbers, or None when the listing could not be
+        read completely or a timestamp was unparseable.
+    """
+    issues = source.open_issues()
+    if issues is None:
+        return None
+    reference = now or datetime.now(UTC)
+    cutoff = reference - timedelta(days=days)
+    candidates: list[int] = []
+    try:
+        for issue in issues:
+            if WAITING_UPSTREAM in issue.labels:
+                continue
+            human = [
+                parse_timestamp(c.created_at)
+                for c in issue.comments
+                if not c.body.lstrip().startswith(TRIAGE_PREFIX)
+            ]
+            triage = [
+                parse_timestamp(c.created_at)
+                for c in issue.comments
+                if c.body.lstrip().startswith(TRIAGE_PREFIX)
+            ]
+            last_human = max([parse_timestamp(issue.created_at), *human])
+            last_triage = max(triage) if triage else None
+            if last_human < cutoff and (last_triage is None or last_triage < cutoff):
+                candidates.append(issue.number)
+    except ValueError:
+        return None
+    return candidates
+
+
 def _locate_index(source: BacklogSource) -> tuple[Issue, list[Issue]]:
     """Return the Index issue and every other open issue.
 
@@ -732,6 +798,13 @@ def _build_parser() -> argparse.ArgumentParser:
         "hours ago, so a caller on a frequent event refreshes it at most "
         "that often.",
     )
+    parser.add_argument(
+        "--stale-scan",
+        action="store_true",
+        help="Print stale-scan candidate issue numbers, one per line "
+        "(print-only; writes nothing), and exit 0 — or 2 when the open-issue "
+        "listing could not be read.",
+    )
     return parser
 
 
@@ -748,12 +821,21 @@ def main(
         write: Index writer; defaults to :func:`gh_issue_edit`.
 
     Returns:
-        0 written, 1 refused, 2 GitHub unreadable.
+        0 written (or 0 with the ``--stale-scan`` listing printed),
+        1 refused, 2 GitHub unreadable.
     """
     args = _build_parser().parse_args(argv)
     if source is None:
         require_cli("gh", caller="forge-backlog-index")
         source = GhSource()
+    if args.stale_scan:
+        candidates = stale_candidates(source)
+        if candidates is None:
+            emit("unknown: the open-issue listing could not be read")
+            return 2
+        for number in candidates:
+            emit(str(number))
+        return 0
     options = RunOptions(
         inputs=IndexInputs(
             today=datetime.now(UTC).date().isoformat(),

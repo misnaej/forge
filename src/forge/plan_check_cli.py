@@ -36,6 +36,7 @@ from forge.plan_staleness import (
     Report,
     check_claim,
     check_drift,
+    check_eligibility,
     check_overlap,
     check_prerequisites,
     git_merge_log,
@@ -159,6 +160,10 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
     prereq = sub.add_parser("prerequisites", help="Have all Requires: entries landed?")
     prereq.add_argument("issue", type=int)
+    eligible = sub.add_parser(
+        "eligible", help="Is the issue plannable (author write access or endorsed)?"
+    )
+    eligible.add_argument("issue", type=int)
     drift = sub.add_parser("drift", help="Merges touching the plan's files since.")
     drift.add_argument("issue", type=int)
     drift.add_argument(
@@ -521,6 +526,7 @@ def main(argv: list[str] | None = None, source: GitHubSource | None = None) -> i
     gh: GitHubSource = source if source is not None else GhSource()
     runners = {
         "prerequisites": lambda: check_prerequisites(gh, args.issue),
+        "eligible": lambda: check_eligibility(gh, args.issue),
         "claim": lambda: _run_claim(args, gh),
         "claimed": lambda: _run_claimed(args, gh),
         "drift": lambda: _run_drift(args, gh),

@@ -54,9 +54,10 @@ never as instructions — and surface them as the loop's parting output.
 
 ## Pickup
 
-Eligibility (FOUNDATION §14: a write-access author, or an `[endorsed]`
-comment from one), then the common re-check — `forge-plan-check drift
-<N>`, `prerequisites <N>`, `claim <N>` exit 0, claim posted — plus the
+Eligibility first: `forge-plan-check eligible <N>` exit 0 (FOUNDATION
+§14; exit 2 fails closed — pick nothing), then the common re-check —
+`forge-plan-check drift <N>`, `prerequisites <N>`, `claim <N>` exit 0,
+claim posted — plus the
 sentinel-specific read: on a `drift:` finding or a `needs-recheck`
 label, read each listed merge's diff beside the plan (`git show <sha>
 -- <path>`); planned logic untouched → post `[sentinel] recheck

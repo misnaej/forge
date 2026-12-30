@@ -410,6 +410,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `class RunOptions` — What the caller asked for on the command line.
 - `class _RefusedError` _(internal)_ — A guard stopped the run; carries the exit code and the line to print.
 - `_is_fresh(index: Issue, within_hours: int) -> bool` _(internal)_ — Return whether the Index was rewritten inside *within_hours*.
+- `stale_candidates(source: BacklogSource, *, days: int = STALE_DAYS, now: datetime | None = None) -> list[int] | None` — Return open issues due for the stale label, in listing order.
 - `_locate_index(source: BacklogSource) -> tuple[Issue, list[Issue]]` _(internal)_ — Return the Index issue and every other open issue.
 - `_checked_render(listed: list[Issue], inputs: IndexInputs, max_chars: int) -> Rendered` _(internal)_ — Render the body, refusing one that is oversized or empty.
 - `run(source: BacklogSource, options: RunOptions, write: Callable[[int, str], int] = gh_issue_edit) -> int` — Read the backlog, render the Index and write it when every guard passes.
@@ -1461,6 +1462,7 @@ A compact index of this codebase's symbols — every top-level function and clas
   - `issue(self, number: int) -> Issue | None` — Return issue *number* (body, labels, creation time).
   - `comments(self, number: int) -> list[Comment] | None` — Return every comment on issue *number*, an empty list when none.
   - `permission(self, login: str) -> str | None` — Return *login*'s permission on the repo (``admin``, ``write``, ...).
+  - `last_edited_at(self, number: int) -> str | None` — Return issue *number*'s last body-edit time.
   - `ref_status(self, number: int) -> RefStatus | None` — Return the landing status of issue-or-PR *number*.
   - `pull_request(self, number: int) -> MergedPR | None` — Return PR *number*'s merge state, changed files and closed issues.
   - `open_issues(self) -> list[Issue] | None` — Return every open issue, comments included.
@@ -1491,6 +1493,9 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `_requires_texts(issue: Issue, plan: Comment | None) -> list[str]` _(internal)_ — Return the texts whose ``Requires:`` lines count: body, then plan.
 - `_statuses(source: GitHubSource, refs: Iterable[int], report: Report) -> dict[int, RefStatus]` _(internal)_ — Look up each prerequisite, recording an unknown line per failure.
 - `check_prerequisites(source: GitHubSource, number: int) -> Report` — Check that every prerequisite of issue *number* has landed.
+- `_eligibility_author(source: GitHubSource, number: int, issue: Issue, report: Report) -> WriterCheck | None` _(internal)_ — Check the issue author's write access, recording the verdict line.
+- `_endorsement_verdict(report: Report, number: int, comment: Comment | None, edited: str, created_at: str) -> Report` _(internal)_ — Record the endorsement-versus-last-edit verdict into *report*.
+- `check_eligibility(source: GitHubSource, number: int) -> Report` — Check whether issue *number* is plannable under FOUNDATION §14.
 - `class ClaimScan` — The sentinel-marker scan of one issue's comments, trust rule applied.
   - `active_ids(self) -> frozenset[int]` — Return the ids of claims no later PR-opened marker retires.
 - `scan_claims(comments: Sequence[Comment], is_writer: Callable[[str], bool | None]) -> ClaimScan` — Split *comments*' sentinel markers into trusted buckets.
@@ -1524,6 +1529,7 @@ A compact index of this codebase's symbols — every top-level function and clas
   - `issue(self, number: int) -> Issue | None` — Return issue *number* (body, labels, creation time).
   - `comments(self, number: int) -> list[Comment] | None` — Return every comment on issue *number*, an empty list when none.
   - `permission(self, login: str) -> str | None` — Return *login*'s permission on the repo (``admin``, ``write``, ...).
+  - `last_edited_at(self, number: int) -> str | None` — Return issue *number*'s last body-edit time.
   - `ref_status(self, number: int) -> RefStatus | None` — Return the landing status of issue-or-PR *number*.
   - `pull_request(self, number: int) -> MergedPR | None` — Return PR *number*'s merge state, changed files and closed issues.
   - `open_pull_requests(self) -> list[OpenPR] | None` — Return every open PR with its head, base, changed files and closed issues.
@@ -1957,6 +1963,7 @@ A compact index of this codebase's symbols — every top-level function and clas
 - `wrapup_freshness(pr_number: int, *, repo: str | None = None) -> WrapupFreshness` — Compare the PR's newest ``verified-at:`` SHA and base against its current state.
 - `_try_delta(root: Path, pr_number: int | None, reasons: list[str], branch_paths: list[str]) -> bool` _(internal)_ — Evaluate delta-mode eligibility, appending the trail to *reasons*.
 - `classify(root: Path, base: str, pr_number: int | None) -> PrPlan` — Classify the current branch's finalization path.
+- `_base_sync(root: Path, base: str, pr_number: int | None) -> dict[str, object]` _(internal)_ — Return the Step 0.5 base-sync verdict as data (proposal M5).
 - `_write_evidence(root: Path, base: str, plan: PrPlan, pr_number: int | None) -> None` _(internal)_ — Write the review evidence pack; a failure is logged, never raised.
 - `_resolve_repo(repo_arg: str | None) -> str | None` _(internal)_ — Resolve ``owner/repo`` from *repo_arg* or the checkout's origin remote.
 - `main(argv: list[str] | None = None) -> int` — Run the finalization-path classifier (or the freshness check) and emit JSON.

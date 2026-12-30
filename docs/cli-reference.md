@@ -309,7 +309,7 @@ options:
 
 ```text
 usage: forge-backlog-index [-h] [--lane LABEL=HEADING] [--dry-run]
-                           [--if-stale-hours H]
+                           [--if-stale-hours H] [--stale-scan]
 
 Render the 📋 Backlog Index from live GitHub data and write it (exit 0 written,
 1 refused, 2 GitHub unreadable).
@@ -322,6 +322,9 @@ options:
   --if-stale-hours H    Self-skip (exit 0) when the Index was updated less
                         than H hours ago, so a caller on a frequent event
                         refreshes it at most that often.
+  --stale-scan          Print stale-scan candidate issue numbers, one per line
+                        (print-only; writes nothing), and exit 0 — or 2 when
+                        the open-issue listing could not be read.
 ```
 
 ## forge-changelog
@@ -735,14 +738,16 @@ options:
 
 ```text
 usage: forge-plan-check [-h]
-                        {prerequisites,drift,overlap,tracks,track-members,current,merge-order,track-order,claim,claimed} ...
+                        {prerequisites,eligible,drift,overlap,tracks,track-members,current,merge-order,track-order,claim,claimed} ...
 
 Mechanical premise and prerequisite checks for a plan, or a set of issues or
 PRs (exit 0 clean, 1 finding, 2 unknown or refused).
 
 positional arguments:
-  {prerequisites,drift,overlap,tracks,track-members,current,merge-order,track-order,claim,claimed}
+  {prerequisites,eligible,drift,overlap,tracks,track-members,current,merge-order,track-order,claim,claimed}
     prerequisites       Have all Requires: entries landed?
+    eligible            Is the issue plannable (author write access or
+                        endorsed)?
     drift               Merges touching the plan's files since.
     overlap             Open issues naming a merged PR's files.
     tracks              Open issues sharing files with each other and with

@@ -7,6 +7,8 @@
 # ``resolve_base_branch_ref``, ``fetch_quietly`` and ``git_merge_log``
 # (history), plus ``fetch_pr_heads`` / ``git_merge_probe`` (merge-order).
 # The checks behind them are covered in ``tests/test_plan_tracks.py``.
+# The eligible wiring table replaces ``check_eligibility`` with a recording
+# ``Report`` fake; eligibility behavior stays in ``test_plan_staleness.py``.
 """
 
 from __future__ import annotations
@@ -118,6 +120,41 @@ def test_set_subcommands_exit_codes(
 
     assert cli.main(argv, source=gh) == exit_code
     assert capsys.readouterr().out.rstrip().endswith(verdict)
+
+
+@pytest.mark.parametrize("scenario", list(_OUTCOMES))
+def test_eligible_subcommand_exit_codes(
+    scenario: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Behavior: `eligible` dispatches to its runner and renders each verdict.
+
+    Wiring only: the check itself is covered in `test_plan_staleness.py`.
+
+    Args:
+        scenario: Outcome arranged on the injected check fake.
+    """
+    exit_code, verdict = _OUTCOMES[scenario]
+    source = FakeGitHub()
+    calls: list[tuple[FakeGitHub, int]] = []
+
+    def _check(gh: FakeGitHub, number: int) -> ps.Report:
+        calls.append((gh, number))
+        report = ps.Report()
+        if scenario == "finding":
+            report.finding("ineligible: #10")
+        elif scenario == "unusable":
+            report.unknown("unknown: #10")
+        else:
+            report.note("eligible: #10")
+        return report
+
+    monkeypatch.setattr(cli, "check_eligibility", _check)
+
+    assert cli.main(["eligible", "10"], source=source) == exit_code
+    assert capsys.readouterr().out.rstrip().endswith(verdict)
+    assert calls == [(source, 10)]
 
 
 def test_tracks_focus_flag_filters_and_unknown_focus_exits_2(

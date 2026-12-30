@@ -375,6 +375,183 @@ def test_main_exit_code_follows_report(capsys: pytest.CaptureFixture[str]) -> No
 
 
 # --------------------------------------------------------------------------
+# eligibility
+# --------------------------------------------------------------------------
+
+_ELIGIBILITY_CREATED = "2026-09-10T07:00:00Z"
+_ELIGIBILITY_EDITED = "2026-09-20T07:00:00Z"
+_ELIGIBILITY_ENDORSED = "2026-09-21T07:00:00Z"
+
+
+def _endorsement(
+    at: str = _ELIGIBILITY_ENDORSED, *, author: str = "maintainer", cid: int = 1
+) -> Comment:
+    """Build an endorsement comment.
+
+    Args:
+        at: Comment creation timestamp.
+        author: Comment author login.
+        cid: Comment id.
+
+    Returns:
+        The endorsement comment.
+    """
+    return Comment(cid, f"{ps.ENDORSED_MARKER} please plan this", at, author)
+
+
+def _eligibility_source(
+    *,
+    author: str = "stranger",
+    permissions: dict[str, str] | None = None,
+    comments: list[Comment] | None = None,
+    last_edited: str | None = _ELIGIBILITY_EDITED,
+    created_at: str = _ELIGIBILITY_CREATED,
+) -> FakeGitHub:
+    """Build an eligibility fake with independent read-failure seams.
+
+    Args:
+        author: Issue author login.
+        permissions: Permission records; None installs the usual writer/reader.
+        comments: Recorded comments, or None for an unreadable comment list.
+        last_edited: Last-edit timestamp, ``""`` for never edited, or None
+            for an unreadable last-edited read.
+        created_at: Issue creation timestamp.
+
+    Returns:
+        The configured fake.
+    """
+    issue = Issue(10, "body", (), created_at, author=author)
+    return FakeGitHub(
+        issues={10: issue},
+        comment_lists={} if comments is None else {10: comments},
+        permissions=(
+            {"stranger": "read", "maintainer": "write"}
+            if permissions is None
+            else permissions
+        ),
+        last_edited={} if last_edited is None else {10: last_edited},
+    )
+
+
+def _eligibility_scenario(scenario: str) -> FakeGitHub:
+    """Arrange one basic eligibility exit-code scenario.
+
+    Args:
+        scenario: Scenario id from the parametrized table.
+
+    Returns:
+        The fake source for that scenario.
+    """
+    scenarios = {
+        "issue-unreadable": FakeGitHub(),
+        "author-write": _eligibility_source(author="maintainer", last_edited=None),
+        "author-permission-unreadable": _eligibility_source(
+            permissions={}, last_edited=None
+        ),
+        "comments-unreadable": _eligibility_source(comments=None),
+        "no-endorsement": _eligibility_source(comments=[]),
+        "stranger-only-endorsement": _eligibility_source(
+            comments=[_endorsement(author="stranger")]
+        ),
+        "last-edited-unreadable": _eligibility_source(
+            comments=[_endorsement()], last_edited=None
+        ),
+        "endorsement-after-edit": _eligibility_source(comments=[_endorsement()]),
+        "endorsement-before-edit": _eligibility_source(
+            comments=[_endorsement("2026-09-19T07:00:00Z")]
+        ),
+    }
+    if scenario not in scenarios:
+        msg = f"unknown eligibility scenario: {scenario}"
+        raise AssertionError(msg)
+    return scenarios[scenario]
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        ("author-write", ps.EXIT_CLEAN),
+        ("issue-unreadable", ps.EXIT_UNKNOWN),
+        ("author-permission-unreadable", ps.EXIT_UNKNOWN),
+        ("comments-unreadable", ps.EXIT_UNKNOWN),
+        ("no-endorsement", ps.EXIT_FINDING),
+        ("stranger-only-endorsement", ps.EXIT_FINDING),
+        ("last-edited-unreadable", ps.EXIT_UNKNOWN),
+        ("endorsement-after-edit", ps.EXIT_CLEAN),
+        ("endorsement-before-edit", ps.EXIT_FINDING),
+    ],
+)
+def test_check_eligibility_exit_codes(scenario: str, expected: int) -> None:
+    """Behavior: eligibility fails closed and only a current writer endorsement passes.
+
+    Args:
+        scenario: Read/author/endorsement arrangement under test.
+        expected: Expected report exit code.
+    """
+    gh = _eligibility_scenario(scenario)
+
+    report = ps.check_eligibility(gh, 10)
+
+    assert report.exit_code == expected
+    if scenario == "author-write":
+        # The author fast path needs neither of these reads.
+        assert gh.comment_lists == {}
+        assert gh.last_edited == {}
+
+
+@pytest.mark.parametrize(
+    ("comment_at", "expected"),
+    [
+        ("2026-09-11T07:00:00Z", ps.EXIT_CLEAN),
+        (_ELIGIBILITY_CREATED, ps.EXIT_FINDING),
+    ],
+    ids=["after-created-at", "equal-created-at-strictly-greater-required"],
+)
+def test_check_eligibility_never_edited_falls_back_to_created_at(
+    comment_at: str, expected: int
+) -> None:
+    """Behavior: a never-edited body uses creation time and requires strict `>`.
+
+    Args:
+        comment_at: Endorsement timestamp relative to the issue creation time.
+        expected: Expected report exit code.
+    """
+    gh = _eligibility_source(comments=[_endorsement(comment_at)], last_edited="")
+
+    assert ps.check_eligibility(gh, 10).exit_code == expected
+
+
+def test_check_eligibility_newest_unresolvable_endorsement_wins() -> None:
+    """Behavior: an unreadable newest endorsement author makes the result unknown.
+
+    An older confirmed writer endorsement must not hide the newer comment
+    whose author could not be checked.
+    """
+    gh = _eligibility_source(
+        comments=[
+            _endorsement(cid=1),
+            _endorsement("2026-09-22T07:00:00Z", author="ghost", cid=2),
+        ]
+    )
+
+    assert ps.check_eligibility(gh, 10).exit_code == ps.EXIT_UNKNOWN
+
+
+@pytest.mark.parametrize("field", ["endorsement", "last-edited"])
+def test_check_eligibility_malformed_timestamp_is_unknown(field: str) -> None:
+    """Behavior: an unparseable timestamp is unknown, never a crash or a verdict.
+
+    Args:
+        field: Which timestamp input is malformed.
+    """
+    comment_at = "not-a-timestamp" if field == "endorsement" else _ELIGIBILITY_ENDORSED
+    edited = "not-a-timestamp" if field == "last-edited" else _ELIGIBILITY_EDITED
+    gh = _eligibility_source(comments=[_endorsement(comment_at)], last_edited=edited)
+
+    assert ps.check_eligibility(gh, 10).exit_code == ps.EXIT_UNKNOWN
+
+
+# --------------------------------------------------------------------------
 # plan authenticity and paths
 # --------------------------------------------------------------------------
 
@@ -1055,6 +1232,7 @@ def test_gh_source_failed_call_and_bad_json_are_none() -> None:
     assert failed.pull_request(1) is None
     assert failed.open_issues() is None
     assert failed.permission("alice") is None
+    assert failed.last_edited_at(1) is None
     assert failed.open_issue_count() is None
     assert failed.repo_slug() is None
 
@@ -1062,7 +1240,32 @@ def test_gh_source_failed_call_and_bad_json_are_none() -> None:
     assert garbled.issue(1) is None
     assert garbled.comments(1) is None
     assert garbled.ref_status(1) is None
+    assert garbled.last_edited_at(1) is None
     assert GhSource(run=RecordedGh({"graphql": "abc"})).open_issue_count() is None
+
+
+@pytest.mark.parametrize(
+    ("projection", "expected"),
+    [
+        ({"edited": "2026-09-20T07:00:00Z"}, "2026-09-20T07:00:00Z"),
+        ({"edited": None}, ""),
+        ({}, None),
+    ],
+    ids=["edited", "never-edited", "missing-projection-key"],
+)
+def test_gh_source_last_edited_at_projects_three_states(
+    projection: dict[str, str | None], expected: str | None
+) -> None:
+    """Behavior: lastEditedAt distinguishes edited, never-edited and unreadable.
+
+    Args:
+        projection: Decoded ``--jq`` projection returned by the fake runner.
+        expected: Timestamp, empty string for never edited, or None for failure.
+    """
+    gh = RecordedGh({"graphql": json.dumps(projection)})
+
+    assert GhSource(run=gh).last_edited_at(1) == expected
+    assert "lastEditedAt" in gh.calls[0]
 
 
 @pytest.mark.parametrize(("raw", "expected"), [("42\n", 42), ("abc", None)])

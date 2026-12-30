@@ -6,9 +6,11 @@
 # unit-tested in `test_pr_delta.py`, so here the concern is `pr_plan`'s
 # composition (diff extraction, mode precedence, `classified_at` stamping).
 # Only the delta path's `gh` seam (`_latest_verified_sha`), the
-# `wrapup_freshness()` / `--freshness` `gh` seam (`gh_pr_view`), and
-# `main()`'s `repo_root` seam are monkeypatched, since those touch real
-# subprocesses. The `--evidence` cases below add two more: `pr_plan.write_pack`
+# `wrapup_freshness()` / `--freshness` `gh` seam (`gh_pr_view`), `_base_sync`'s
+# imported `behind_ahead` / `gh_pr_view` seams, and `main()`'s `repo_root` seam
+# are monkeypatched, since those touch real subprocesses. `_base_sync`'s real
+# repo case leaves `behind_ahead` unpatched and verifies the git count itself.
+# The `--evidence` cases below add two more: `pr_plan.write_pack`
 # and `pr_plan.gh_pr_view` are monkeypatched so `_write_evidence` never builds
 # a real evidence pack (`pr_evidence` has its own suite, test_pr_evidence.py) —
 # only the JSON-first / exception-swallowed / pr-body-forwarding contract
@@ -177,6 +179,34 @@ def _repo_with_base_merge(
             repo, {"tests/fixture.py": branch_work_after_merge}, "more branch work"
         )
     return repo, verified_sha
+
+
+def _repo_with_base_ahead(tmp_path: Path, commits: int) -> Path:
+    """Build the house base-merge repo with *commits* newer base commits.
+
+    The existing `_repo_with_base_merge` shape is reused, then ``main``
+    advances without being merged into ``feature`` again. The returned repo
+    is checked out on ``feature``, so ``main`` is ahead by exactly *commits*.
+
+    Args:
+        tmp_path: Pytest temporary directory to build under.
+        commits: Number of commits to add to ``main`` after the merge.
+
+    Returns:
+        The repo root, checked out on ``feature``.
+    """
+    repo, _ = _repo_with_base_merge(tmp_path)
+    subprocess.run(["git", "checkout", "-q", "main"], cwd=repo, env=GIT_ENV, check=True)
+    for number in range(commits):
+        _commit_files(
+            repo,
+            {f"docs/base-advance-{number}.md": f"base {number}\n"},
+            f"base advance {number}",
+        )
+    subprocess.run(
+        ["git", "checkout", "-q", "feature"], cwd=repo, env=GIT_ENV, check=True
+    )
+    return repo
 
 
 def _git_short_sha(repo: Path, ref: str = "HEAD") -> str:
@@ -762,6 +792,83 @@ def test_line_count_ignores_binary_file_rows(tmp_path: Path) -> None:
     assert count == 3
 
 
+# --- _base_sync() ----------------------------------------------------------
+
+
+def test_base_sync_real_repo_counts_base_ahead_and_skips_gh_without_pr(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: real git supplies the behind count; no PR means UNKNOWN.
+
+    MOCK SETUP: `gh_pr_view` fails if called, pinning the no-PR early path.
+    The repo reuses `_repo_with_base_merge`, then advances `main` twice
+    without merging it back into `feature`.
+    Long by design: real-git integration reuses the multi-commit house fixture.
+    """
+    repo = _repo_with_base_ahead(tmp_path, 2)
+
+    def _no_gh(*_args: object, **_kwargs: object) -> None:
+        pytest.fail("gh_pr_view must not be called without a PR number")
+
+    monkeypatch.setattr(pr_plan, "gh_pr_view", _no_gh)
+
+    assert pr_plan._base_sync(repo, "main", None) == {
+        "behind_by": 2,
+        "mergeable": "UNKNOWN",
+    }
+
+
+def test_base_sync_unreadable_behind_count_is_null(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: a failed behind/ahead read degrades to null, not zero."""
+    repo = _init_feature_repo(tmp_path)
+    monkeypatch.setattr(pr_plan, "behind_ahead", lambda *_args: None)
+
+    assert pr_plan._base_sync(repo, "main", None) == {
+        "behind_by": None,
+        "mergeable": "UNKNOWN",
+    }
+
+
+@pytest.mark.parametrize(
+    ("view", "expected"),
+    [
+        ({"mergeable": "MERGEABLE"}, "MERGEABLE"),
+        (None, "UNKNOWN"),
+        ({"mergeable": None}, "UNKNOWN"),
+    ],
+    ids=["mergeable", "view-unreadable", "null-mergeable"],
+)
+def test_base_sync_mergeable_states(
+    view: dict[str, object] | None,
+    expected: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Behavior: only a readable non-null GitHub mergeable value is propagated.
+
+    Args:
+        view: Canned `gh_pr_view` result.
+        expected: Expected mergeable verdict.
+    """
+    repo = _init_feature_repo(tmp_path)
+    calls: list[tuple[int, str]] = []
+    monkeypatch.setattr(pr_plan, "behind_ahead", lambda *_args: (0, 1))
+
+    def _view(number: int, fields: str) -> dict[str, object] | None:
+        calls.append((number, fields))
+        return view
+
+    monkeypatch.setattr(pr_plan, "gh_pr_view", _view)
+
+    assert pr_plan._base_sync(repo, "main", 7) == {
+        "behind_by": 0,
+        "mergeable": expected,
+    }
+    assert calls == [(7, "mergeable")]
+
+
 # --- main() ----------------------------------------------------------------
 
 
@@ -849,6 +956,8 @@ def test_main_happy_path_emits_full_plan_json(
     assert payload["precommit_scope"] == []
     assert any("not docs-only:" in r for r in payload["reasons"])
     assert payload["classified_at"] == _git_short_sha(repo)
+    assert payload["base_sync"] == {"behind_by": 0, "mergeable": "UNKNOWN"}
+    assert set(payload["base_sync"]) == {"behind_by", "mergeable"}
 
 
 # --- classified_at regression ---------------------------------------------

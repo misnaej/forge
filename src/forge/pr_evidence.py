@@ -516,6 +516,10 @@ class PackInputs:
         pr_body: The PR body, or ``None`` when there is no readable PR.
         pr_named: A PR was named, so a ``None`` body means it could not
             be read rather than that none exists.
+        verified_at: The reporter header line (proposal M11) — ``verified-at:
+            <sha> (PR #N, branch <name>)`` — printed under the title so
+            reporters copy it instead of re-deriving it by hand; empty
+            when the caller supplies none.
     """
 
     base: str
@@ -523,6 +527,7 @@ class PackInputs:
     added: Sequence[str]
     pr_body: str | None
     pr_named: bool = False
+    verified_at: str = ""
 
 
 def build_pack(root: Path, inputs: PackInputs) -> str:
@@ -549,10 +554,12 @@ def build_pack(root: Path, inputs: PackInputs) -> str:
         lambda: _wiring_lines(root, base, inputs.pr_body, pr_named=inputs.pr_named),
     )
     identity = _section("PR", lambda: _pr_lines(root, base, inputs.plan, inputs.added))
+    header = ["# forge-pr-plan evidence pack", ""]
+    if inputs.verified_at:
+        header.extend([inputs.verified_at, ""])
     return "\n".join(
         [
-            "# forge-pr-plan evidence pack",
-            "",
+            *header,
             *identity,
             *health,
             *audits,

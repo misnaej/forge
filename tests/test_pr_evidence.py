@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import subprocess
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -907,6 +908,25 @@ def test_build_pack_renders_sections_in_order(
         "## Public surface",
         "## Wiring",
     ]
+
+
+def test_build_pack_places_verified_at_header_before_pr_section(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Behavior: a supplied verified-at header renders under the pack title.
+
+    The unset path is covered by `test_build_pack_renders_sections_in_order`;
+    this case adds only the header-position contract.
+    """
+    repo = _repo(tmp_path)
+    monkeypatch.setattr(pr_evidence, "_run_tool", _fake_run_tool_precommit_passes)
+    header = "verified-at: abc1234   (PR #7, branch feature)"
+
+    pack = pr_evidence.build_pack(repo, replace(_inputs(), verified_at=header))
+
+    lines = pack.splitlines()
+    assert lines[:4] == ["# forge-pr-plan evidence pack", "", header, ""]
+    assert lines.index(header) < lines.index("## PR")
 
 
 # ---------------------------------------------------------------------------

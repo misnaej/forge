@@ -120,6 +120,10 @@ _PR_QUERY: Final[str] = (
     "{pullRequest(number:$n){merged mergeCommit{oid}"
     " closingIssuesReferences(first:50){totalCount nodes{number}}}}}"
 )
+_EDITED_QUERY: Final[str] = (
+    "query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name)"
+    "{issue(number:$n){lastEditedAt}}}"
+)
 _OPEN_ISSUES_QUERY: Final[str] = (
     "query($owner:String!,$name:String!,$endCursor:String)"
     "{repository(owner:$owner,name:$name){issues(states:OPEN,first:50,"
@@ -359,6 +363,32 @@ class GhSource:
         # `permission` folds maintain into write; `role_name` keeps it.
         role = data.get("role")
         return str(role) if role in WRITE_PERMISSIONS else str(data["permission"])
+
+    def last_edited_at(self, number: int) -> str | None:
+        """Return issue *number*'s last body-edit time.
+
+        The three states stay distinct because the eligibility check must
+        not collapse them: a never-edited body (GraphQL reports null)
+        reads as ``""`` so the caller falls back to the creation time,
+        while a failed read reads as None and fails closed.
+
+        Args:
+            number: Issue number.
+
+        Returns:
+            The ISO-8601 timestamp, ``""`` when the body was never edited,
+            or None when the read failed or the response was malformed.
+        """
+        data = self._graphql(
+            _EDITED_QUERY, number, "{edited: .data.repository.issue.lastEditedAt}"
+        )
+        if data is None:
+            return None
+        try:
+            raw = data["edited"]
+        except (KeyError, TypeError):
+            return None
+        return "" if raw is None else str(raw)
 
     def ref_status(self, number: int) -> RefStatus | None:
         """Return the landing status of issue-or-PR *number*.
